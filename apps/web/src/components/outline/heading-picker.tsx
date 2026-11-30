@@ -12,14 +12,9 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { noteEditorHandleFor } from '@/editor/editor-handle-registry.ts'
 import { outlineDepths, outlineHeadingKey } from '@/editor/outline/outline-headings.ts'
 import { useNoteOutline } from '@/editor/outline/outline-store.ts'
-import type { CommandContext } from '@/lib/commands/types.ts'
 import { cn } from '@/lib/utils.ts'
 import { useHeadingPicker } from '@/providers/heading-picker-provider.tsx'
-
-interface HeadingPickerProps {
-  /** The command capabilities (the same context the palette runs with). */
-  context: CommandContext
-}
+import { useFocusedNotePath } from '@/routing/use-focused-note-path.ts'
 
 /** Left margin per indent depth; index = depth. */
 const DEPTH_MARGIN = ['ml-0', 'ml-3', 'ml-6', 'ml-9'] as const
@@ -34,10 +29,11 @@ interface HeadingItem {
  * "Jump to heading…": the keyboard face of the note outline. Choosing a
  * heading jumps as its Outline row does; Escape returns focus to the editor.
  */
-export function HeadingPicker({ context }: HeadingPickerProps): ReactElement {
+export function HeadingPicker(): ReactElement {
   const { open, closeHeadingPicker } = useHeadingPicker()
+  const notePath = useFocusedNotePath()
   // The note the command targeted, read while the picker is open.
-  const outline = useNoteOutline(open ? context.notePath() : null)
+  const outline = useNoteOutline(open ? notePath : null)
   const jumpedRef = useRef(false)
   const headings = outline?.headings ?? []
   const depths = outlineDepths(headings)
@@ -76,8 +72,7 @@ export function HeadingPicker({ context }: HeadingPickerProps): ReactElement {
           // Dismissed: back to the note's editor, caret where it was. The picker
           // opens from the palette, whose input is gone by now, so the default
           // return target would leave focus on <body>.
-          const target = context.notePath()
-          const editor = target === null ? null : noteEditorHandleFor(target)
+          const editor = notePath === null ? null : noteEditorHandleFor(notePath)
           if (editor === null) {
             return true
           }

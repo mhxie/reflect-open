@@ -1,3 +1,4 @@
+import { APP_COMMANDS } from '@reflect/app'
 import type { ReactElement } from 'react'
 import {
   isLocalOnlyPath,
@@ -11,7 +12,6 @@ import { useLocalOnlyFolders } from '@/hooks/use-local-only-folders.ts'
 import { useNoteRow } from '@/hooks/use-note-row.ts'
 import { usePinnedNotes } from '@/hooks/use-pinned-notes.ts'
 import { useUnreadableFrontmatter } from '@/hooks/use-unreadable-frontmatter.ts'
-import { keybindingFor } from '@/lib/commands/app-commands.ts'
 import { toggleNotePrivate } from '@/lib/note-privacy-toast.ts'
 import { usePodcastPlayer } from '@/providers/podcast-player-provider.tsx'
 import { useCoreServices } from '@/services/services-provider.tsx'
@@ -30,9 +30,7 @@ interface NoteActionsSectionProps {
 
 // Derived from the command definitions so the hints can never drift from the
 // real bindings (the same contract as the Today hint).
-const PIN_KEYBINDING = keybindingFor('note.togglePin')
-const PRIVATE_KEYBINDING = keybindingFor('note.togglePrivate')
-const GIST_KEYBINDING = keybindingFor('note.publishGist')
+const PIN_KEYBINDING = APP_COMMANDS['note.togglePin'].keybinding
 
 const PRIVACY_LABELS = {
   active: 'Make this note standard',
@@ -107,7 +105,6 @@ export function NoteActionsSection({
             )
           }
           labels={unreadable ? UNREADABLE_LABELS : PRIVACY_LABELS}
-          keybinding={PRIVATE_KEYBINDING}
           tooltip={
             unreadable
               ? UNREADABLE_FRONTMATTER_HINT
@@ -118,7 +115,7 @@ export function NoteActionsSection({
         />
       )}
       <NotePodcastAction path={path} />
-      {localOnly ? null : <NoteGistAction path={path} keybinding={GIST_KEYBINDING} />}
+      {localOnly ? null : <NoteGistAction path={path} />}
       {showTrash ? <NoteTrashAction path={path} /> : null}
     </SidebarSection>
   )

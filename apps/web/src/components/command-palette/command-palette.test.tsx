@@ -1,6 +1,6 @@
 import type { MaybePromise } from '@reflect/utils'
-import { deepLinkForRoute, formatBinding } from '@reflect/app'
-import { createTestWindowService } from '@reflect/app/testing'
+import { APP_COMMANDS, deepLinkForRoute, formatBinding, type AppCommandId } from '@reflect/app'
+import { createTestWindowService, createTestAppServices } from '@reflect/app/testing'
 import { userEvent } from 'vitest/browser'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEffect, type ReactNode } from 'react'
@@ -18,14 +18,12 @@ import {
   createTestRetrievalService,
 } from '@reflect/core/testing'
 import { PeekProvider, usePeek } from '@/components/peek/peek-provider.tsx'
-import type { CommandContext } from '@/lib/commands/types.ts'
 import { useRouterState } from '@/routing/router.tsx'
 import { expectLocatorToHaveCount } from '@/test-utils/expect.ts'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { CommandPalette } from './command-palette.tsx'
 import { PaletteProvider, usePalette } from './palette-provider.tsx'
-import { noop, returnNull } from '@ocavue/utils'
-import { createWebTestAppServices } from '@/test-utils/app-services.ts'
+import { noop, objectEntries } from '@ocavue/utils'
 
 // The palette runs on the real `PaletteSearchService` of the test app
 // services; each test scripts the index reads below it.
@@ -95,8 +93,11 @@ function PeekProbe(): ReactNode {
   return <output data-testid="peek">{JSON.stringify(target)}</output>
 }
 
-async function renderPalette(query: string, context?: Partial<CommandContext>) {
-  const navigate = vi.fn()
+/**
+ * Render the palette over a window where every declared command has a
+ * handler: the one in `handlers`, or a no-op.
+ */
+async function renderPalette(query: string, handlers?: Partial<Record<AppCommandId, () => void>>) {
   const core = createTestCoreServices({
     database: createTestDatabaseService(),
     suggestions: {
@@ -117,49 +118,18 @@ async function renderPalette(query: string, context?: Partial<CommandContext>) {
     }),
     noteFile: createTestNoteFileService({ files }),
   })
-  const appLayer = createWebTestAppServices(core, {
+  const appLayer = createTestAppServices(core, {
     window: createTestWindowService({ openNoteWindow }),
   })
-  const fullContext: CommandContext = {
-    services: core,
-    app: appLayer,
-    navigate,
-    route: () => ({ kind: 'today' }),
-    notePath: returnNull,
-    back: vi.fn(),
-    forward: vi.fn(),
-    selectSection: vi.fn(),
-    clearScrollState: vi.fn(),
-    togglePin: vi.fn(noop),
-    togglePrivate: vi.fn(noop),
-    showNoteDetails: vi.fn(),
-    toggleTheme: vi.fn(),
-    toggleSidebar: vi.fn(),
-    newChat: vi.fn(),
-    openNoteFind: vi.fn(),
-    findNextInNote: vi.fn(),
-    findPreviousInNote: vi.fn(),
-    switchGraph: vi.fn(),
-    openPinnedNote: vi.fn(),
-    toggleAudioMemo: vi.fn(),
-    listenToNote: vi.fn(),
-    regenerateNoteAudio: vi.fn(),
-    toggleKeepNoteAudio: vi.fn(),
-    openPalette: vi.fn(),
-    openShortcuts: vi.fn(),
-    openTemplatePicker: vi.fn(),
-    openHeadingPicker: vi.fn(),
-    openTemplateCreate: vi.fn(),
-    enableSemanticSearch: vi.fn(),
-    sortAllNotes: vi.fn(),
-    wikiLanguages: () => [],
-    ...context,
+  const commandHandlers = new AbortController()
+  for (const [id] of objectEntries(APP_COMMANDS)) {
+    appLayer.commands.handle(id, handlers?.[id] ?? noop, commandHandlers.signal)
   }
   const view = await renderInApp(
     <PeekProvider>
       <PaletteProvider>
         <OpenOnMount query={query} />
-        <CommandPalette context={fullContext} />
+        <CommandPalette />
         <RouteProbe />
         <PeekProbe />
       </PaletteProvider>
@@ -171,7 +141,7 @@ async function renderPalette(query: string, context?: Partial<CommandContext>) {
       settings: { semanticSearchEnabled: semanticEnabled, dateFormat: 'mdy' },
     },
   )
-  return { view, navigate, core }
+  return { view, core }
 }
 
 describe('CommandPalette', () => {
@@ -224,10 +194,12 @@ describe('CommandPalette', () => {
   it('ends a typed query with an Ask row that leads to Settings with no AI provider', async () => {
     suggestWikiTargets.mockResolvedValue([])
     searchWithFilters.mockResolvedValue([])
-    const { view, navigate } = await renderPalette('pricing plans')
+    const { view } = await renderPalette('pricing plans')
     await expect.element(view.getByText('No results')).toBeInTheDocument()
     await view.getByText('Ask “pricing plans”').click()
-    expect(navigate).toHaveBeenCalledWith({ kind: 'settings', page: 'main' })
+    await expect
+      .element(view.getByTestId('route'))
+      .toMatchTextContent(JSON.stringify({ kind: 'settings', page: 'main' }))
     expect(view.getByTestId('palette-overlay').query()).toBeNull()
   })
 
@@ -482,7 +454,7 @@ describe('CommandPalette', () => {
     suggestWikiTargets.mockResolvedValue([])
     searchWithFilters.mockResolvedValue([])
     const toggleTheme = vi.fn()
-    const { view } = await renderPalette('toggle theme', { toggleTheme })
+    const { view } = await renderPalette('toggle theme', { 'theme.toggle': toggleTheme })
     await expect.element(view.getByText('Toggle theme', { exact: true })).toBeInTheDocument()
 
     await userEvent.keyboard('{Enter}')

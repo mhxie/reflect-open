@@ -1,16 +1,13 @@
 import { returnFalse } from '@ocavue/utils'
 import { useEffect } from 'react'
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { createWebTestAppServices } from '@/test-utils/app-services.ts'
-import { createTestCoreServices, createTestDatabaseService } from '@reflect/core/testing'
 import {
   registerNoteEditorHandle,
   unregisterNoteEditorHandle,
 } from '@/editor/editor-handle-registry.ts'
 import type { NoteEditorHandle } from '@/editor/note-editor.tsx'
 import { clearNoteOutline, publishNoteOutline } from '@/editor/outline/outline-store.ts'
-import type { CommandContext } from '@/lib/commands/types.ts'
 import { HeadingPickerProvider, useHeadingPicker } from '@/providers/heading-picker-provider.tsx'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { HeadingPicker } from './heading-picker.tsx'
@@ -18,45 +15,6 @@ import { HeadingPicker } from './heading-picker.tsx'
 const PATH = 'notes/plan.md'
 const owner = Symbol('test editor')
 const reveal = vi.fn()
-
-function commandContext(notePath: string | null): CommandContext {
-  const services = createTestCoreServices({ database: createTestDatabaseService() })
-  onTestFinished(() => services.database.close())
-  return {
-    services,
-    app: createWebTestAppServices(services),
-    navigate: vi.fn(),
-    selectSection: vi.fn(),
-    route: () => ({ kind: 'note', path: PATH }),
-    notePath: () => notePath,
-    back: vi.fn(),
-    forward: vi.fn(),
-    clearScrollState: vi.fn(),
-    togglePin: vi.fn(async () => {}),
-    togglePrivate: vi.fn(async () => {}),
-    showNoteDetails: vi.fn(),
-    toggleTheme: vi.fn(),
-    toggleSidebar: vi.fn(),
-    newChat: vi.fn(),
-    openNoteFind: vi.fn(),
-    findNextInNote: vi.fn(),
-    findPreviousInNote: vi.fn(),
-    switchGraph: vi.fn(),
-    openPinnedNote: vi.fn(),
-    toggleAudioMemo: vi.fn(),
-    listenToNote: vi.fn(),
-    regenerateNoteAudio: vi.fn(),
-    toggleKeepNoteAudio: vi.fn(),
-    openPalette: vi.fn(),
-    openShortcuts: vi.fn(),
-    openTemplatePicker: vi.fn(),
-    openTemplateCreate: vi.fn(),
-    openHeadingPicker: vi.fn(),
-    enableSemanticSearch: vi.fn(),
-    sortAllNotes: vi.fn(),
-    wikiLanguages: () => [],
-  }
-}
 
 function OpenOnMount() {
   const { openHeadingPicker } = useHeadingPicker()
@@ -66,13 +24,14 @@ function OpenOnMount() {
   return null
 }
 
-async function renderOpenPicker(notePath: string | null = PATH): Promise<void> {
+async function renderOpenPicker(): Promise<void> {
+  // The picker reads the note from the route, as the command that opens it does.
   await renderInApp(
     <HeadingPickerProvider>
       <OpenOnMount />
-      <HeadingPicker context={commandContext(notePath)} />
+      <HeadingPicker />
     </HeadingPickerProvider>,
-    { servicesOnly: true },
+    { route: { kind: 'note', path: PATH } },
   )
   // Typing before the dialog's autofocus lands would go to <body>.
   await expect.element(page.getByPlaceholder('Jump to heading…')).toHaveFocus()

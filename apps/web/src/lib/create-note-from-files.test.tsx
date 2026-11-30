@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { createWebTestAppServices, type WebTestAppServices } from '@/test-utils/app-services.ts'
+import { createTestAppServices, type TestAppServices } from '@reflect/app/testing'
 import {
   createTestCoreServices,
   type TestCoreServices,
@@ -24,14 +24,14 @@ const handle = { insertMarkdown: vi.fn() } as unknown as NoteEditorHandle & {
 }
 
 let app: TestCoreServices
-let appServices: WebTestAppServices
+let appServices: TestAppServices
 
 beforeEach(() => {
   const database = createTestDatabaseService()
   onTestFinished(() => database.close())
   app = createTestCoreServices({ database })
   app.graphSession.setGraph({ generation: 4 })
-  appServices = createWebTestAppServices(app)
+  appServices = createTestAppServices(app)
   vi.spyOn(app.noteCreation, 'untitledNotePath').mockReturnValue('notes/new.md')
   handle.insertMarkdown.mockReset()
 })

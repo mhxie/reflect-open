@@ -108,6 +108,7 @@ export {
   createAttachmentService,
   LARGE_FILE_BYTES,
   type AssetSaveError,
+  type AttachmentInsertTarget,
   type AttachmentService,
 } from './documents/attachment-service.ts'
 export {

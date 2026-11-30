@@ -1,11 +1,10 @@
 import { buildFileMarkdown } from '@meowdown/core'
-import type { ClockService } from '@reflect/core'
+import type { ClockService, CoreServices } from '@reflect/core'
 import { noteEditorHandleFor } from '@/editor/editor-handle-registry.ts'
 import type { NoteEditorHandle } from '@/editor/note-editor.tsx'
 import { shouldEmbedFile } from '@/editor/embed-file.ts'
 import { noteTitleFromFile } from '@/editor/file-title.ts'
-import type { CommandContext } from '@/lib/commands/types.ts'
-import { routesEqual } from '@reflect/app'
+import { routesEqual, type AppServices, type NavigateOptions, type Route } from '@reflect/app'
 
 /** How long the new note's editor gets to mount before the files give up on it. */
 const MOUNT_TIMEOUT_MS = 3000
@@ -14,7 +13,13 @@ const MOUNT_TIMEOUT_MS = 3000
 const MOUNT_POLL_MS = 16
 
 /** What creating the note needs from the app: the services, where the user is, and a way to go. */
-export type NoteFromFilesContext = Pick<CommandContext, 'services' | 'app' | 'navigate' | 'route'>
+export interface NoteFromFilesContext {
+  services: CoreServices
+  app: AppServices
+  navigate: (route: Route, options?: NavigateOptions) => void
+  /** The current route, read at run time. */
+  route: () => Route
+}
 
 /** The note's markdown: the first titled file's name as its heading, then a line per file. */
 export function noteMarkdownForFiles(

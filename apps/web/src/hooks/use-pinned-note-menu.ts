@@ -1,9 +1,13 @@
 import { useCallback, type MouseEvent } from 'react'
-import { NATIVE_MENU_SEPARATOR, type NativeContextMenuItem, routeForPath } from '@reflect/app'
+import {
+  copyNoteDeepLink,
+  NATIVE_MENU_SEPARATOR,
+  type NativeContextMenuItem,
+  routeForPath,
+} from '@reflect/app'
 import { errorMessage, type PinnedNote } from '@reflect/core'
 import { usePeek, usePeekNavigation } from '@/components/peek/peek-provider.tsx'
 import { useNoteLinkNavigation } from '@/hooks/use-note-link-navigation.ts'
-import { copyNoteDeepLink } from '@/lib/clipboard-actions.ts'
 import { useGraphInfo } from '@/providers/graph-provider.tsx'
 import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
 

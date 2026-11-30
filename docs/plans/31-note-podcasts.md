@@ -192,7 +192,8 @@ does not read; no podcast surface exists there.
   it is a separate store that only this component subscribes to.
 - Three palette commands: **Listen to note** (which also pauses whatever is playing,
   from any screen), **Regenerate note audio**, **Keep or stop keeping note audio**.
-  Only the macOS desktop app registers them (`registerAppCommands`).
+  Only the macOS desktop app has handlers for them (`useNoteCommands`), and the palette
+  lists a command only where it has one.
 - **Settings → Podcast** (macOS): the two model pickers and the keep time. The script
   picker is the summary picker, extracted as `OnDeviceModelPicker`, and shows the
   default model on this Mac; the speech picker shows Automatic. A speech model also

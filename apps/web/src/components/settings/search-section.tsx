@@ -1,3 +1,4 @@
+import { APP_COMMANDS } from '@reflect/app'
 import { useMemo, type ReactElement, type ReactNode } from 'react'
 import { Sparkles } from 'lucide-react'
 import { formatModelSize, semanticModel } from '@reflect/core'
@@ -8,7 +9,6 @@ import {
   useSettingsService,
   useSettingsStore,
 } from '@/providers/settings-provider.tsx'
-import { keybindingFor } from '@/lib/commands/app-commands.ts'
 import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
 import { useStore } from '@/lib/use-store.ts'
 import { DescribeAssetsField } from './describe-assets-field.tsx'
@@ -19,7 +19,7 @@ import { SettingsSection } from './section.tsx'
 import { SemanticIndexProgressBar } from './semantic-index-progress-bar.tsx'
 import { SemanticModelField } from './semantic-model-field.tsx'
 
-const PALETTE_BINDING = keybindingFor('palette.open')
+const PALETTE_BINDING = APP_COMMANDS['palette.open'].keybinding
 
 /**
  * The search settings: the semantic-search opt-in (Plan 09), its model, and
@@ -119,7 +119,7 @@ export function SearchSection(): ReactElement {
     <SettingsSection id="search">
       <SettingsField
         legend="Semantic search"
-        description={`Find notes by meaning, not just keywords — smarter ${PALETTE_BINDING === null ? 'search' : keymap.formatLabel(PALETTE_BINDING)} results and related notes. Runs entirely on this device; enabling downloads ${model.label} (${formatModelSize(model.sizeBytes)}) once.`}
+        description={`Find notes by meaning, not just keywords — smarter ${keymap.formatLabel(PALETTE_BINDING)} results and related notes. Runs entirely on this device; enabling downloads ${model.label} (${formatModelSize(model.sizeBytes)}) once.`}
       >
         <div className="mt-3">{control}</div>
       </SettingsField>

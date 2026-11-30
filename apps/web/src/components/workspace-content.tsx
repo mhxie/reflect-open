@@ -22,7 +22,7 @@ import { TemplatePicker } from '@/components/templates/template-picker.tsx'
 import { SearchEvalRunner } from '@/dev/search-eval-runner.tsx'
 import { useDailyContextTarget } from '@/providers/focused-daily-provider.tsx'
 import { useSidebar } from '@/providers/sidebar-provider.tsx'
-import { useAppShortcuts } from '@/routing/app-shortcuts.ts'
+import { useWorkspaceCommands } from '@/commands/use-workspace-commands.ts'
 
 interface WorkspaceContentProps {
   graph: GraphInfo
@@ -51,13 +51,13 @@ function contextSidebarFor(target: ContextSidebarTarget | null): ReactElement | 
  */
 export function WorkspaceContent({ graph }: WorkspaceContentProps): ReactElement {
   const { collapsed } = useSidebar()
-  const commandContext = useAppShortcuts()
+  useWorkspaceCommands()
   // Daily routes get the day's contextual panel and note routes the note's;
   // search/settings get none (AppShell omits the region when context is absent).
   // In the daily stream the route stays put while focus moves between days, so
   // the panel follows the focused day and snaps back on navigation.
   const contextTarget = useDailyContextTarget()
-  const sidebar = <Sidebar graph={graph} context={commandContext} />
+  const sidebar = <Sidebar graph={graph} />
 
   return (
     <AppShell
@@ -75,11 +75,11 @@ export function WorkspaceContent({ graph }: WorkspaceContentProps): ReactElement
         <PeekPanel />
 
         <NoteFindBar />
-        <CommandPalette context={commandContext} />
+        <CommandPalette />
         <ShortcutsDialog />
-        <TemplatePicker context={commandContext} />
-        <HeadingPicker context={commandContext} />
-        <TemplateCreateDialog context={commandContext} />
+        <TemplatePicker />
+        <HeadingPicker />
+        <TemplateCreateDialog />
         <EmbeddingsSync />
         <SearchIpcResponder />
         <LocalModelUpdates />

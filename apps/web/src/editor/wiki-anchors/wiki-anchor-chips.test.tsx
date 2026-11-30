@@ -1,7 +1,7 @@
 import { page, userEvent } from 'vitest/browser'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi, type MockInstance } from 'vitest'
 import type { OpenerService } from '@reflect/app'
-import { createWebTestAppServices, type WebTestAppServices } from '@/test-utils/app-services.ts'
+import { createTestAppServices, type TestAppServices } from '@reflect/app/testing'
 import {
   createTestCoreServices,
   type TestCoreServices,
@@ -39,7 +39,7 @@ const ENTRY = [
 ].join('\n')
 let entrySource = ENTRY
 let app: TestCoreServices
-let appLayer: WebTestAppServices
+let appLayer: TestAppServices
 /**
  * Every URL the system browser was asked to open.
  */
@@ -50,7 +50,7 @@ beforeEach(() => {
   const database = createTestDatabaseService()
   onTestFinished(() => database.close())
   app = createTestCoreServices({ database })
-  appLayer = createWebTestAppServices(app)
+  appLayer = createTestAppServices(app)
   openUrlSync = vi.spyOn(appLayer.opener, 'openUrlSync').mockImplementation(noop)
 })
 

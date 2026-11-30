@@ -1,10 +1,14 @@
+import { createTestAppServices, type TestAppServices } from '@reflect/app/testing'
 import { act } from '@/test-utils/act.ts'
 import {
+  buildIndexedNote,
   isOstensiblyEmptyNoteSource,
+  parseNote,
   type ChatSession,
   type GraphSessionService,
   type NoteDocumentService,
   type PinnedNote,
+  type WikiCopy,
 } from '@reflect/core'
 import type { LinkNavigationService } from '@reflect/app'
 import {
@@ -28,10 +32,11 @@ import {
   unregisterNoteEditorHandle,
 } from '@/editor/editor-handle-registry.ts'
 import type { NoteEditorHandle } from '@/editor/note-editor.tsx'
+import { useNoteMenuRequest } from '@/editor/status/note-menu-request.ts'
 import { usePinnedNotes } from '@/hooks/use-pinned-notes.ts'
 import { registerAppKeymaps } from '@/lib/shortcuts.ts'
 import { AudioMemoProvider } from '@/providers/audio-memo-provider.tsx'
-import { HeadingPickerProvider } from '@/providers/heading-picker-provider.tsx'
+import { HeadingPickerProvider, useHeadingPicker } from '@/providers/heading-picker-provider.tsx'
 import { NoteFindProvider, useNoteFind } from '@/providers/note-find-provider.tsx'
 import { NoteTemplatesProvider } from '@/providers/note-templates-provider.tsx'
 import { ShortcutsProvider, useShortcuts } from '@/providers/shortcuts-provider.tsx'
@@ -40,10 +45,9 @@ import { MOD_KEY, NON_MOD_KEY } from '@/test-utils/mod-key.ts'
 import { renderHookInApp } from '@/test-utils/render-in-app.tsx'
 import type { ToastController } from '@/lib/use-toasts.ts'
 import { toast } from '@/components/ui/toast.tsx'
-import { useAppShortcuts } from './app-shortcuts.ts'
-import { useRouterActions, useRouterHandlers, useRouterState } from './router.tsx'
+import { useRouterActions, useRouterHandlers, useRouterState } from '@/routing/router.tsx'
+import { useWorkspaceCommands } from './use-workspace-commands.ts'
 import { noop, returnFalse } from '@ocavue/utils'
-import { createWebTestAppServices, type WebTestAppServices } from '@/test-utils/app-services.ts'
 
 const GRAPH = {
   root: '/g',
@@ -52,6 +56,9 @@ const GRAPH = {
   localOnlyFolders: [],
   localOnlyEditableFolders: [],
 } satisfies TestOpenGraph
+
+// The note whose status menu requests the hook reports.
+const DETAILS_NOTE = 'notes/details.md'
 
 let addToast: MockInstance<ToastController['add']>
 
@@ -87,10 +94,10 @@ const commitNoteFrontmatter = vi.fn<NoteDocumentService['commitFrontmatter']>()
 let platform: TestPlatformOptions
 // The services of the rendered app; set by `shortcutsHook`.
 let core: TestCoreServices
-let appLayer: WebTestAppServices
+let appLayer: TestAppServices
 let openRecent: MockInstance<GraphSessionService['openRecent']>
 let openRouteInNewWindow: MockInstance<LinkNavigationService['openRouteInNewWindow']>
-let isNativeMenuInstalled: MockInstance<WebTestAppServices['nativeMenu']['isInstalled']>
+let isNativeMenuInstalled: MockInstance<TestAppServices['nativeMenu']['isInstalled']>
 let getPinnedNotes: MockInstance<TestCoreServices['indexQuery']['getPinnedNotes']>
 
 beforeEach(() => {
@@ -125,7 +132,7 @@ async function shortcutsHook(options?: ShortcutsHookOptions) {
     },
   })
   core = services
-  appLayer = createWebTestAppServices(services)
+  appLayer = createTestAppServices(services)
   openRecent = vi.spyOn(services.graphSession, 'openRecent').mockResolvedValue(true)
   openRouteInNewWindow = vi
     .spyOn(appLayer.linkNavigation, 'openRouteInNewWindow')
@@ -144,9 +151,8 @@ async function shortcutsHook(options?: ShortcutsHookOptions) {
   })
   return await renderHookInApp(
     () => {
-      const context = useAppShortcuts()
+      useWorkspaceCommands()
       return {
-        context,
         setFocusedDailyDate: useSetFocusedDailyDate(),
         routerState: useRouterState(),
         routerHandlers: useRouterHandlers(),
@@ -157,6 +163,8 @@ async function shortcutsHook(options?: ShortcutsHookOptions) {
         sidebar: useSidebar(),
         peek: usePeek(),
         pinned: usePinnedNotes(),
+        headingPicker: useHeadingPicker(),
+        noteMenuRequest: useNoteMenuRequest(DETAILS_NOTE),
       }
     },
     {
@@ -240,7 +248,7 @@ function releaseMouseButton(button: number, target: EventTarget = window): boole
   return event.defaultPrevented
 }
 
-describe('app shortcuts', () => {
+describe('workspace commands', () => {
   it('CMD+O updates the shelf before the file write resolves', async () => {
     const write = Promise.withResolvers<void>()
     commitNoteFrontmatter.mockReturnValueOnce(write.promise)
@@ -259,22 +267,22 @@ describe('app shortcuts', () => {
     })
   })
 
-  it('palette pin targets the focused daily note through the same context', async () => {
+  it('the pin command targets the focused daily note', async () => {
     const { result } = await shortcutsHook()
     await act(() => result.current.routerActions.navigate({ kind: 'daily', date: '2026-09-08' }))
     await act(() => result.current.setFocusedDailyDate('2026-09-07'))
-    await act(() => result.current.context.togglePin())
+    await act(() => appLayer.commands.run('note.togglePin'))
     expect(commitNoteFrontmatter).toHaveBeenCalledWith('daily/2026-09-07.md', { pinned: 1024 }, 1)
     expect(core.noteRows.get().get('daily/2026-09-07.md')).toMatchObject({ isPinned: true })
   })
 
-  it('palette privacy updates the focused daily note row before the write resolves', async () => {
+  it('the privacy command updates the focused daily note row before the write resolves', async () => {
     const write = Promise.withResolvers<void>()
     commitNoteFrontmatter.mockReturnValueOnce(write.promise)
     const { result } = await shortcutsHook()
     await act(() => result.current.routerActions.navigate({ kind: 'daily', date: '2026-09-08' }))
     await act(() => result.current.setFocusedDailyDate('2026-09-07'))
-    const action = result.current.context.togglePrivate()
+    const action = appLayer.commands.run('note.togglePrivate')
     await vi.waitFor(() => {
       expect(commitNoteFrontmatter).toHaveBeenCalledWith(
         'daily/2026-09-07.md',
@@ -295,16 +303,16 @@ describe('app shortcuts', () => {
     const { result } = await shortcutsHook()
     await act(() => result.current.routerActions.navigate({ kind: 'settings', page: 'main' }))
     await act(() => press('o'))
-    await act(() => result.current.context.togglePrivate())
+    await act(() => appLayer.commands.run('note.togglePrivate'))
     await act(() => core.graphSession.setGraph(null))
     await act(() => result.current.routerActions.navigate({ kind: 'note', path: 'notes/a.md' }))
     await act(() => press('o'))
-    await act(() => result.current.context.togglePrivate())
+    await act(() => appLayer.commands.run('note.togglePrivate'))
     expect(commitNoteFrontmatter).not.toHaveBeenCalled()
   })
 
   it('registers the command keybindings in the central keymap registry', () => {
-    const { keymap } = createWebTestAppServices(
+    const { keymap } = createTestAppServices(
       createTestCoreServices({ database: createTestDatabaseService() }),
     )
     registerAppKeymaps(keymap)
@@ -340,6 +348,7 @@ describe('app shortcuts', () => {
 
     await act(() => press('d'))
     expect(result.current.routerState.route).toEqual({ kind: 'today' })
+    expect(result.current.routerState.arrivalFocusEditor).toBe(true)
 
     await act(() => press('['))
     expect(result.current.routerState.route.kind).toBe('note')
@@ -515,10 +524,9 @@ describe('app shortcuts', () => {
       })
     })
 
-    expect(result.current.context.notePath()).toBe('notes/peeked.md')
     await act(() => press('f'))
     expect(result.current.noteFind.open).toBe(true)
-    await act(() => result.current.context.togglePin())
+    await act(() => appLayer.commands.run('note.togglePin'))
     expect(commitNoteFrontmatter).toHaveBeenCalledWith('notes/peeked.md', { pinned: 1024 }, 1)
   })
 
@@ -706,7 +714,7 @@ describe('app shortcuts', () => {
     expect(result.current.routerState.route).toEqual({ kind: 'daily', date: '2025-05-02' })
   })
 
-  it('a saved command context reads pins from the current graph', async () => {
+  it('the pinned commands read the pins of the current graph', async () => {
     const { result } = await shortcutsHook({
       pinned: {
         [GRAPH.root]: pinnedNotes(1),
@@ -714,19 +722,18 @@ describe('app shortcuts', () => {
       },
     })
     await vi.waitFor(() => expect(result.current.pinned).toHaveLength(1))
-    const context = result.current.context
     await act(() => core.graphSession.setGraph({ root: '/other', name: 'Other', generation: 2 }))
     await vi.waitFor(() => {
       expect(result.current.pinned).toMatchObject([{ path: 'notes/other.md' }])
     })
     await act(() => result.current.routerActions.navigate({ kind: 'settings', page: 'main' }))
 
-    await act(() => context.openPinnedNote(0))
+    await act(() => appLayer.commands.run('pinned.open1'))
 
     expect(result.current.routerState.route).toEqual({ kind: 'note', path: 'notes/other.md' })
     await act(() => core.graphSession.setGraph(null))
     await act(() => result.current.routerActions.navigate({ kind: 'settings', page: 'main' }))
-    await act(() => context.openPinnedNote(0))
+    await act(() => appLayer.commands.run('pinned.open1'))
     expect(result.current.routerState.route).toEqual({ kind: 'settings', page: 'main' })
   })
 
@@ -740,9 +747,9 @@ describe('app shortcuts', () => {
   })
 
   it('graph switching keeps its palette commands but no number shortcut', async () => {
-    const { result } = await shortcutsHook()
+    await shortcutsHook()
 
-    await act(() => result.current.context.switchGraph(1))
+    await act(() => appLayer.commands.run('graph.switch2'))
 
     expect(openRecent).toHaveBeenCalledWith('/work')
     const graphSwitch = appLayer.commands.list().find((command) => command.id === 'graph.switch2')
@@ -795,9 +802,49 @@ describe('app shortcuts', () => {
     })
     expect(result.current.routerState.route).toEqual({ kind: 'today' })
   })
+
+  it('offers the note commands only while a note is on screen', async () => {
+    const { result } = await shortcutsHook()
+    const { commands } = appLayer
+    expect(commands.isHandled('note.togglePin')).toBe(true)
+    expect(commands.isHandled('template.insert')).toBe(true)
+
+    await act(() => result.current.routerActions.navigate({ kind: 'settings', page: 'main' }))
+    expect(commands.isHandled('note.togglePin')).toBe(false)
+    expect(commands.isHandled('note.copyPath')).toBe(false)
+    expect(commands.isHandled('template.insert')).toBe(false)
+    expect(commands.isHandled('nav.today')).toBe(true)
+
+    await act(() => result.current.routerActions.navigate({ kind: 'note', path: 'notes/a.md' }))
+    expect(commands.isHandled('note.togglePin')).toBe(true)
+  })
+
+  it('offers New chat only on the chat route', async () => {
+    const { result } = await shortcutsHook()
+    expect(appLayer.commands.isHandled('chat.new')).toBe(false)
+    await act(() => result.current.routerActions.navigate({ kind: 'chat', conversationId: null }))
+    expect(appLayer.commands.isHandled('chat.new')).toBe(true)
+  })
+
+  it('note.random opens the picked note, and stays put on an empty graph', async () => {
+    const { result } = await shortcutsHook()
+    await act(() => appLayer.commands.run('note.random'))
+    expect(result.current.routerState.route).toEqual({ kind: 'today' })
+
+    const source = '# Lucky\n'
+    core.database.applyProjection(
+      buildIndexedNote(parseNote({ path: 'notes/lucky.md', source }), {
+        fileHash: 'hash',
+        mtime: 1,
+        source,
+      }),
+    )
+    await act(() => appLayer.commands.run('note.random'))
+    expect(result.current.routerState.route).toEqual({ kind: 'note', path: 'notes/lucky.md' })
+  })
 })
 
-describe('app shortcuts on macOS', () => {
+describe('workspace commands on macOS', () => {
   beforeEach(() => {
     platform = { isNativeShell: false }
   })
@@ -834,5 +881,178 @@ describe('app shortcuts on macOS', () => {
 
     await act(() => appLayer.nativeMenu.dispatchCommand('sidebar.toggle'))
     expect(result.current.sidebar.collapsed).toBe(true)
+  })
+})
+
+describe('workspace commands of this fork', () => {
+  function bindingOf(id: string): string | undefined {
+    return appLayer.commands.list().find((command) => command.id === id)?.keybinding
+  }
+
+  it('pinned notes own all ten command-number bindings', async () => {
+    await shortcutsHook()
+
+    for (const position of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      expect(bindingOf(`pinned.open${position}`)).toBe(`Mod-${position % 10}`)
+    }
+    expect(bindingOf('nav.wiki')).toBe('Mod-Shift-w')
+    expect(bindingOf('nav.attachments')).toBe('Mod-Shift-m')
+    expect(bindingOf('outline.jumpToHeading')).toBeUndefined()
+  })
+
+  it('All Notes sort commands persist the order and show the list', async () => {
+    const { result } = await shortcutsHook()
+
+    await act(() => appLayer.commands.run('allNotes.sortByTitle'))
+    expect(core.settings.get().allNotesSort).toEqual({ key: 'title', direction: 'asc' })
+    expect(result.current.routerState.route).toEqual({ kind: 'allNotes', filter: null })
+
+    await act(() => appLayer.commands.run('allNotes.reverseOrder'))
+    expect(core.settings.get().allNotesSort).toEqual({ key: 'title', direction: 'desc' })
+
+    await act(() => appLayer.commands.run('allNotes.sortByUpdated'))
+    expect(core.settings.get().allNotesSort).toEqual({ key: 'updated', direction: 'desc' })
+  })
+
+  it('All Notes sort commands keep the active filter when already on the list', async () => {
+    const { result } = await shortcutsHook()
+    const filtered = { kind: 'allNotes', filter: { kind: 'tag', tag: 'book' } } as const
+    await act(() => result.current.routerActions.navigate(filtered))
+
+    await act(() => appLayer.commands.run('allNotes.sortByTitle'))
+
+    expect(core.settings.get().allNotesSort).toEqual({ key: 'title', direction: 'asc' })
+    expect(result.current.routerState.route).toEqual(filtered)
+  })
+
+  it('outline.jumpToHeading opens the picker, and only on a note route', async () => {
+    const { result } = await shortcutsHook()
+    // The daily stream edits a note but publishes no outline yet.
+    expect(appLayer.commands.isHandled('outline.jumpToHeading')).toBe(false)
+    await act(() => result.current.routerActions.navigate({ kind: 'settings', page: 'main' }))
+    expect(appLayer.commands.isHandled('outline.jumpToHeading')).toBe(false)
+
+    await act(() => result.current.routerActions.navigate({ kind: 'note', path: 'notes/a.md' }))
+    await act(() => appLayer.commands.run('outline.jumpToHeading'))
+
+    expect(result.current.headingPicker.open).toBe(true)
+  })
+
+  it('mutes the other commands behind the heading picker', async () => {
+    const { result } = await shortcutsHook()
+    await act(() => result.current.routerActions.navigate({ kind: 'note', path: 'notes/a.md' }))
+    await act(() => result.current.headingPicker.openHeadingPicker())
+
+    await act(() => press('d'))
+
+    expect(result.current.routerState.route).toEqual({ kind: 'note', path: 'notes/a.md' })
+  })
+
+  it('note.showDetails asks for the status menu of the note on screen', async () => {
+    const { result } = await shortcutsHook()
+    await act(() => result.current.routerActions.navigate({ kind: 'note', path: DETAILS_NOTE }))
+    const before = result.current.noteMenuRequest
+
+    await act(() => appLayer.commands.run('note.showDetails'))
+
+    expect(result.current.noteMenuRequest).not.toBe(before)
+    expect(result.current.noteMenuRequest).not.toBeNull()
+  })
+
+  describe('wiki.switchLanguage', () => {
+    const english = { label: 'English', folder: 'wiki' }
+    const chinese = { label: '简体中文', folder: 'wiki-cn' }
+    const japanese = { label: '日本語', folder: 'wiki-ja' }
+
+    function copies(answer: (path: string) => readonly WikiCopy[]) {
+      return vi
+        .spyOn(core.wiki, 'copies')
+        .mockImplementation((path) => Promise.resolve([...answer(path)]))
+    }
+
+    async function onNote(path: string) {
+      const hook = await shortcutsHook()
+      await act(() => hook.result.current.routerActions.navigate({ kind: 'note', path }))
+      return hook
+    }
+
+    it('opens the next language with a copy, wrapping past the last one', async () => {
+      const { result } = await onNote('wiki/memory/A.md')
+      const lookups = copies(() => [
+        { language: english, path: 'wiki/memory/A.md' },
+        { language: chinese, path: null },
+        { language: japanese, path: 'wiki-ja/memory/A.md' },
+      ])
+
+      await act(() => appLayer.commands.run('wiki.switchLanguage'))
+      expect(result.current.routerState.route).toEqual({
+        kind: 'note',
+        path: 'wiki-ja/memory/A.md',
+      })
+      expect(lookups).toHaveBeenCalledWith('wiki/memory/A.md', core.settings.get().wikiLanguages)
+
+      await act(() => appLayer.commands.run('wiki.switchLanguage'))
+      expect(result.current.routerState.route).toEqual({ kind: 'note', path: 'wiki/memory/A.md' })
+    })
+
+    it('gives way to a navigation made while it looked up the copies', async () => {
+      const { result } = await onNote('wiki/memory/A.md')
+      const answer = Promise.withResolvers<WikiCopy[]>()
+      vi.spyOn(core.wiki, 'copies').mockReturnValue(answer.promise)
+
+      const switching = appLayer.commands.run('wiki.switchLanguage')
+      await act(() => result.current.routerActions.navigate({ kind: 'today' }))
+      answer.resolve([
+        { language: english, path: 'wiki/memory/A.md' },
+        { language: chinese, path: 'wiki-cn/memory/A.md' },
+      ])
+      await act(() => switching)
+
+      expect(result.current.routerState.route).toEqual({ kind: 'today' })
+    })
+
+    it('gives way when the peeked note it started from changes', async () => {
+      const { result } = await shortcutsHook()
+      const peek = (path: string) => {
+        return result.current.peek?.openPeek({ kind: 'note', path, route: { kind: 'note', path } })
+      }
+      await act(() => peek('wiki/memory/A.md'))
+      const answer = Promise.withResolvers<WikiCopy[]>()
+      vi.spyOn(core.wiki, 'copies').mockReturnValue(answer.promise)
+
+      const switching = appLayer.commands.run('wiki.switchLanguage')
+      await act(() => peek('notes/other.md'))
+      answer.resolve([
+        { language: english, path: 'wiki/memory/A.md' },
+        { language: chinese, path: 'wiki-cn/memory/A.md' },
+      ])
+      await act(() => switching)
+
+      expect(result.current.routerState.route).toEqual({ kind: 'today' })
+    })
+
+    it('stays put outside the wiki or without another copy', async () => {
+      const { result } = await onNote('notes/plan.md')
+      const lookups = copies(() => [])
+      await act(() => appLayer.commands.run('wiki.switchLanguage'))
+      expect(result.current.routerState.route).toEqual({ kind: 'note', path: 'notes/plan.md' })
+
+      await act(() => {
+        return result.current.routerActions.navigate({ kind: 'note', path: 'wiki/memory/A.md' })
+      })
+      lookups.mockResolvedValue([
+        { language: english, path: 'wiki/memory/A.md' },
+        { language: chinese, path: null },
+      ])
+      await act(() => appLayer.commands.run('wiki.switchLanguage'))
+      expect(result.current.routerState.route).toEqual({ kind: 'note', path: 'wiki/memory/A.md' })
+    })
+
+    it('has no handler on a screen that edits no note', async () => {
+      const { result } = await shortcutsHook()
+      await act(() => result.current.routerActions.navigate({ kind: 'settings', page: 'main' }))
+
+      expect(appLayer.commands.isHandled('wiki.switchLanguage')).toBe(false)
+    })
   })
 })

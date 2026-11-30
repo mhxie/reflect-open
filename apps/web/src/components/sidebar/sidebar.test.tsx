@@ -14,6 +14,7 @@ import {
 import {
   type GraphBootService,
   type NativeContextMenuItem,
+  type AppCommandId,
   type NativeContextMenuOptions,
   deepLinkForRoute,
   type Route,
@@ -24,13 +25,13 @@ import {
   type TestClipboardService,
   type TestOpenerService,
   type TestOperationsService,
+  createTestAppServices,
 } from '@reflect/app/testing'
 import {
   createTestDatabaseService,
   createTestCoreServices,
   createTestGitSyncService,
 } from '@reflect/core/testing'
-import type { CommandContext } from '@/lib/commands/types.ts'
 import { PeekProvider, usePeek } from '@/components/peek/peek-provider.tsx'
 import { AudioMemoProvider } from '@/providers/audio-memo-provider.tsx'
 import { SidebarProvider } from '@/providers/sidebar-provider.tsx'
@@ -38,8 +39,6 @@ import { UpdateProvider } from '@/providers/update-provider.tsx'
 import { expectLocatorToHaveCount } from '@/test-utils/expect.ts'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { Sidebar } from './sidebar.tsx'
-import { noop, returnNull } from '@ocavue/utils'
-import { createWebTestAppServices } from '@/test-utils/app-services.ts'
 
 /**
  * The native menu row the mocked menu "selects" when it opens.
@@ -130,6 +129,18 @@ beforeEach(() => {
   menuChoice.text = 'Unpin Note'
 })
 
+const SIDEBAR_COMMANDS: readonly AppCommandId[] = [
+  'nav.today',
+  'nav.allNotes',
+  'nav.wiki',
+  'nav.attachments',
+  'nav.tasks',
+  'note.new',
+  'chat.open',
+  'settings.open',
+  'palette.open',
+]
+
 /**
  * Shows the peeked note's path, standing in for the peek panel.
  */
@@ -138,13 +149,7 @@ function PeekProbe() {
   return <output aria-label="Peeked note">{target?.path ?? ''}</output>
 }
 
-async function renderSidebar(
-  overrides?: Partial<CommandContext>,
-  initialRoute?: Route,
-  { peek = false }: { peek?: boolean } = {},
-) {
-  const navigate = vi.fn()
-  const openPalette = vi.fn()
+async function renderSidebar(initialRoute?: Route, { peek = false }: { peek?: boolean } = {}) {
   const readSource = (): Promise<string> => Promise.resolve('# Rust\n')
   operations = createTestOperationsService()
   const core = createTestCoreServices({
@@ -159,43 +164,15 @@ async function renderSidebar(
     },
     gitSync: createTestGitSyncService({ state: { phase: 'disconnected' } }),
   })
-  const appLayer = createWebTestAppServices(core, {
+  const appLayer = createTestAppServices(core, {
     window: createTestWindowService({ openNoteWindow }),
   })
-  const context: CommandContext = {
-    services: core,
-    app: appLayer,
-    navigate,
-    route: () => ({ kind: 'today' }),
-    notePath: returnNull,
-    selectSection: (section, options) => appLayer.navigation.selectSection(section, options),
-    back: vi.fn(),
-    forward: vi.fn(),
-    clearScrollState: vi.fn(),
-    togglePin: vi.fn(noop),
-    togglePrivate: vi.fn(noop),
-    showNoteDetails: vi.fn(),
-    toggleTheme: vi.fn(),
-    toggleSidebar: vi.fn(),
-    newChat: vi.fn(),
-    openNoteFind: vi.fn(),
-    findNextInNote: vi.fn(),
-    findPreviousInNote: vi.fn(),
-    switchGraph: vi.fn(),
-    openPinnedNote: vi.fn(),
-    toggleAudioMemo: vi.fn(),
-    listenToNote: vi.fn(),
-    regenerateNoteAudio: vi.fn(),
-    toggleKeepNoteAudio: vi.fn(),
-    openPalette,
-    openShortcuts: vi.fn(),
-    openTemplatePicker: vi.fn(),
-    openHeadingPicker: vi.fn(),
-    openTemplateCreate: vi.fn(),
-    enableSemanticSearch: vi.fn(),
-    sortAllNotes: vi.fn(),
-    wikiLanguages: () => [],
-    ...overrides,
+  // The commands the sidebar ran, in order. The main window's own handlers
+  // are tested with `useWorkspaceCommands`.
+  const ran: string[] = []
+  const handlers = new AbortController()
+  for (const id of SIDEBAR_COMMANDS) {
+    appLayer.commands.handle(id, () => void ran.push(id), handlers.signal)
   }
   vi.spyOn(core.indexQuery, 'getPinnedNotes').mockImplementation(getPinnedNotes)
   vi.spyOn(core.wiki, 'hasEntries').mockImplementation(hasWikiEntries)
@@ -208,7 +185,7 @@ async function renderSidebar(
   clipboard = appLayer.clipboard
   // The app constrains the sidebar to its rail width; without it the graph
   // menu's anchor spans the viewport and popper pushes the submenu off-screen.
-  const view = await renderInApp(<Sidebar graph={GRAPH} context={context} />, {
+  const view = await renderInApp(<Sidebar graph={GRAPH} />, {
     core,
     appServices: appLayer,
     graph: GRAPH,
@@ -244,12 +221,12 @@ async function renderSidebar(
       </div>
     ),
   })
-  return { view, navigate, openPalette, context, core, navigation: appLayer.navigation }
+  return { view, ran, core, navigation: appLayer.navigation }
 }
 
 describe('Sidebar', () => {
   it('section rows return to where their section was left, and light for it', async () => {
-    const { view, navigate, navigation } = await renderSidebar(undefined, { kind: 'tasks' })
+    const { view, ran, navigation } = await renderSidebar({ kind: 'tasks' })
     const tasks = view.getByRole('button', { name: /tasks/i })
 
     navigation.navigate({ kind: 'note', path: 'notes/meeting.md' })
@@ -258,55 +235,33 @@ describe('Sidebar', () => {
     // Off the stream, Daily notes returns to its last day without focus.
     await view.getByRole('button', { name: /daily notes/i }).click()
     await vi.waitFor(() => expect(navigation.get().route).toEqual({ kind: 'today' }))
-    expect(navigate).not.toHaveBeenCalled()
+    expect(ran).toEqual([])
 
     await tasks.click()
-    await vi.waitFor(() => {
-      expect(navigation.get().route).toEqual({ kind: 'note', path: 'notes/meeting.md' })
-    })
-    await expect.element(tasks).toHaveAttribute('aria-current', 'page')
-
     await view.getByRole('button', { name: /all notes/i }).click()
-    await vi.waitFor(() => {
-      expect(navigation.get().route).toEqual({ kind: 'allNotes', filter: null })
-    })
-
     await view.getByRole('button', { name: /settings/i }).click()
-    await vi.waitFor(() => {
-      return expect(navigate).toHaveBeenCalledWith({ kind: 'settings', page: 'main' })
-    })
-
     await view.getByRole('button', { name: /chat/i }).click()
     await vi.waitFor(() => {
-      return expect(navigate).toHaveBeenCalledWith({ kind: 'chat', conversationId: null })
+      expect(ran).toEqual(['nav.tasks', 'nav.allNotes', 'settings.open', 'chat.open'])
     })
   })
 
   it('Daily notes on the stream re-anchors to today with focus', async () => {
-    const { view, navigate } = await renderSidebar(undefined, { kind: 'daily', date: '2026-01-02' })
+    const { view, ran } = await renderSidebar({ kind: 'daily', date: '2026-01-02' })
 
     await view.getByRole('button', { name: /daily notes/i }).click()
-    await vi.waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith({ kind: 'today' }, { focusEditor: true })
-    })
+    await vi.waitFor(() => expect(ran).toEqual(['nav.today']))
   })
 
   it('the compose button runs the new-note command', async () => {
-    const { view, navigate } = await renderSidebar()
+    const { view, ran } = await renderSidebar()
 
     await view.getByRole('button', { name: 'New note' }).click()
-    await vi.waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'note',
-          path: expect.stringMatching(/^notes\/.+\.md$/) as string,
-        }),
-      )
-    })
+    await vi.waitFor(() => expect(ran).toEqual(['note.new']))
   })
 
   it('All notes stays active while editing a note opened from it', async () => {
-    const { view, navigation } = await renderSidebar(undefined, { kind: 'allNotes', filter: null })
+    const { view, navigation } = await renderSidebar({ kind: 'allNotes', filter: null })
     navigation.navigate({ kind: 'note', path: 'notes/meeting.md' })
     await expect
       .element(view.getByRole('button', { name: /all notes/i }))
@@ -314,7 +269,7 @@ describe('Sidebar', () => {
   })
 
   it('Attachments opens the library and lights alone while it is open', async () => {
-    const { view, navigate } = await renderSidebar(undefined, {
+    const { view, ran } = await renderSidebar({
       kind: 'attachments',
       type: null,
       tag: null,
@@ -327,13 +282,11 @@ describe('Sidebar', () => {
       .not.toHaveAttribute('aria-current')
 
     await attachments.click()
-    await vi.waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith({ kind: 'attachments', type: null, tag: null })
-    })
+    await vi.waitFor(() => expect(ran).toEqual(['nav.attachments']))
   })
 
   it('a fresh untitled note lights the section it was created from', async () => {
-    const { view, navigation } = await renderSidebar(undefined, { kind: 'today' })
+    const { view, navigation } = await renderSidebar({ kind: 'today' })
     navigation.navigate({ kind: 'note', path: untitledNotePath() })
     await expect
       .element(view.getByRole('button', { name: /daily notes/i }))
@@ -341,13 +294,13 @@ describe('Sidebar', () => {
   })
 
   it('shows Wiki below All notes only for a graph with a wiki, opening the Wiki screen', async () => {
-    const without = await renderSidebar(undefined, { kind: 'settings', page: 'main' })
+    const without = await renderSidebar({ kind: 'settings', page: 'main' })
     await vi.waitFor(() => expect(hasWikiEntries).toHaveBeenCalled())
     expect(without.view.getByRole('button', { name: 'Wiki', exact: true }).query()).toBeNull()
     await without.view.unmount()
 
     hasWikiEntries.mockResolvedValue(true)
-    const { view, navigate } = await renderSidebar(undefined, { kind: 'settings', page: 'main' })
+    const { view, ran } = await renderSidebar({ kind: 'settings', page: 'main' })
     const wiki = view.getByRole('button', { name: 'Wiki', exact: true })
     await expect.element(wiki).toBeInTheDocument()
 
@@ -358,14 +311,12 @@ describe('Sidebar', () => {
     expect(rows[allNotes + 1]).toBe(wiki.element())
 
     await wiki.click()
-    await vi.waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith({ kind: 'wiki', filter: null, language: null })
-    })
+    await vi.waitFor(() => expect(ran).toEqual(['nav.wiki']))
   })
 
   it('lights Wiki, not All notes, while a wiki entry or its translation is open', async () => {
     hasWikiEntries.mockResolvedValue(true)
-    const { view } = await renderSidebar(undefined, {
+    const { view } = await renderSidebar({
       kind: 'note',
       path: 'wiki-cn/memory/Spacing Effect.md',
     })
@@ -379,9 +330,9 @@ describe('Sidebar', () => {
   })
 
   it('the search affordance opens the palette', async () => {
-    const { view, openPalette } = await renderSidebar()
+    const { view, ran } = await renderSidebar()
     await view.getByRole('button', { name: /search anything/i }).click()
-    expect(openPalette).toHaveBeenCalled()
+    expect(ran).toEqual(['palette.open'])
   })
 
   it('the mic button starts an audio memo', async () => {
@@ -489,7 +440,7 @@ describe('Sidebar', () => {
     getPinnedNotes.mockResolvedValue([
       { path: 'notes/roadmap.md', title: 'Roadmap', dailyDate: null, pinnedOrder: null },
     ])
-    const { view } = await renderSidebar(undefined, { kind: 'note', path: 'notes/roadmap.md' })
+    const { view } = await renderSidebar({ kind: 'note', path: 'notes/roadmap.md' })
 
     const roadmap = view.getByRole('button', { name: 'Roadmap' })
     await expect.element(roadmap).toHaveAttribute('aria-current', 'page')
@@ -522,7 +473,7 @@ describe('Sidebar', () => {
 
   it('the pinned row menu groups opening, outward links, and Unpin', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar(undefined, undefined, { peek: true })
+    const { view } = await renderSidebar(undefined, { peek: true })
     menuChoice.text = ''
 
     await view.getByRole('button', { name: 'Rust' }).click({ button: 'right' })
@@ -552,7 +503,7 @@ describe('Sidebar', () => {
 
   it('Open in Peek floats the pinned note over the editor without navigating', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar(undefined, undefined, { peek: true })
+    const { view } = await renderSidebar(undefined, { peek: true })
     menuChoice.text = 'Open in Peek'
 
     await view.getByRole('button', { name: 'Rust' }).click({ button: 'right' })
@@ -567,7 +518,7 @@ describe('Sidebar', () => {
 
   it('shift-click peeks a pinned note, matching the palette', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar(undefined, undefined, { peek: true })
+    const { view } = await renderSidebar(undefined, { peek: true })
 
     await view.getByRole('button', { name: 'Rust' }).click({ modifiers: ['Shift'] })
 
@@ -674,14 +625,12 @@ describe('Sidebar', () => {
   })
 
   it('the graph footer opens preferences from the graph menu', async () => {
-    const { view, navigate } = await renderSidebar()
+    const { view, ran } = await renderSidebar()
 
     await view.getByRole('button', { name: /Notes/ }).click()
     await page.getByRole('menuitem', { name: 'Preferences' }).click()
 
-    await vi.waitFor(() => {
-      return expect(navigate).toHaveBeenCalledWith({ kind: 'settings', page: 'main' })
-    })
+    await vi.waitFor(() => expect(ran).toEqual(['settings.open']))
   })
 
   it('the graph menu offers the iOS app and browser extension in their stores', async () => {
@@ -787,7 +736,7 @@ describe('Sidebar', () => {
   })
 
   it('turns files dropped on it into a new note', async () => {
-    const { view, navigate } = await renderSidebar()
+    const { view, navigation } = await renderSidebar()
     const nav = view.getByRole('navigation', { name: 'Primary' }).element()
     const transfer = new DataTransfer()
     transfer.items.add(new File(['x'], 'Report.pdf', { type: 'application/pdf' }))
@@ -801,7 +750,7 @@ describe('Sidebar', () => {
       new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }),
     )
     await vi.waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith(
+      expect(navigation.get().route).toEqual(
         expect.objectContaining({
           kind: 'note',
           path: expect.stringMatching(/^notes\/.+\.md$/) as string,

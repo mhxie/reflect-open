@@ -11,14 +11,12 @@ import { PencilIcon } from '@/components/icons/pencil-icon.tsx'
 import { useHasWiki } from '@/hooks/use-has-wiki.ts'
 import { useWikiLanguages } from '@/hooks/use-wiki-languages.ts'
 import { usePinnedNotes } from '@/hooks/use-pinned-notes.ts'
-import { keybindingFor } from '@/lib/commands/app-commands.ts'
 import { createNoteFromFiles } from '@/lib/create-note-from-files.ts'
 import { useToday } from '@/lib/use-today.ts'
-import type { CommandContext } from '@/lib/commands/types.ts'
 import { cn } from '@/lib/utils.ts'
-import { notePathForRoute, rootSectionForRoute } from '@reflect/app'
-import { useRouterState } from '@/routing/router.tsx'
-import { useCoreServices } from '@/services/services-provider.tsx'
+import { APP_COMMANDS, notePathForRoute, rootSectionForRoute } from '@reflect/app'
+import { useRouterActions, useRouterState } from '@/routing/router.tsx'
+import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
 import { GraphFooter } from './graph-footer.tsx'
 import { NavigateArrows } from './navigate-arrows.tsx'
 import { SidebarItem } from './sidebar-item.tsx'
@@ -27,9 +25,15 @@ import { SidebarSearch } from './sidebar-search.tsx'
 
 interface SidebarProps {
   graph: GraphInfo
-  /** Commands run with this — the same context the palette/shortcuts use. */
-  context: CommandContext
 }
+
+const NEW_NOTE_BINDING = APP_COMMANDS['note.new'].keybinding
+const TODAY_BINDING = APP_COMMANDS['nav.today'].keybinding
+const ALL_NOTES_BINDING = APP_COMMANDS['nav.allNotes'].keybinding
+const WIKI_BINDING = APP_COMMANDS['nav.wiki'].keybinding
+const ATTACHMENTS_BINDING = APP_COMMANDS['nav.attachments'].keybinding
+const TASKS_BINDING = APP_COMMANDS['nav.tasks'].keybinding
+const CHAT_BINDING = APP_COMMANDS['chat.open'].keybinding
 
 /**
  * The workspace sidebar, in the original app's shape: history arrows top
@@ -41,8 +45,12 @@ interface SidebarProps {
  * capture gesture (today, caret at the end). (Sidebar collapse stays on
  * `Mod-\` via the command registry.)
  */
-export function Sidebar({ graph, context }: SidebarProps): ReactElement {
-  const { platform } = useCoreServices()
+export function Sidebar({ graph }: SidebarProps): ReactElement {
+  const services = useCoreServices()
+  const app = useAppServices()
+  const { platform } = services
+  const { commands, navigation } = app
+  const { navigate, selectSection } = useRouterActions()
   const { route, section } = useRouterState()
   const onDailySurface = route.kind === 'today' || route.kind === 'daily'
   const today = useToday()
@@ -61,7 +69,6 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
   // pinned note lights its own row instead; the settings screens light none.
   const sectionRowsLit =
     (rootSectionForRoute(route) !== null || route.kind === 'note') && !hasActivePinnedNote
-  const newNoteBinding = keybindingFor('note.new')
 
   // Wrap the 16px Lucide glyphs in the custom icons' 24px box so nav rows
   // share one icon footprint.
@@ -96,7 +103,13 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
         setDropping(false)
         const files = [...event.dataTransfer.files]
         if (files.length > 0) {
-          void createNoteFromFiles(files, generation, context)
+          void createNoteFromFiles(files, generation, {
+            services,
+            app,
+            navigate,
+            // Read when asked: the copy can outlast this render.
+            route: () => navigation.get().route,
+          })
         }
       }}
       className={cn(
@@ -113,7 +126,7 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
       <div className="flex flex-none flex-col">
         <div className="mt-1 flex items-center gap-1.5 px-4">
           <div className="min-w-0 flex-1">
-            <SidebarSearch onOpen={() => context.openPalette()} />
+            <SidebarSearch onOpen={() => commands.run('palette.open')} />
           </div>
           <Tooltip>
             <TooltipTrigger
@@ -122,7 +135,7 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
                   variant="ghost"
                   size="icon-sm"
                   aria-label="New note"
-                  onClick={() => void context.app.commands.run('note.new', context)}
+                  onClick={() => commands.run('note.new')}
                   className="text-text-muted hover:text-text-secondary dark:hover:text-text"
                 >
                   <SquarePen aria-hidden strokeWidth={1.75} className="size-4" />
@@ -130,7 +143,7 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
               }
             />
             <TooltipContent side="bottom">
-              New note {newNoteBinding && <ShortcutKeys binding={newNoteBinding} />}
+              New note <ShortcutKeys binding={NEW_NOTE_BINDING} />
             </TooltipContent>
           </Tooltip>
           <AudioMemoButton />
@@ -141,22 +154,22 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
           <SidebarItem
             icon={<PencilIcon className="shrink-0" />}
             label="Daily notes"
-            binding={keybindingFor('nav.today') ?? undefined}
+            binding={TODAY_BINDING}
             active={sectionRowsLit && section === 'daily'}
             onClick={() => {
               if (onDailySurface) {
-                void context.app.commands.run('nav.today', context)
+                void commands.run('nav.today')
               } else {
-                context.selectSection('daily')
+                selectSection('daily')
               }
             }}
           />
           <SidebarItem
             icon={<ListIcon className="shrink-0" />}
             label="All notes"
-            binding={keybindingFor('nav.allNotes') ?? undefined}
+            binding={ALL_NOTES_BINDING}
             active={sectionRowsLit && section === 'all' && !openWikiNote}
-            onClick={() => void context.app.commands.run('nav.allNotes', context)}
+            onClick={() => commands.run('nav.allNotes')}
           />
           {hasWiki ? (
             <SidebarItem
@@ -166,11 +179,11 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
                 </span>
               }
               label="Wiki"
-              binding={keybindingFor('nav.wiki') ?? undefined}
+              binding={WIKI_BINDING}
               // Lit while reading an entry or its translation, which All notes
               // then leaves unlit — the same hand-off New note and All notes use.
               active={route.kind === 'wiki' || openWikiNote}
-              onClick={() => void context.app.commands.run('nav.wiki', context)}
+              onClick={() => commands.run('nav.wiki')}
             />
           ) : null}
           <SidebarItem
@@ -180,9 +193,9 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
               </span>
             }
             label="Attachments"
-            binding={keybindingFor('nav.attachments') ?? undefined}
+            binding={ATTACHMENTS_BINDING}
             active={route.kind === 'attachments'}
-            onClick={() => void context.app.commands.run('nav.attachments', context)}
+            onClick={() => commands.run('nav.attachments')}
           />
           <SidebarItem
             icon={
@@ -191,9 +204,9 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
               </span>
             }
             label="Tasks"
-            binding={keybindingFor('nav.tasks') ?? undefined}
+            binding={TASKS_BINDING}
             active={sectionRowsLit && section === 'tasks'}
-            onClick={() => void context.app.commands.run('nav.tasks', context)}
+            onClick={() => commands.run('nav.tasks')}
           />
           <SidebarItem
             icon={
@@ -202,9 +215,9 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
               </span>
             }
             label="Chat"
-            binding={keybindingFor('chat.open') ?? undefined}
+            binding={CHAT_BINDING}
             active={sectionRowsLit && section === 'chat'}
-            onClick={() => void context.app.commands.run('chat.open', context)}
+            onClick={() => commands.run('chat.open')}
           />
         </nav>
       </div>
@@ -213,7 +226,7 @@ export function Sidebar({ graph, context }: SidebarProps): ReactElement {
         <SidebarPinned />
       </div>
 
-      <GraphFooter graph={graph} context={context} />
+      <GraphFooter graph={graph} />
 
       {dropping ? (
         <div

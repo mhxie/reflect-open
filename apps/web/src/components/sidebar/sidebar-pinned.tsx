@@ -12,13 +12,30 @@ import {
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { usePinnedNotes } from '@/hooks/use-pinned-notes.ts'
 import { useReorderPinnedNotes } from '@/hooks/use-reorder-pinned-notes.ts'
-import { isPinnedNotePosition, keybindingFor } from '@/lib/commands/app-commands.ts'
-import type { PinnedNotePosition } from '@/lib/commands/types.ts'
-import { routeForPath, routesEqual } from '@reflect/app'
+import { APP_COMMANDS, routeForPath, routesEqual } from '@reflect/app'
 import { useRouterState } from '@/routing/router.tsx'
 import { SidebarPinnedRowPreview } from './sidebar-pinned-row-preview.tsx'
 import { SidebarSortablePinnedRow } from './sidebar-sortable-pinned-row.tsx'
 import { useNoteLabel } from '@/hooks/use-note-label.ts'
+
+// Shelf rows are zero-based: the first pinned note opens with `pinned.open1`.
+const PINNED_OPEN_COMMAND_IDS = [
+  'pinned.open1',
+  'pinned.open2',
+  'pinned.open3',
+  'pinned.open4',
+  'pinned.open5',
+  'pinned.open6',
+  'pinned.open7',
+  'pinned.open8',
+  'pinned.open9',
+  'pinned.open10',
+] as const
+
+function pinnedNoteBindingFor(index: number): string | undefined {
+  const id = PINNED_OPEN_COMMAND_IDS[index]
+  return id === undefined ? undefined : APP_COMMANDS[id].keybinding
+}
 
 /**
  * The sidebar's Pinned section (the Mac app's "Pinned notes" shelf):
@@ -79,11 +96,7 @@ export function SidebarPinned(): ReactElement | null {
               <SidebarSortablePinnedRow
                 key={note.path}
                 note={note}
-                binding={
-                  (isPinnedNotePosition(index + 1)
-                    ? keybindingFor(`pinned.open${(index + 1) as PinnedNotePosition}`)
-                    : null) ?? undefined
-                }
+                binding={pinnedNoteBindingFor(index)}
               />
             ))}
           </ul>
