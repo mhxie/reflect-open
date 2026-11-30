@@ -29,6 +29,16 @@ const tagsSchema = z.object({
 
 const showSchema = z.object({ capabilities: z.array(z.string()).optional() })
 
+const speechShowSchema = z.object({
+  capabilities: z.array(z.string()),
+  voices: z.array(z.string()).catch([]).default([]),
+})
+
+/**
+ * The capability Ollama lists for a model that turns text into speech.
+ */
+const SPEECH_CAPABILITY = 'speech'
+
 /**
  * One model installed in Ollama.
  */
@@ -102,30 +112,152 @@ export async function listOllamaModels(
   options: ListOllamaModelsOptions = {},
 ): Promise<OllamaModels> {
   const signal = timeoutSignal(TIMEOUT_MS, options.signal)
-  let installed: z.infer<typeof tagsSchema>['models']
-  try {
-    const response = await http.fetch(ollamaNativeUrl(OLLAMA_BASE_URL, 'tags'), { signal })
-    if (!response.ok) {
-      await response.body?.cancel()
-      return { kind: 'unreachable' }
-    }
-    const parsed = tagsSchema.safeParse(await readBoundedJson(response, MAX_TAGS_BYTES))
-    if (!parsed.success) {
-      return { kind: 'unreachable' }
-    }
-    installed = parsed.data.models
-  } catch {
-    options.signal?.throwIfAborted()
+  const installed = await installedOnThisMac(http, signal, options.signal)
+  if (installed === null) {
     return { kind: 'unreachable' }
   }
   const models: OllamaModel[] = []
   // One look at a time: the loopback transport holds a few requests at once.
   for (const model of installed) {
-    if (isOllamaCloudModel(model.name) || model.remote_host?.trim() || model.remote_model?.trim()) {
-      continue
-    }
     if (await canComplete(http, model.name, signal, options.signal)) {
       models.push({ name: model.name, parameterSize: model.details?.parameter_size ?? null })
+    }
+  }
+  options.signal?.throwIfAborted()
+  return { kind: 'ok', models: models.sort((left, right) => left.name.localeCompare(right.name)) }
+}
+
+/**
+ * The models Ollama has installed and runs on this Mac (`GET /api/tags`,
+ * without cloud models and remote aliases), or `null` when the server is not
+ * running or does not answer like Ollama.
+ */
+async function installedOnThisMac(
+  http: HttpService,
+  signal: AbortSignal,
+  callerSignal: AbortSignal | undefined,
+  baseUrl: string = OLLAMA_BASE_URL,
+): Promise<z.infer<typeof tagsSchema>['models'] | null> {
+  try {
+    const response = await http.fetch(ollamaNativeUrl(baseUrl, 'tags'), { signal })
+    if (!response.ok) {
+      await response.body?.cancel()
+      return null
+    }
+    const parsed = tagsSchema.safeParse(await readBoundedJson(response, MAX_TAGS_BYTES))
+    if (!parsed.success) {
+      return null
+    }
+    return parsed.data.models.filter((model) => {
+      return (
+        !isOllamaCloudModel(model.name) && !model.remote_host?.trim() && !model.remote_model?.trim()
+      )
+    })
+  } catch {
+    callerSignal?.throwIfAborted()
+    return null
+  }
+}
+
+/**
+ * A model installed in Ollama that turns text into speech.
+ */
+export interface OllamaSpeechModel {
+  /**
+   * The id requests name, tag included (`lfm3-audio:latest`).
+   */
+  readonly name: string
+  /**
+   * The voices the model reports, in its order; empty when it reports none.
+   */
+  readonly voices: readonly string[]
+}
+
+/**
+ * What a look for speech models in the local Ollama server found.
+ */
+export type OllamaSpeechModels =
+  | { readonly kind: 'unreachable' }
+  | { readonly kind: 'ok'; readonly models: readonly OllamaSpeechModel[] }
+
+/**
+ * What the Ollama server at `baseUrl` (its OpenAI-compatible base URL) says
+ * about `model` as a speech model, through `http`, the loopback-only
+ * transport: its voices, or `null` when the model does not list the `speech`
+ * capability or the look fails. Unlike {@link listOllamaModels}, a failed
+ * look does not count as able: a model that cannot speak fails every line.
+ */
+export async function ollamaSpeechModel(
+  http: HttpService,
+  baseUrl: string,
+  model: string,
+  options: ListOllamaModelsOptions = {},
+): Promise<OllamaSpeechModel | null> {
+  const signal = timeoutSignal(TIMEOUT_MS, options.signal)
+  return await speechFacts(http, baseUrl, model, signal, options.signal)
+}
+
+async function speechFacts(
+  http: HttpService,
+  baseUrl: string,
+  model: string,
+  signal: AbortSignal,
+  callerSignal: AbortSignal | undefined,
+): Promise<OllamaSpeechModel | null> {
+  try {
+    const response = await http.fetch(ollamaNativeUrl(baseUrl, 'show'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model, verbose: false }),
+      signal,
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      return null
+    }
+    const parsed = speechShowSchema.safeParse(await readBoundedJson(response, MAX_SHOW_BYTES))
+    if (!parsed.success || !parsed.data.capabilities.includes(SPEECH_CAPABILITY)) {
+      return null
+    }
+    return { name: model, voices: parsed.data.voices }
+  } catch {
+    callerSignal?.throwIfAborted()
+    return null
+  }
+}
+
+/**
+ * Where to look for speech models, and optional cancellation.
+ */
+export interface ListOllamaSpeechModelsOptions extends ListOllamaModelsOptions {
+  /**
+   * The Ollama server's OpenAI-compatible base URL; {@link OLLAMA_BASE_URL}
+   * when left out.
+   */
+  baseUrl?: string | undefined
+}
+
+/**
+ * The speech models installed in an Ollama server on this Mac, with their
+ * voices, sorted by name, through `http`, the loopback-only transport. Cloud
+ * models are left out, as in {@link listOllamaModels}.
+ */
+export async function listOllamaSpeechModels(
+  http: HttpService,
+  options: ListOllamaSpeechModelsOptions = {},
+): Promise<OllamaSpeechModels> {
+  const baseUrl = options.baseUrl ?? OLLAMA_BASE_URL
+  const signal = timeoutSignal(TIMEOUT_MS, options.signal)
+  const installed = await installedOnThisMac(http, signal, options.signal, baseUrl)
+  if (installed === null) {
+    return { kind: 'unreachable' }
+  }
+  const models: OllamaSpeechModel[] = []
+  // One look at a time: the loopback transport holds a few requests at once.
+  for (const model of installed) {
+    const speech = await speechFacts(http, baseUrl, model.name, signal, options.signal)
+    if (speech !== null) {
+      models.push(speech)
     }
   }
   options.signal?.throwIfAborted()

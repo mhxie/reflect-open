@@ -6,6 +6,7 @@ import { AppError } from '../errors.ts'
 import type { ZodType } from 'zod'
 import {
   createIpcBridgeService,
+  type BinaryBodyCommand,
   type IpcBridge,
   type IpcBridgeService,
   type PluginSubscription,
@@ -183,7 +184,7 @@ class TestIpcBridgeServiceImpl implements TestIpcBridgeService {
   }
 
   callBinary(
-    command: 'asset_upload_append',
+    command: BinaryBodyCommand,
     body: Uint8Array,
     headers: Record<string, string>,
   ): Promise<void> {

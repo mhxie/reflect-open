@@ -66,6 +66,15 @@ here as the fork grows; the [README](../README.md#this-fork) remains a short ove
 - **On-device AI:** configure loopback-only models running on this Mac, and use
   a verified on-device model to search private notes and OCR attachments
   without anything leaving the device.
+- **Note podcasts on Mac:** click **Generate audio** under Note actions to turn
+  the note into a conversation between two hosts. A player then appears in the
+  right sidebar, with play, position, speed and keep controls. An
+  Ollama model on this Mac writes the script and an Ollama speech model voices
+  it, so private notes are included and nothing leaves the Mac. Audio is made
+  only when asked, cached per note, deleted with the note, and otherwise deleted
+  14 days after it was last played unless kept. The models are automatic, and
+  Reflect asks once before a speech model first reads a note; **Settings → Podcast**
+  changes them and the keep time.
 - **Local-only folders:** configurable read-only folders, plus in-place
   editing on Mac with local attachment storage and unsaved-text recovery;
   their content stays out of AI and Git backup.

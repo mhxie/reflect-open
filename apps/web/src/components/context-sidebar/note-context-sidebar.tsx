@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { NoteActionsSection } from './note-actions-section.tsx'
+import { NotePodcastSection } from './note-podcast-section.tsx'
 import { OutlineSection } from './outline-section.tsx'
 import { PublishedUrlSection } from './published-url-section.tsx'
 import { SimilarNotesSection } from './similar-notes-section.tsx'
@@ -27,6 +28,7 @@ export function NoteContextSidebar({ path }: NoteContextSidebarProps): ReactElem
       <div className="flex-none space-y-4 border-b border-border pt-6 pb-2 empty:hidden">
         <WikiLanguageSwitch path={path} />
         <NoteActionsSection path={path} showTrash />
+        <NotePodcastSection path={path} />
         <PublishedUrlSection path={path} />
       </div>
       {/* min-h-20: a few lines of sections; a shorter window scrolls the whole sidebar.

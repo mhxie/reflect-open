@@ -21,7 +21,7 @@ export function useVisibleSettingsSections(): readonly SettingsSectionEntry[] {
     if (section.id === 'integrations') {
       return hasAppleIntegrations
     }
-    if (section.id === 'agents' || section.id === 'recording') {
+    if (section.id === 'agents' || section.id === 'recording' || section.id === 'podcast') {
       return platform.isMacosDesktop
     }
     return true

@@ -1,6 +1,6 @@
 import type { NoteRow } from '@reflect/types'
 import { page, userEvent } from 'vitest/browser'
-import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi, type MockInstance } from 'vitest'
 import { MIN_VISIBLE_MS } from '@reflect/app'
 import {
   frontmatterPatchToYaml,
@@ -20,6 +20,7 @@ import {
 } from '@reflect/core/testing'
 import { createTestOperationsService, type TestOperationsService } from '@reflect/app/testing'
 import { usePinnedNotes } from '@/hooks/use-pinned-notes.ts'
+import { PodcastPlayerProvider } from '@/providers/podcast-player-provider.tsx'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { NoteActionsSection } from './note-actions-section.tsx'
 
@@ -219,6 +220,26 @@ describe('NoteActionsSection for a local-only note', () => {
       .element(view.getByRole('button', { name: /Pin this note/ }))
       .not.toBeInTheDocument()
     expect(view.getByTestId('copy-0').element().textContent).toBe('')
+  })
+
+  it('offers only the audio action in a read-only folder on the Mac app', async () => {
+    const core = createTestCoreServices({ database: createTestDatabaseService() })
+    onTestFinished(() => core.database.close())
+    const view = await renderInApp(
+      <PodcastPlayerProvider>
+        <NoteActionsSection path="archive/2019/bank.md" showTrash />
+      </PodcastPlayerProvider>,
+      {
+        core,
+        graph: { root: '/g', name: 'g', generation: 7, localOnlyFolders: ['secure', 'archive'] },
+      },
+    )
+
+    // Making audio writes a cache entry on this Mac and leaves the note as it is.
+    await expect.element(view.getByRole('button', { name: 'Generate audio' })).toBeVisible()
+    expect(
+      view.getByRole('button', { name: /Pin this note|Trash note|Make this note/ }).query(),
+    ).toBeNull()
   })
 
   it('offers only Pin and Trash in an editable folder', async () => {

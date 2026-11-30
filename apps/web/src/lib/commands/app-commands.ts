@@ -1,4 +1,9 @@
-import { reverseNoteListSort, type NoteCreationService, type NoteListSort } from '@reflect/core'
+import {
+  reverseNoteListSort,
+  type NoteCreationService,
+  type NoteListSort,
+  type PlatformFacts,
+} from '@reflect/core'
 import {
   type Commands,
   type CommandService,
@@ -420,6 +425,30 @@ const APP_COMMANDS: Commands<AppCommandId, CommandContext> = [
     run: (context) => context.openTemplateCreate(),
   },
   {
+    id: 'note.listen',
+    title: 'Listen to note',
+    keywords: ['podcast', 'audio', 'play', 'pause', 'speak', 'read aloud', 'voice', 'hosts'],
+    // Plays the note the current route edits as a two-host conversation, made
+    // on this Mac by the models chosen in Settings → Podcast. The Mac app only
+    // (`PODCAST_COMMANDS`). No default keybinding, like the other note-scoped
+    // commands.
+    run: (context) => context.listenToNote(),
+  },
+  {
+    id: 'note.regenerateAudio',
+    title: 'Regenerate note audio',
+    keywords: ['podcast', 'audio', 'again', 'refresh', 'remake', 'redo'],
+    run: (context) => context.regenerateNoteAudio(),
+  },
+  {
+    id: 'note.toggleKeepAudio',
+    title: 'Keep or stop keeping note audio',
+    keywords: ['podcast', 'audio', 'save', 'expire', 'retain', 'pin'],
+    // Flips the `podcast` frontmatter flag, which exempts the note's audio
+    // from expiry on every Mac the note syncs to.
+    run: (context) => context.toggleKeepNoteAudio(),
+  },
+  {
     id: 'audioMemo.toggle',
     title: 'Record audio',
     keywords: [
@@ -523,14 +552,32 @@ export function keybindingFor(commandId: AppCommandId): string | null {
 const registeredIn = new WeakSet<object>()
 
 /**
- * Register the app commands in `registry`. Idempotent per registry.
+ * The note podcast commands. Only the macOS desktop app makes and plays note
+ * audio, so no other platform lists them.
  */
-export function registerAppCommands(registry: CommandService<AppCommandId, CommandContext>): void {
+const PODCAST_COMMANDS: ReadonlySet<AppCommandId> = new Set([
+  'note.listen',
+  'note.regenerateAudio',
+  'note.toggleKeepAudio',
+])
+
+/**
+ * Register the app commands that `platform` has in `registry`. Idempotent per
+ * registry.
+ */
+export function registerAppCommands(
+  registry: CommandService<AppCommandId, CommandContext>,
+  platform: Pick<PlatformFacts, 'isMacosDesktop'>,
+): void {
   if (registeredIn.has(registry)) {
     return
   }
   registeredIn.add(registry)
-  registry.register(APP_COMMANDS)
+  registry.register(
+    platform.isMacosDesktop
+      ? APP_COMMANDS
+      : APP_COMMANDS.filter((command) => !PODCAST_COMMANDS.has(command.id)),
+  )
 }
 
 export { APP_COMMANDS }

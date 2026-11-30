@@ -13,11 +13,10 @@ import { SettingsNavigator } from './settings-navigator.tsx'
 
 // The app here is not macOS desktop and has no Contacts framework, so the
 // platform-gated entries are hidden (Integrations needs the contacts answer;
-// Agents and Recording need `isMacosDesktop`) — the navigator lists the
-// sections every platform shows.
-const VISIBLE_SECTIONS = SETTINGS_SECTIONS.filter((section) => {
-  return section.id !== 'integrations' && section.id !== 'agents' && section.id !== 'recording'
-})
+// Agents, Recording and Podcast need `isMacosDesktop`) — the navigator lists
+// the sections every platform shows.
+const MAC_ONLY: ReadonlySet<string> = new Set(['integrations', 'agents', 'recording', 'podcast'])
+const VISIBLE_SECTIONS = SETTINGS_SECTIONS.filter((section) => !MAC_ONLY.has(section.id))
 
 /**
  * Real page geometry: the scroll container is an 800px viewport whose content

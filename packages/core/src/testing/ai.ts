@@ -24,7 +24,11 @@ import {
   type OnDeviceHttpService,
 } from '../ai/on-device-http-service.ts'
 import type { OnDeviceModelService } from '../ai/on-device-model-service.ts'
-import type { ListOllamaModelsOptions, OllamaModels } from '../ai/ollama-models.ts'
+import type {
+  ListOllamaModelsOptions,
+  OllamaModels,
+  OllamaSpeechModels,
+} from '../ai/ollama-models.ts'
 import {
   verifyModelTarget,
   type ModelTarget,
@@ -471,6 +475,10 @@ export interface TestOnDeviceModelServiceOptions {
    * What the Ollama listing answers. Defaults to `{ kind: 'unreachable' }`.
    */
   ollama?: OllamaModels
+  /**
+   * What the Ollama speech listing answers. Defaults to `{ kind: 'unreachable' }`.
+   */
+  ollamaSpeech?: OllamaSpeechModels
 }
 
 export interface TestOnDeviceModelService extends OnDeviceModelService {
@@ -491,11 +499,13 @@ export interface TestOnDeviceModelService extends OnDeviceModelService {
 class TestOnDeviceModelServiceImpl implements TestOnDeviceModelService {
   #verdict: OnDeviceServerVerdict
   #ollama: OllamaModels
+  readonly #ollamaSpeech: OllamaSpeechModels
   readonly #verifyLog: TestOnDeviceVerifyCall[] = []
 
   constructor(options?: TestOnDeviceModelServiceOptions) {
     this.#verdict = options?.verdict ?? 'ok'
     this.#ollama = options?.ollama ?? { kind: 'unreachable' }
+    this.#ollamaSpeech = options?.ollamaSpeech ?? { kind: 'unreachable' }
   }
 
   async verify(
@@ -524,6 +534,13 @@ class TestOnDeviceModelServiceImpl implements TestOnDeviceModelService {
     return new Promise((resolve) => {
       options?.signal?.throwIfAborted()
       resolve(this.#ollama)
+    })
+  }
+
+  listOllamaSpeechModels(options?: ListOllamaModelsOptions): Promise<OllamaSpeechModels> {
+    return new Promise((resolve) => {
+      options?.signal?.throwIfAborted()
+      resolve(this.#ollamaSpeech)
     })
   }
 

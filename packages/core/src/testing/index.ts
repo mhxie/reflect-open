@@ -279,3 +279,10 @@ export {
   type TestInstallClockService,
   type TestSubscriptionService,
 } from './monetization.ts'
+export {
+  createTestPodcastEpisode,
+  createTestPodcastService,
+  type TestPodcastCall,
+  type TestPodcastService,
+  type TestPodcastServiceOptions,
+} from './podcast.ts'

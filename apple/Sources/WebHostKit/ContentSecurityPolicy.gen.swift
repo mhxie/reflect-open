@@ -19,6 +19,7 @@ enum ContentSecurityPolicy {
     [
       "media-src",
       "'self'",
+      "blob:",
       "https:",
       "reflect-asset:",
       "http://reflect-asset.localhost",

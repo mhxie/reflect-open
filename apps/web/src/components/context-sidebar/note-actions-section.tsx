@@ -13,9 +13,11 @@ import { usePinnedNotes } from '@/hooks/use-pinned-notes.ts'
 import { useUnreadableFrontmatter } from '@/hooks/use-unreadable-frontmatter.ts'
 import { keybindingFor } from '@/lib/commands/app-commands.ts'
 import { toggleNotePrivate } from '@/lib/note-privacy-toast.ts'
+import { usePodcastPlayer } from '@/providers/podcast-player-provider.tsx'
 import { useCoreServices } from '@/services/services-provider.tsx'
 import { NoteActionButton } from './note-action-button.tsx'
 import { NoteGistAction } from './note-gist-action.tsx'
+import { NotePodcastAction } from './note-podcast-action.tsx'
 import { NoteTrashAction } from './note-trash-action.tsx'
 import { SidebarSection } from './sidebar-section.tsx'
 
@@ -43,12 +45,14 @@ const UNREADABLE_LABELS = {
 
 /**
  * "Note actions" as a context-sidebar section: mouse-reachable counterparts
- * to the note-scoped commands — pin/unpin and the `private` flag. Shared by
+ * to the note-scoped commands — pin/unpin, the `private` flag, and listening
+ * to the note as a podcast. Shared by
  * the daily and note context sidebars; dailies are valid targets for both.
  * Pin reads the pinned shelf and privacy reads the note row, both with the
  * note-row overlay every entrypoint writes merged over them; a note whose
  * frontmatter can't be read shows as locked with the toggle disabled. A note
- * inside a read-only local-only folder gets no section: every action would
+ * inside a read-only local-only folder gets only the audio action, which
+ * touches the cache on this Mac and never the note; every other action would
  * write or publish it. One in an editable local-only folder keeps Pin (its
  * frontmatter stays in the folder) and Trash; privacy is gone because its
  * privacy is not a toggle, and Gist because it publishes.
@@ -63,6 +67,7 @@ export function NoteActionsSection({
   const unreadable = useUnreadableFrontmatter(path, isPrivate)
   const localOnlyFolders = useLocalOnlyFolders()
   const { noteActions } = useCoreServices()
+  const podcasts = usePodcastPlayer().available
   const togglePin = async (): Promise<void> => {
     await noteActions.togglePinned(path)
   }
@@ -72,7 +77,11 @@ export function NoteActionsSection({
   }
 
   if (isLocalOnlyReadOnlyPath(localOnlyFolders, path)) {
-    return null
+    return podcasts ? (
+      <SidebarSection storageKey="note-actions" title="Note actions">
+        <NotePodcastAction path={path} />
+      </SidebarSection>
+    ) : null
   }
   const localOnly = isLocalOnlyPath(localOnlyFolders, path)
 
@@ -108,6 +117,7 @@ export function NoteActionsSection({
           }
         />
       )}
+      <NotePodcastAction path={path} />
       {localOnly ? null : <NoteGistAction path={path} keybinding={GIST_KEYBINDING} />}
       {showTrash ? <NoteTrashAction path={path} /> : null}
     </SidebarSection>

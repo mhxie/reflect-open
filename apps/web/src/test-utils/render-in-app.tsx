@@ -235,7 +235,7 @@ async function prepare(options: AnyOptions | undefined): Promise<
     }
     appLayer.mobileOnboarding.setState(options.mobile)
   }
-  registerAppCommands(appLayer.commands)
+  registerAppCommands(appLayer.commands, core.platform)
 
   const route = options?.route
   const wrap = (children: ReactNode): ReactElement => {

@@ -6,6 +6,7 @@ import { WhatsNewDialog } from '@/components/whats-new/whats-new-dialog.tsx'
 import { WorkspaceContent } from '@/components/workspace-content.tsx'
 import { useNoteSummaries } from '@/hooks/use-note-summaries.ts'
 import { AudioMemoProvider } from '@/providers/audio-memo-provider.tsx'
+import { PodcastPlayerProvider } from '@/providers/podcast-player-provider.tsx'
 import { RecorderProvider } from '@/providers/recorder-provider.tsx'
 import { FocusedDailyProvider } from '@/providers/focused-daily-provider.tsx'
 import { DeepLinkProvider } from '@/providers/deep-link-provider.tsx'
@@ -51,33 +52,37 @@ export function GraphWorkspace({ graph }: GraphWorkspaceProps): ReactElement {
                     above the audio-memo surface, which drives it on a Mac. */}
                 <RecorderProvider graph={graph}>
                   <AudioMemoProvider graph={graph}>
-                    {/* Inside the router: deep links navigate. */}
-                    <PaletteDeepLinks>
-                      {/* Tracks the focused day in the daily stream so the right
+                    {/* Above the routed views: a note's audio keeps playing
+                        while the user moves to another note. */}
+                    <PodcastPlayerProvider>
+                      {/* Inside the router: deep links navigate. */}
+                      <PaletteDeepLinks>
+                        {/* Tracks the focused day in the daily stream so the right
                           sidebar describes it, not just the routed day. */}
-                      <FocusedDailyProvider>
-                        {/* Above Find and the shortcuts, which follow a peeked note;
+                        <FocusedDailyProvider>
+                          {/* Above Find and the shortcuts, which follow a peeked note;
                             a note window has no panel, so its links navigate. */}
-                        <PeekProvider enabled={appWindow.isMainWindow()}>
-                          <NoteFindProvider>
-                            {/* A ⌘-clicked note window is chrome-free: the
+                          <PeekProvider enabled={appWindow.isMainWindow()}>
+                            <NoteFindProvider>
+                              {/* A ⌘-clicked note window is chrome-free: the
                                 routed view only, no sidebar/palette shell.
                                 The V1 import lives above the routed views so
                                 closing settings can't orphan a running
                                 import; main window only — its dialog is the
                                 import's single face. */}
-                            {appWindow.isMainWindow() ? (
-                              <V1ImportProvider>
-                                <WorkspaceContent graph={graph} />
-                                <WhatsNewDialog />
-                              </V1ImportProvider>
-                            ) : (
-                              <NoteWindowContent />
-                            )}
-                          </NoteFindProvider>
-                        </PeekProvider>
-                      </FocusedDailyProvider>
-                    </PaletteDeepLinks>
+                              {appWindow.isMainWindow() ? (
+                                <V1ImportProvider>
+                                  <WorkspaceContent graph={graph} />
+                                  <WhatsNewDialog />
+                                </V1ImportProvider>
+                              ) : (
+                                <NoteWindowContent />
+                              )}
+                            </NoteFindProvider>
+                          </PeekProvider>
+                        </FocusedDailyProvider>
+                      </PaletteDeepLinks>
+                    </PodcastPlayerProvider>
                   </AudioMemoProvider>
                 </RecorderProvider>
               </SidebarProvider>

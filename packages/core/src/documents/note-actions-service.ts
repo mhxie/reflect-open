@@ -8,7 +8,7 @@ import {
 import type { IdService } from '../ports/id-service.ts'
 import type { ProgressPort } from '../ports/progress-port.ts'
 import type { PathService } from '../ports/path-service.ts'
-import { errorMessage } from '../errors.ts'
+import { errorMessage, isAppError } from '../errors.ts'
 import { isLocalOnlyPath, isLocalOnlyReadOnlyPath } from '../graph/local-only.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
 import { dateFromDailyPath, isDaily } from '../graph/paths.ts'
@@ -16,17 +16,21 @@ import type { NoteDeleteOutcome } from '../graph/schemas.ts'
 import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
 import type { IndexQueryService } from '../indexing/index-query-service.ts'
 import { parseNote } from '../markdown/extract.ts'
+import { splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
+import { loadFrontmatterBlock } from '../markdown/frontmatter-load.ts'
 import { dailyDeepLink, noteDeepLink } from '../navigation/deep-link-format.ts'
 import { isPinned, type ParsedNote } from '../markdown/model.ts'
 import type { NoteDocumentService } from './note-document-service.ts'
+import { frontmatterPatchToYaml } from './note-session-frontmatter.ts'
 import {
   applyPinnedNoteOverlays,
   type NoteRowOverlayPatch,
   type NoteRowService,
 } from './note-row-service.ts'
 import type { OpenDocumentsService } from './open-documents-service.ts'
+import type { PodcastService } from '../podcast/podcast-service.ts'
 import { getNextPinOrder, isValidPinOrder } from './pin-order.ts'
-import { noop } from '@ocavue/utils'
+import { isObject, noop } from '@ocavue/utils'
 
 /**
  * How a deduped, self-reporting note action ended:
@@ -70,6 +74,16 @@ export interface NotePrivacyResult {
    * value: its file then keeps its bytes.
    */
   readonly changed: boolean
+}
+
+/**
+ * What a keep-audio action left in the note's frontmatter.
+ */
+export interface NotePodcastResult {
+  /**
+   * Whether the note now carries `podcast: true`.
+   */
+  readonly kept: boolean
 }
 
 /**
@@ -191,6 +205,16 @@ export interface NoteActionsService {
    */
   togglePrivate(path: string): Promise<NoteActionOutcome<NotePrivacyResult>>
   /**
+   * Toggle `podcast: true`, the flag that keeps the note's podcast audio past
+   * its expiry, from the state the note's frontmatter holds now. A read-only
+   * local-only note is skipped without a report, and a locked note whose
+   * frontmatter can't be read ({@link hasUnreadableLock}) is left untouched
+   * and fails. Deduped per generation and path like
+   * {@link NoteActionsService.togglePinned}; a failure is reported as an
+   * "Updating podcast audio" operation.
+   */
+  togglePodcast(path: string): Promise<NoteActionOutcome<NotePodcastResult>>
+  /**
    * Set every listed note's `private` flag to `isPrivate`, one note at a time,
    * under the same rules as {@link NoteActionsService.togglePrivate}. A note
    * already in that state keeps its file byte for byte, and a note whose
@@ -267,6 +291,7 @@ export interface NoteActionsServiceDeps {
   readonly path: PathService
   readonly id: IdService
   readonly graphSession: GraphSessionSource
+  readonly podcasts: PodcastService
 }
 
 /**
@@ -279,10 +304,46 @@ const NO_GRAPH: { readonly status: 'failed' } = { status: 'failed' }
  */
 const SKIPPED: { readonly status: 'skipped' } = { status: 'skipped' }
 
+/**
+ * Why the keep toggle must leave a note's frontmatter alone, or `null` when
+ * the `podcast` key there is the app's to write: absent, `true` or `false`,
+ * in a block that reads. Anything else is the user's own, or cannot be told
+ * apart from it: a value of another shape, a block that does not load, or a
+ * source behind a byte-order mark (the reader sees no block there, and the
+ * writer would rewrite the one it finds).
+ */
+function keepFlagRefusal(path: string, source: string): string | null {
+  if (hasUnreadableLock(parseNote({ path, source }))) {
+    return `${UNREADABLE_FRONTMATTER_LABEL}. ${UNREADABLE_FRONTMATTER_HINT}`
+  }
+  const unreadable = 'This note’s frontmatter can’t be read, so it was left as it is.'
+  if (source.startsWith('\u{FEFF}')) {
+    return unreadable
+  }
+  const { raw } = splitFrontmatter(source)
+  if (raw === null || raw.trim() === '') {
+    return null
+  }
+  const block = loadFrontmatterBlock(raw)
+  if (!block.loaded || !isObject(block.value)) {
+    return unreadable
+  }
+  const value = block.value['podcast']
+  return value === undefined || typeof value === 'boolean'
+    ? null
+    : 'This note already uses "podcast" in its frontmatter for something else.'
+}
+
+/**
+ * The keep toggle declined inside its edit; the message is for the user.
+ */
+class KeepRefused extends Error {}
+
 class NoteActionsServiceImpl implements NoteActionsService {
   readonly #deps: NoteActionsServiceDeps
   readonly #pendingPins = new Map<string, Promise<NoteActionOutcome<NotePinResult>>>()
   readonly #pendingPrivacy = new Map<string, Promise<NoteActionOutcome<NotePrivacyResult>>>()
+  readonly #pendingPodcasts = new Map<string, Promise<NoteActionOutcome<NotePodcastResult>>>()
   #reorderChain: Promise<unknown> = Promise.resolve()
 
   constructor(deps: NoteActionsServiceDeps) {
@@ -351,6 +412,20 @@ class NoteActionsServiceImpl implements NoteActionsService {
     const { generation } = session
     return await this.#dedupe(this.#pendingPrivacy, path, generation, () => {
       return this.#writePrivacy(path, generation, (current) => !current)
+    })
+  }
+
+  async togglePodcast(path: string): Promise<NoteActionOutcome<NotePodcastResult>> {
+    const session = this.#deps.graphSession.get().session
+    if (session === null) {
+      return NO_GRAPH
+    }
+    if (isLocalOnlyReadOnlyPath(session.localOnly, path)) {
+      return SKIPPED
+    }
+    const { generation } = session
+    return await this.#dedupe(this.#pendingPodcasts, path, generation, () => {
+      return this.#togglePodcast(path, generation)
     })
   }
 
@@ -593,6 +668,47 @@ class NoteActionsServiceImpl implements NoteActionsService {
     }
   }
 
+  async #togglePodcast(
+    path: string,
+    generation: number,
+  ): Promise<NoteActionOutcome<NotePodcastResult>> {
+    const { noteDocuments, progress } = this.#deps
+    let kept = false
+    // Whether the note's audio is kept after this toggle; throws when the
+    // flag is not the app's to write.
+    const decide = (source: string): boolean => {
+      const refusal = keepFlagRefusal(path, source)
+      if (refusal !== null) {
+        throw new KeepRefused(refusal)
+      }
+      return parseNote({ path, source }).frontmatter.podcast !== true
+    }
+    try {
+      // One edit of the note as it is in this graph, never created: keeping
+      // is offered wherever the audio shows, and audio can outlive its note's
+      // path (a rename or a delete while it plays). A note whose editor
+      // cannot rewrite its source declines the edit, and the toggle fails
+      // with that reason: a second, frontmatter-only write would check one
+      // copy of the note and change another.
+      await noteDocuments.commitSourceEdit(
+        path,
+        (source) => {
+          kept = decide(source)
+          return upsertFrontmatter(source, frontmatterPatchToYaml({ podcast: kept }))
+        },
+        { generation },
+      )
+      return { status: 'done', kept }
+    } catch (cause) {
+      const gone = isAppError(cause) && cause.kind === 'notFound'
+      progress.fail(
+        'Updating podcast audio',
+        gone ? 'This note is no longer here.' : errorMessage(cause),
+      )
+      return { status: 'failed' }
+    }
+  }
+
   async #writePinOrders(
     writes: readonly NotePinOrderWrite[],
     generation: number,
@@ -614,7 +730,7 @@ class NoteActionsServiceImpl implements NoteActionsService {
   }
 
   async #trashOne(path: string, generation: number): Promise<NoteDeleteOutcome | null> {
-    const { noteFile, openDocuments, noteRows } = this.#deps
+    const { noteFile, openDocuments, noteRows, podcasts } = this.#deps
     if (!canTrashNote(path)) {
       throw new Error('Daily notes cannot be deleted')
     }
@@ -638,6 +754,13 @@ class NoteActionsServiceImpl implements NoteActionsService {
     const currentSession = openDocuments.sessionFor(path)
     if (currentSession !== session) {
       currentSession?.discard()
+    }
+    try {
+      // The note's podcast audio goes with it, in the graph the note was in.
+      await podcasts.remove(path, generation)
+    } catch {
+      // The note is in the trash either way; audio left behind is deleted
+      // when the graph next opens (`PodcastService.sweep`).
     }
     return outcome
   }

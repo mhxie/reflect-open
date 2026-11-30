@@ -698,6 +698,42 @@ export type AiProviderConfig = z.infer<typeof aiProviderConfigSchema>
 export type HostedAiProviderConfig = Exclude<AiProviderConfig, { provider: 'openai-compatible' }>
 
 /**
+ * The Ollama model that reads a note's podcast script aloud, by name. `null`
+ * (the default) is automatic: the first speech model installed in the Ollama
+ * server that runs the script model. It is a name, kept apart from
+ * `aiProviders` on purpose: an entry there is offered as a chat model, and
+ * features with no model chosen take the first on-device entry, so a speech
+ * model listed there could end up writing summaries.
+ */
+export const podcastSpeechModelSchema = z.string().trim().min(1).nullable().catch(null)
+
+/**
+ * The speech model the user agreed to send note scripts to: the Ollama
+ * endpoint and the model, as the question named them. A job voices only with
+ * exactly these, and otherwise asks again. `null` until the first go-ahead.
+ */
+export const podcastSpeechConsentSchema = z
+  .object({ baseUrl: z.string().min(1), model: z.string().min(1) })
+  .nullable()
+  .catch(null)
+
+export type PodcastSpeechConsent = z.infer<typeof podcastSpeechConsentSchema>
+
+/** How long unplayed podcast audio is kept when nothing was chosen. */
+export const DEFAULT_PODCAST_RETENTION_DAYS = 14
+
+/**
+ * Days a note's podcast audio is kept after it was last played, before it is
+ * deleted to save space. A note marked `podcast: true` keeps its audio.
+ */
+export const podcastRetentionDaysSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(365)
+  .catch(DEFAULT_PODCAST_RETENTION_DAYS)
+
+/**
  * The `aiProviders` entry AI features use by default. A dangling or null id
  * is legal (hand-edits, removed entries) — readers resolve it through
  * `defaultAiProvider`, which falls back to the first entry.
@@ -846,6 +882,14 @@ const settingsObjectSchema = z.looseObject({
   aiSummariesCloudConsent: aiSummariesModelSchema,
   /** Explicit local vision provider; null retains public-attachment descriptions via the default provider. */
   localOcrProviderId: z.string().nullable().catch(null),
+  /**
+   * The on-device model that writes a note's podcast script; `null` picks the
+   * default entry, then the first, that runs on this Mac.
+   */
+  podcastScriptModel: aiSummariesModelSchema,
+  podcastSpeechModel: podcastSpeechModelSchema,
+  podcastSpeechConsent: podcastSpeechConsentSchema,
+  podcastRetentionDays: podcastRetentionDaysSchema,
   transcriptionFormat: transcriptionFormatSchema,
   transcriptionPrompt: transcriptionPromptSchema,
   transcriptionEngine: transcriptionEngineSchema,

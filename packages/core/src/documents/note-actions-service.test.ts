@@ -19,6 +19,7 @@ import { createTestIdService } from '../testing/id.ts'
 import { parseNote } from '../markdown/extract.ts'
 import { createTestNoteFileService, overrideNoteFileService } from '../testing/graph.ts'
 import { createTestLoggerService } from '../testing/logger.ts'
+import { createTestPodcastService } from '../testing/podcast.ts'
 import { createTestProgressPort } from '../testing/ports.ts'
 import {
   canTrashNote,
@@ -85,6 +86,7 @@ function createNoteActions(deps: {
     openDocuments.register({ session })
   }
   const indexLog: { path: string; generation: number }[] = []
+  const podcasts = createTestPodcastService()
   const service = createNoteActionsService({
     noteDocuments: createNoteDocumentService({
       openDocuments,
@@ -101,8 +103,13 @@ function createNoteActions(deps: {
     path: createPathService({ transport: createPosixPathTransport('/home/test') }),
     id: createTestIdService(),
     graphSession: graph,
+    podcasts,
   })
-  return { actions: Object.assign(service, { indexed: () => [...indexLog] }), openDocuments }
+  return {
+    actions: Object.assign(service, { indexed: () => [...indexLog] }),
+    openDocuments,
+    podcasts,
+  }
 }
 
 function setup(options?: {
@@ -134,7 +141,7 @@ function setup(options?: {
   vi.spyOn(indexQuery, 'getPinnedNotes').mockImplementation(
     typeof pinned === 'function' ? pinned : () => Promise.resolve([...pinned]),
   )
-  const { actions, openDocuments } = createNoteActions({
+  const { actions, openDocuments, podcasts } = createNoteActions({
     noteFile: options?.wrapNoteFile?.(files) ?? files,
     sessions: session === null ? [] : [session],
     progress,
@@ -145,7 +152,7 @@ function setup(options?: {
       ? {}
       : { indexLifecycle: indexLifecycleWith(options.indexNote) }),
   })
-  return { actions, files, session, openDocuments, progress, noteRows, graph }
+  return { actions, files, session, openDocuments, progress, noteRows, graph, podcasts }
 }
 
 function shelfNote(path: string, pinnedOrder: number | null): PinnedNoteRow {
@@ -912,6 +919,39 @@ function lazySession(
 }
 
 describe('trash', () => {
+  it('deletes the note’s podcast audio with it, in the graph the note was in', async () => {
+    const { actions, podcasts, graph } = setup({ files: { 'notes/keep.md': '# Keep\n' } })
+    const remove = vi.spyOn(podcasts, 'remove')
+
+    await actions.trash('notes/keep.md')
+
+    expect(podcasts.calls()).toEqual([{ method: 'remove', path: 'notes/keep.md' }])
+    // The generation the trash began with, so a graph switch cannot redirect it.
+    expect(remove).toHaveBeenCalledWith('notes/keep.md', graph.get().session?.generation)
+  })
+
+  it('still trashes the note when its audio cannot be deleted', async () => {
+    const { actions, files, podcasts } = setup({ files: { 'notes/keep.md': '# Keep\n' } })
+    vi.spyOn(podcasts, 'remove').mockRejectedValue(new Error('no cache'))
+
+    await expect(actions.trash('notes/keep.md')).resolves.toMatchObject({
+      succeeded: ['notes/keep.md'],
+      failed: [],
+    })
+    expect(files.trashed()).toEqual(['notes/keep.md'])
+  })
+
+  it('leaves the audio alone when the note could not be trashed', async () => {
+    const { actions, podcasts } = setup({
+      files: { 'notes/keep.md': '# Keep\n' },
+      wrapNoteFile: failing('delete', new Error('disk says no')),
+    })
+
+    await actions.trash('notes/keep.md')
+
+    expect(podcasts.calls()).toEqual([])
+  })
+
   it('trashes a note with no open session and marks it trashed', async () => {
     const { actions, files, noteRows } = setup({ files: { 'notes/keep.md': '# Keep\n' } })
 
@@ -1331,5 +1371,109 @@ describe('with no graph open', () => {
     expect(progress.snapshot()).toMatchObject([
       { label: 'Trashing notes', status: 'failed', message: 'No graph is open.' },
     ])
+  })
+})
+
+describe('togglePodcast', () => {
+  it('marks a note to keep its audio, then removes the key to stop', async () => {
+    const { actions, files } = setup({ files: { 'notes/a.md': '# A\n' } })
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({
+      status: 'done',
+      kept: true,
+    })
+    expect(files.getWrites('notes/a.md')).toEqual(['---\npodcast: true\n---\n\n# A\n'])
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({
+      status: 'done',
+      kept: false,
+    })
+    expect(files.getWrites('notes/a.md').at(-1)).not.toContain('podcast')
+  })
+
+  it('leaves the note’s other flags as they are', async () => {
+    const { actions, files } = setup({
+      files: { 'notes/a.md': '---\nprivate: true\npinned: 3\n---\n# A\n' },
+    })
+
+    await actions.togglePodcast('notes/a.md')
+
+    const written = files.getWrites('notes/a.md').at(-1) ?? ''
+    expect(written).toContain('private: true')
+    expect(written).toContain('pinned: 3')
+    expect(written).toContain('podcast: true')
+  })
+
+  it('routes through the live session', async () => {
+    // The session is this graph's: the edit is pinned to its generation.
+    const { actions, files, session } = setup({
+      session: { path: 'notes/a.md', content: '# A\n', generation: 3 },
+    })
+
+    await actions.togglePodcast('notes/a.md')
+
+    // One edit of the live buffer, so unsaved text stays and nothing is created.
+    expect(session?.getCalls('commitSourceEdit')).toHaveLength(1)
+    expect(session?.content()).toBe('---\npodcast: true\n---\n\n# A\n')
+    expect(files.writes()).toEqual([])
+  })
+
+  it('fails, and writes nothing, for a note whose editor cannot rewrite its source', async () => {
+    const { actions, files, progress } = setup({
+      files: { 'notes/a.md': '# A\n' },
+      session: { path: 'notes/a.md', content: '# A\n', generation: 3, accepts: false },
+    })
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({ status: 'failed' })
+
+    expect(files.writes()).toEqual([])
+    expect(progress.snapshot()).toHaveLength(1)
+  })
+
+  it('leaves frontmatter alone when it cannot tell whose the `podcast` value is', async () => {
+    // Behind a byte-order mark the reader sees no block, and the writer would rewrite one.
+    const marked = '\u{FEFF}---\npodcast: The Daily\n---\n# Episode notes\n'
+    // A block that does not load as plain YAML.
+    const merged = '---\nbase: &base\n  podcast: The Daily\n<<: *base\n---\n# Episode notes\n'
+    const { actions, files } = setup({ files: { 'notes/a.md': marked, 'notes/b.md': merged } })
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({ status: 'failed' })
+    await expect(actions.togglePodcast('notes/b.md')).resolves.toEqual({ status: 'failed' })
+
+    expect(files.writes()).toEqual([])
+  })
+
+  it('does not create a note where one no longer is', async () => {
+    const { actions, files, progress } = setup({ files: { 'notes/a.md': '# A\n' } })
+
+    await expect(actions.togglePodcast('notes/renamed-away.md')).resolves.toEqual({
+      status: 'failed',
+    })
+
+    expect(files.writes()).toEqual([])
+    expect(progress.snapshot()).toMatchObject([{ message: 'This note is no longer here.' }])
+  })
+
+  it('leaves a `podcast` value alone when it is the user’s own', async () => {
+    const source = '---\npodcast: The Daily\n---\n# Episode notes\n'
+    const { actions, files, progress } = setup({ files: { 'notes/a.md': source } })
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({ status: 'failed' })
+
+    expect(files.writes()).toEqual([])
+    expect(progress.snapshot()).toHaveLength(1)
+  })
+
+  it('skips a note in a read-only local-only folder', async () => {
+    const { actions, files, progress } = setup({
+      files: { 'finance/secure/a.md': '# A\n' },
+      graph: { localOnlyFolders: ['finance'] },
+    })
+
+    await expect(actions.togglePodcast('finance/secure/a.md')).resolves.toEqual({
+      status: 'skipped',
+    })
+    expect(files.writes()).toEqual([])
+    expect(progress.get()).toEqual([])
   })
 })
