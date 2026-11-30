@@ -1418,20 +1418,16 @@ describe('togglePodcast', () => {
     expect(files.writes()).toEqual([])
   })
 
-  it('keeps the audio of a note whose editor cannot rewrite its source', async () => {
-    // The session declines source edits (a body it cannot round-trip); the
-    // flag still goes into the frontmatter of the file.
-    const { actions, files } = setup({
+  it('fails, and writes nothing, for a note whose editor cannot rewrite its source', async () => {
+    const { actions, files, progress } = setup({
       files: { 'notes/a.md': '# A\n' },
       session: { path: 'notes/a.md', content: '# A\n', generation: 3, accepts: false },
     })
 
-    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({
-      status: 'done',
-      kept: true,
-    })
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({ status: 'failed' })
 
-    expect(files.getWrites('notes/a.md').at(-1)).toContain('podcast: true')
+    expect(files.writes()).toEqual([])
+    expect(progress.snapshot()).toHaveLength(1)
   })
 
   it('leaves frontmatter alone when it cannot tell whose the `podcast` value is', async () => {

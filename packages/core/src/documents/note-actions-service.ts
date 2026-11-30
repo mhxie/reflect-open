@@ -20,7 +20,7 @@ import { splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
 import { loadFrontmatterBlock } from '../markdown/frontmatter-load.ts'
 import { dailyDeepLink, noteDeepLink } from '../navigation/deep-link-format.ts'
 import { isPinned, type ParsedNote } from '../markdown/model.ts'
-import { NoteBusyError, type NoteDocumentService } from './note-document-service.ts'
+import type { NoteDocumentService } from './note-document-service.ts'
 import { frontmatterPatchToYaml } from './note-session-frontmatter.ts'
 import {
   applyPinnedNoteOverlays,
@@ -684,28 +684,20 @@ class NoteActionsServiceImpl implements NoteActionsService {
       return parseNote({ path, source }).frontmatter.podcast !== true
     }
     try {
-      try {
-        // One edit of the note as it is in this graph, never created: keeping
-        // is offered wherever the audio shows, and audio can outlive its
-        // note's path (a rename or a delete while it plays).
-        await noteDocuments.commitSourceEdit(
-          path,
-          (source) => {
-            kept = decide(source)
-            return upsertFrontmatter(source, frontmatterPatchToYaml({ podcast: kept }))
-          },
-          { generation },
-        )
-      } catch (cause) {
-        if (!(cause instanceof NoteBusyError)) {
-          throw cause
-        }
-        // Open in an editor that cannot rewrite its source (a body it cannot
-        // round-trip). The flag goes into the frontmatter of the file, which
-        // `readExisting` requires to be there.
-        kept = decide(await noteDocuments.readExisting(path, generation))
-        await noteDocuments.commitFrontmatter(path, { podcast: kept }, generation)
-      }
+      // One edit of the note as it is in this graph, never created: keeping
+      // is offered wherever the audio shows, and audio can outlive its note's
+      // path (a rename or a delete while it plays). A note whose editor
+      // cannot rewrite its source declines the edit, and the toggle fails
+      // with that reason: a second, frontmatter-only write would check one
+      // copy of the note and change another.
+      await noteDocuments.commitSourceEdit(
+        path,
+        (source) => {
+          kept = decide(source)
+          return upsertFrontmatter(source, frontmatterPatchToYaml({ podcast: kept }))
+        },
+        { generation },
+      )
       return { status: 'done', kept }
     } catch (cause) {
       const gone = isAppError(cause) && cause.kind === 'notFound'

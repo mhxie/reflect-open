@@ -255,6 +255,13 @@ Known gaps, from the review of this change:
 - A rename that lands in the instant a new episode is being saved leaves it under the
   old path.
 - Workspace shortcuts still work behind the speech model question.
+- Keep cannot be toggled for a note that is open in an editor which cannot rewrite its
+  source (a body it cannot round-trip). It fails with that reason and writes nothing.
+- With two windows open, a note renamed while one of them is remaking its audio keeps
+  the old audio: the window that is remaking sees audio at the new path, which the
+  other window just moved there, and does not move its job onto it.
+- Interrupted moves can leave metadata without audio at a key. A later move to that key
+  pairs the incoming audio with that metadata until its own metadata is written.
 - Each play lists the whole cache twice.
 - A play reads the audio between two cache listings and takes the newer episode when
   they differ. A third window writing in the instant after the second listing can
