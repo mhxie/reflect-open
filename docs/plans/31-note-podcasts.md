@@ -87,10 +87,12 @@ Four settings (`packages/core/src/settings/schema.ts`):
 
 Nothing has to be chosen once one model runs on this Mac, but each model is confirmed
 once. The script model is an attested entry, as for summaries. The speech model is
-asked about by the job that would first use it: after the models are resolved and
-before the note is read, the job waits at its `consent` stage and a dialog names the
-model and the endpoint. **Turn on** stores `podcastSpeechConsent` and the job goes on;
-**Cancel** stops it with nothing sent. A job that would use any other model or
+asked about by the job that would first use it: once the speech model is found, the
+job waits at its `consent` stage and a dialog names the model and the endpoint, and
+says what Reflect checks and what only the user can know about that server. **Turn
+on** stores `podcastSpeechConsent` and the job goes on; **Cancel** stops it with
+nothing sent. The question can stay open for any length of time, so both models are
+verified after the answer, right before the note is read. A job that would use any other model or
 endpoint asks again, which covers Automatic picking a different model later. The check
 is in `PodcastService`, so every way to start a job meets it.
 
@@ -145,7 +147,9 @@ the old. Moves run one at a time in the order they were asked, so two renames in
 end at the last path, and a job that is still making the note's audio saves it under
 the new path. A move acts only when no note is left at the old path, which is what a
 notice that arrives late, for another graph, cannot show; and it never replaces audio
-the new path already has.
+the new path already has, neither with the old path's episode nor with a job's. Every
+window hears of a move. The rename refuses to replace a file, so it alone decides
+which window carries the episode, and the other touches nothing.
 
 `PodcastService.sweep` runs in the main window when a graph opens. It deletes every
 episode whose note no longer exists (deleted, or moved without the app hearing of it),
@@ -242,8 +246,16 @@ Known gaps, from the review of this change:
 
 - A note moved outside the app, or on another device, still loses its audio when the
   expiry pass runs before the index heals the move.
-- A crash between renaming a moved note's audio and writing its metadata leaves two
-  halves that the next expiry pass deletes.
+- A crash, or a graph switch, between renaming a moved note's audio and writing its
+  metadata leaves two halves that the next expiry pass deletes. So does a leftover
+  audio file at the new key: the rename will not replace it.
+- A move is ignored while a note is still readable at the old path. That is a rename
+  that changes only the case of the name on a case-insensitive volume, and a move
+  announced after Git put another note at the old path.
+- A rename that lands in the instant a new episode is being saved leaves it under the
+  old path.
+- Workspace shortcuts still work behind the speech model question.
+- Each play lists the whole cache twice.
 - A play reads the audio between two cache listings and takes the newer episode when
   they differ. A third window writing in the instant after the second listing can
   still be overwritten by the play time.

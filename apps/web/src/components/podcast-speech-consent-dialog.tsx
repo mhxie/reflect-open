@@ -13,9 +13,10 @@ import { useCoreServices } from '@/services/services-provider.tsx'
 
 /**
  * The question a note's audio waits on before a speech model first reads a
- * note aloud: it names the exact model and endpoint the go-ahead will cover.
- * Shown while the running job is at its `consent` stage. Cancel stops the job;
- * nothing was sent.
+ * note aloud: it names the exact model and endpoint the go-ahead will cover,
+ * and, like the "Runs on this Mac" step, says what Reflect checks and what
+ * only the user can know. Shown while the running job is at its `consent`
+ * stage. Cancel stops the job; nothing was sent.
  */
 export function PodcastSpeechConsentDialog(): ReactElement | null {
   const { podcasts } = useCoreServices()
@@ -39,9 +40,12 @@ export function PodcastSpeechConsentDialog(): ReactElement | null {
           <DialogDescription>
             To make a note’s audio, Reflect sends the note’s script to{' '}
             <span className="font-medium text-text">{model}</span> at{' '}
-            <span className="font-mono text-text">{baseUrl}</span>, in the Ollama that writes the
-            script. That includes private notes. Reflect connects only to this Mac and checks that
-            Ollama runs the model here. It asks again before it uses any other speech model.
+            <span className="font-mono text-text">{baseUrl}</span>. That includes private notes.
+            Reflect connects only to this Mac and checks Ollama’s model provenance, with no proxy
+            and no redirects, but cannot see what a local server does next. Turn this on only if
+            this Ollama runs the model on this Mac and does not forward requests (cloud models,
+            LiteLLM, SSH tunnels and similar gateways do). Reflect asks again before it uses any
+            other speech model.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

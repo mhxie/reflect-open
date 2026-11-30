@@ -6,6 +6,7 @@ import type { LanguageModelV4CallOptions, LanguageModelV4Usage } from '@ai-sdk/p
 import { createAiCredentialService } from '../ai/ai-credential-service.ts'
 import { createAiProviderConfigService } from '../ai/ai-provider-config-service.ts'
 import { AppError } from '../errors.ts'
+import { noteBodyHash } from '../markdown/index.ts'
 import type { OpenAiCompatibleProviderConfig, Settings } from '../settings/schema.ts'
 import {
   createTestAiKeyValidationService,
@@ -808,6 +809,64 @@ describe('PodcastService.move', () => {
     await expect(service.sweep()).resolves.toBe(0)
   })
 
+  it('leaves the episode alone when another window carried it over first', async () => {
+    const { service, cache, noteFile, ipc } = await setup()
+    await service.generate(NOTE)
+    noteFile.set(MOVED, BODY)
+    await noteFile.delete(NOTE, GENERATION)
+    const toKey = noteBodyHash(MOVED)
+    // The other window does its whole move right after this one listed the cache.
+    let carried = false
+    ipc.onCommand('podcast_cache_list', () => {
+      const listing = [...cache].map(([key, value]) => ({
+        key,
+        meta: value.meta ?? null,
+        audioBytes: value.audio?.byteLength ?? null,
+      }))
+      if (!carried) {
+        carried = true
+        const [[fromKey, entry] = ['', {}]] = [...cache]
+        cache.delete(fromKey)
+        const meta = JSON.stringify({ ...(JSON.parse(entry.meta ?? '{}') as object), path: MOVED })
+        cache.set(toKey, { audio: entry.audio ?? new Uint8Array(), meta })
+      }
+      return listing
+    })
+
+    await service.move(NOTE, MOVED)
+
+    // Nothing at the new path was touched by the window that came second.
+    expect([...cache.keys()]).toEqual([toKey])
+    await expect(service.episode(MOVED)).resolves.toMatchObject({ path: MOVED, createdAt: NOW })
+    await expect(service.audio(MOVED)).resolves.not.toBeNull()
+  })
+
+  it('does not move a job that is making audio onto audio the new path already has', async () => {
+    let release: () => void = noop
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const first = await setup()
+    const existing = await first.service.generate(OTHER)
+    const { service, cache, noteFile } = await setup({ beforeLine: () => held })
+    for (const [key, entry] of first.cache) {
+      cache.set(key, entry)
+    }
+    const job = service.generate(NOTE)
+    await vi.waitFor(() => {
+      expect(service.get().job?.stage.kind).toBe('speech')
+    })
+    await noteFile.delete(NOTE, GENERATION)
+
+    await service.move(NOTE, OTHER)
+    expect(service.get().job).toMatchObject({ path: NOTE })
+    release()
+
+    await expect(job).resolves.toMatchObject({ path: NOTE })
+    // The audio that was already at the new path is still the one there.
+    await expect(service.episode(OTHER)).resolves.toEqual(existing)
+  })
+
   it('leaves the cache alone for a note with no audio', async () => {
     const { service, cache, noteFile } = await setup()
     await noteFile.delete(NOTE, GENERATION)
@@ -842,6 +901,47 @@ describe('PodcastService and the speech model’s go-ahead', () => {
     })
     // The second job does not ask.
     await expect(service.generate(OTHER)).resolves.toMatchObject({ path: OTHER })
+  })
+
+  it('verifies both models after the go-ahead, however long the question stayed open', async () => {
+    const { service, onDeviceModels, prompts } = await setup({
+      settings: { podcastSpeechConsent: null },
+    })
+    const job = service.generate(NOTE)
+    const refused = expect(job).rejects.toMatchObject({ kind: 'auth' })
+    await vi.waitFor(() => {
+      expect(service.get().job?.stage.kind).toBe('consent')
+    })
+    expect(onDeviceModels.verifyCalls()).toEqual([])
+    // The writer starts routing off this Mac while the question is open.
+    onDeviceModels.setVerdict({ kind: 'refused', reason: 'This model routes off this Mac.' })
+
+    service.allowSpeechModel()
+
+    await refused
+    expect(prompts).toEqual([])
+  })
+
+  it('hears an answer given the moment the question appears', async () => {
+    const { service } = await setup({ settings: { podcastSpeechConsent: null } })
+    service.subscribe(() => {
+      if (service.get().job?.stage.kind === 'consent') {
+        service.allowSpeechModel()
+      }
+    })
+
+    await expect(service.generate(NOTE)).resolves.toMatchObject({ path: NOTE })
+  })
+
+  it('stops when the question is declined the moment it appears', async () => {
+    const { service } = await setup({ settings: { podcastSpeechConsent: null } })
+    service.subscribe(() => {
+      if (service.get().job?.stage.kind === 'consent') {
+        service.cancel()
+      }
+    })
+
+    await expect(service.generate(NOTE)).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('asks again for any speech model but the one agreed to', async () => {

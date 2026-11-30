@@ -99,6 +99,7 @@ class TestPodcastServiceImpl implements TestPodcastService {
     isShallowEqual,
   )
   #abort: AbortController | null = null
+  #making: { path: string } | null = null
 
   constructor(options: TestPodcastServiceOptions) {
     this.#options = options
@@ -127,6 +128,9 @@ class TestPodcastServiceImpl implements TestPodcastService {
     this.#log.push({ method: 'generate', path })
     const controller = new AbortController()
     this.#abort = controller
+    // Where the job's note is; `move` changes it, as in the real service.
+    const at = { path }
+    this.#making = at
     this.#setState({ job: { path, stage: { kind: 'preparing' } }, failure: null })
     try {
       await Promise.race([
@@ -143,9 +147,12 @@ class TestPodcastServiceImpl implements TestPodcastService {
         : { path, message: cause instanceof Error ? cause.message : String(cause) }
       this.#setState({ job: null, failure })
       throw cause
+    } finally {
+      this.#making = null
     }
-    const episode = createTestPodcastEpisode(path)
-    this.#episodes.set(path, episode)
+    const episode = createTestPodcastEpisode(at.path)
+    this.#episodes.delete(path)
+    this.#episodes.set(at.path, episode)
     this.#setState({ job: null, revision: this.#store.get().revision + 1 })
     return episode
   }
@@ -169,6 +176,9 @@ class TestPodcastServiceImpl implements TestPodcastService {
 
   move(from: string, to: string): Promise<void> {
     this.#log.push({ method: 'move', path: from, to })
+    if (this.#making?.path === from) {
+      this.#making.path = to
+    }
     const episode = this.#episodes.get(from)
     if (episode !== undefined) {
       this.#episodes.delete(from)

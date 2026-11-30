@@ -207,6 +207,9 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
   useEffect(() => {
     return () => {
       askRef.current += 1
+      // Nothing is loaded any more, so no load that is still waiting may
+      // take itself for remade audio of the loaded note.
+      loadedRef.current = null
       audioRef.current?.pause()
       audioRef.current = null
       if (urlRef.current !== null) {
@@ -243,10 +246,13 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
       make: 'never' | 'missing' | 'always',
     ): Promise<HTMLAudioElement | null> => {
       const ask = (askRef.current += 1)
+      // Where the note is. A rename while its audio is being made moves it,
+      // and the episode that comes back says where to.
+      let at = target
       let bytes = make === 'always' ? null : await podcasts.audio(target)
       if (bytes === null && make !== 'never') {
-        await podcasts.generate(target)
-        bytes = await podcasts.audio(target)
+        at = (await podcasts.generate(target)).path
+        bytes = await podcasts.audio(at)
       }
       if (bytes === null) {
         return null
@@ -255,7 +261,7 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
       // the user chose since. Remade audio for the note that is loaded is the
       // exception: it is that note's newer audio, and always replaces it.
       const superseded = ask !== askRef.current
-      if (superseded && !(make === 'always' && loadedRef.current === target)) {
+      if (superseded && !(make === 'always' && loadedRef.current === at)) {
         return null
       }
       const audio = element()
@@ -271,8 +277,8 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
       // A new source resets the speed to the element's default.
       audio.defaultPlaybackRate = rateRef.current
       audio.playbackRate = rateRef.current
-      loadedRef.current = target
-      setPath(target)
+      loadedRef.current = at
+      setPath(at)
       publishProgress()
       return plays ? audio : null
     },

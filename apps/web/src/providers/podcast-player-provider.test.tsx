@@ -213,6 +213,34 @@ describe('PodcastPlayerProvider', () => {
     expect(podcasts.calls()).toContainEqual({ method: 'cancel' })
   })
 
+  it('loads the remade audio of a note that was renamed while it was being made', async () => {
+    let release: () => void = noop
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { move } = await setup({
+      episodes: [createTestPodcastEpisode(NOTE)],
+      onGenerate: () => held,
+    })
+    const created = vi.spyOn(URL, 'createObjectURL')
+    onTestFinished(() => created.mockRestore())
+    await userEvent.click(button('Listen'))
+    await expect.element(state()).toMatchTextContent('playing')
+
+    await userEvent.click(button('Regenerate'))
+    await act(() => {
+      move(NOTE, RENAMED)
+    })
+    await expect.element(loaded()).toMatchTextContent(RENAMED)
+    release()
+
+    // The job saved under the new path, and that is the audio that loads.
+    await vi.waitFor(() => {
+      expect(created).toHaveBeenCalledTimes(2)
+    })
+    await expect.element(loaded()).toMatchTextContent(RENAMED)
+  })
+
   it('moves audio that is not loaded yet by loading it, without playing', async () => {
     await setup({ episodes: [createTestPodcastEpisode(NOTE)] })
 

@@ -588,41 +588,48 @@ class PodcastServiceImpl implements PodcastService {
     if ((await this.#read(from, generation)) !== null) {
       return
     }
-    // A job still making the note's audio saves it under the new path.
-    const job = this.#job
-    if (job?.generation === generation && job.at.path === from) {
-      job.at.path = to
-      const shown = this.#store.get().job
-      if (shown !== null) {
-        this.#setState({ job: { path: to, stage: shown.stage } })
-      }
-    }
     // Every window hears of a move; a fresh listing shows whether another
     // one already carried the episode over.
     const episode = await this.#relisted(from, generation)
-    // Audio that the new path already has is never replaced.
-    if (episode !== null && (await this.#cached(to, generation)) === null) {
-      const [fromKey, toKey] = [cacheKey(from), cacheKey(to)]
-      // What an interrupted write left at the new key would block the rename.
-      await ipc.call('podcast_cache_delete', { key: toKey, generation }, voidSchema)
-      try {
-        // A rename, so the audio is never on disk twice.
-        await ipc.call(
-          'podcast_cache_move_audio',
-          { from: fromKey, to: toKey, generation },
-          voidSchema,
-        )
+    // Audio that the new path already has is never replaced, neither by the
+    // old path's episode nor by a job that is still making one.
+    if ((await this.#cached(to, generation)) === null) {
+      // A job still making the note's audio saves it under the new path.
+      const job = this.#job
+      if (job?.generation === generation && job.at.path === from) {
+        job.at.path = to
+        const shown = this.#store.get().job
+        if (shown !== null) {
+          this.#setState({ job: { path: to, stage: shown.stage } })
+        }
+      }
+      if (episode !== null && (await this.#renamed(cacheKey(from), cacheKey(to), generation))) {
+        const [fromKey, toKey] = [cacheKey(from), cacheKey(to)]
         await this.#writeMeta(toKey, { ...episode, path: to }, generation)
         await ipc.call('podcast_cache_delete', { key: fromKey, generation }, voidSchema)
-      } catch (cause) {
-        // `notFound`: another window renamed the audio first.
-        if (!(isAppError(cause) && cause.kind === 'notFound')) {
-          throw cause
-        }
       }
       this.#cache = null
     }
     this.#setState({ revision: this.#store.get().revision + 1 })
+  }
+
+  /**
+   * Rename the audio under `from` to `to`; `false` when this window is not
+   * the one to do it. The rename never replaces a file, so it alone decides
+   * between two windows that both heard of the move: the second finds no
+   * audio under `from` (`notFound`) or audio already under `to` (`invalid`),
+   * and must then touch neither entry.
+   */
+  async #renamed(from: string, to: string, generation: number): Promise<boolean> {
+    try {
+      await this.#deps.ipc.call('podcast_cache_move_audio', { from, to, generation }, voidSchema)
+      return true
+    } catch (cause) {
+      if (isAppError(cause) && (cause.kind === 'notFound' || cause.kind === 'invalid')) {
+        return false
+      }
+      throw cause
+    }
   }
 
   async isKept(path: string): Promise<boolean> {
@@ -823,7 +830,7 @@ class PodcastServiceImpl implements PodcastService {
    * These lookups name models only; no note content is read yet.
    */
   async #speaker(
-    script: VerifiedOnDeviceTarget,
+    script: OnDeviceTarget,
     choice: string | null,
     signal: AbortSignal,
   ): Promise<OllamaSpeechModel> {
@@ -875,18 +882,21 @@ class PodcastServiceImpl implements PodcastService {
       return
     }
     signal.throwIfAborted()
-    this.#setStage(at.path, { kind: 'consent', ...consent })
+    // The answer can come while the stage is still being published (a store
+    // notifies at once), so both ways out are in place before it shows.
+    const answered = new Promise<void>((resolve, reject) => {
+      this.#asking = { consent, proceed: resolve }
+      signal.addEventListener(
+        'abort',
+        () => {
+          reject(signal.reason as Error)
+        },
+        { once: true },
+      )
+    })
     try {
-      await new Promise<void>((resolve, reject) => {
-        this.#asking = { consent, proceed: resolve }
-        signal.addEventListener(
-          'abort',
-          () => {
-            reject(signal.reason as Error)
-          },
-          { once: true },
-        )
-      })
+      this.#setStage(at.path, { kind: 'consent', ...consent })
+      await answered
     } finally {
       this.#asking = null
     }
@@ -913,10 +923,12 @@ class PodcastServiceImpl implements PodcastService {
     if (apiKey === null) {
       throw new AppError('auth', 'The model that writes the script is missing its API key.')
     }
-    // Both destinations are verified before the note is read.
+    // The speech model is found and agreed to first: these steps name models
+    // only, and the question can stay open for any length of time. Both
+    // destinations are verified after it, right before the note is read.
+    const speaker = await this.#speaker(scriptTarget, chosen.podcastSpeechModel, signal)
+    await this.#agreed(at, { baseUrl: scriptTarget.config.baseUrl, model: speaker.name }, signal)
     const script = await this.#verify(scriptTarget, apiKey, signal)
-    const speaker = await this.#speaker(script, chosen.podcastSpeechModel, signal)
-    await this.#agreed(at, { baseUrl: script.config.baseUrl, model: speaker.name }, signal)
     const speechTarget = podcastSpeechTarget(script, speaker.name)
     if (speechTarget === null) {
       throw new AppError('invalid', NEEDS_OLLAMA)
