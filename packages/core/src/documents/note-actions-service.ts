@@ -16,11 +16,12 @@ import type { NoteDeleteOutcome } from '../graph/schemas.ts'
 import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
 import type { IndexQueryService } from '../indexing/index-query-service.ts'
 import { parseNote } from '../markdown/extract.ts'
-import { splitFrontmatter } from '../markdown/frontmatter.ts'
+import { splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
 import { loadFrontmatterBlock } from '../markdown/frontmatter-load.ts'
 import { dailyDeepLink, noteDeepLink } from '../navigation/deep-link-format.ts'
 import { isPinned, type ParsedNote } from '../markdown/model.ts'
 import type { NoteDocumentService } from './note-document-service.ts'
+import { frontmatterPatchToYaml } from './note-session-frontmatter.ts'
 import {
   applyPinnedNoteOverlays,
   type NoteRowOverlayPatch,
@@ -304,19 +305,39 @@ const NO_GRAPH: { readonly status: 'failed' } = { status: 'failed' }
 const SKIPPED: { readonly status: 'skipped' } = { status: 'skipped' }
 
 /**
- * Whether the note's frontmatter has a `podcast` value that is not the keep
- * flag (anything but `true` or `false`). It is the user's own, so the keep
- * toggle must not overwrite it.
+ * Why the keep toggle must leave a note's frontmatter alone, or `null` when
+ * the `podcast` key there is the app's to write: absent, `true` or `false`,
+ * in a block that reads. Anything else is the user's own, or cannot be told
+ * apart from it: a value of another shape, a block that does not load, or a
+ * source behind a byte-order mark (the reader sees no block there, and the
+ * writer would rewrite the one it finds).
  */
-function holdsForeignPodcastValue(source: string): boolean {
+function keepFlagRefusal(path: string, source: string): string | null {
+  if (hasUnreadableLock(parseNote({ path, source }))) {
+    return `${UNREADABLE_FRONTMATTER_LABEL}. ${UNREADABLE_FRONTMATTER_HINT}`
+  }
+  const unreadable = 'This note’s frontmatter can’t be read, so it was left as it is.'
+  if (source.startsWith('\u{FEFF}')) {
+    return unreadable
+  }
   const { raw } = splitFrontmatter(source)
-  const block = raw === null ? null : loadFrontmatterBlock(raw)
-  if (block === null || !block.loaded || !isObject(block.value)) {
-    return false
+  if (raw === null || raw.trim() === '') {
+    return null
+  }
+  const block = loadFrontmatterBlock(raw)
+  if (!block.loaded || !isObject(block.value)) {
+    return unreadable
   }
   const value = block.value['podcast']
-  return value !== undefined && typeof value !== 'boolean'
+  return value === undefined || typeof value === 'boolean'
+    ? null
+    : 'This note already uses "podcast" in its frontmatter for something else.'
 }
+
+/**
+ * The keep toggle declined inside its edit; the message is for the user.
+ */
+class KeepRefused extends Error {}
 
 class NoteActionsServiceImpl implements NoteActionsService {
   readonly #deps: NoteActionsServiceDeps
@@ -652,53 +673,31 @@ class NoteActionsServiceImpl implements NoteActionsService {
     generation: number,
   ): Promise<NoteActionOutcome<NotePodcastResult>> {
     const { noteDocuments, progress } = this.#deps
+    let kept = false
     try {
-      // Keeping is offered wherever the audio shows, and audio can outlive
-      // its note's path (a rename or a delete while it plays). Writing the
-      // flag there would create an empty note, so the note must be open or
-      // on disk.
-      const open = this.#deps.openDocuments.sessionFor(path) !== null
-      if (!open && !(await this.#onDisk(path, generation))) {
-        progress.fail('Updating podcast audio', 'This note is no longer here.')
-        return { status: 'failed' }
-      }
-      const source = await noteDocuments.readSource(path)
-      const parsed = parseNote({ path, source })
-      if (hasUnreadableLock(parsed)) {
-        progress.fail(
-          'Updating podcast audio',
-          `${UNREADABLE_FRONTMATTER_LABEL}. ${UNREADABLE_FRONTMATTER_HINT}`,
-        )
-        return { status: 'failed' }
-      }
-      if (holdsForeignPodcastValue(source)) {
-        progress.fail(
-          'Updating podcast audio',
-          'This note already uses "podcast" in its frontmatter for something else.',
-        )
-        return { status: 'failed' }
-      }
-      const kept = parsed.frontmatter.podcast !== true
-      await noteDocuments.commitFrontmatter(path, { podcast: kept }, generation)
+      // One edit of the note as it is in this graph, never created: keeping
+      // is offered wherever the audio shows, and audio can outlive its note's
+      // path (a rename or a delete while it plays).
+      await noteDocuments.commitSourceEdit(
+        path,
+        (source) => {
+          const refusal = keepFlagRefusal(path, source)
+          if (refusal !== null) {
+            throw new KeepRefused(refusal)
+          }
+          kept = parseNote({ path, source }).frontmatter.podcast !== true
+          return upsertFrontmatter(source, frontmatterPatchToYaml({ podcast: kept }))
+        },
+        { generation },
+      )
       return { status: 'done', kept }
     } catch (cause) {
-      progress.fail('Updating podcast audio', errorMessage(cause))
+      const gone = isAppError(cause) && cause.kind === 'notFound'
+      progress.fail(
+        'Updating podcast audio',
+        gone ? 'This note is no longer here.' : errorMessage(cause),
+      )
       return { status: 'failed' }
-    }
-  }
-
-  /**
-   * Whether a file is at `path`, downloaded or not.
-   */
-  async #onDisk(path: string, generation: number): Promise<boolean> {
-    try {
-      await this.#deps.noteFile.readLocal(path, generation)
-      return true
-    } catch (cause) {
-      if (isAppError(cause) && cause.kind === 'notFound') {
-        return false
-      }
-      throw cause
     }
   }
 

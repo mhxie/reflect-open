@@ -202,6 +202,7 @@ macro_rules! desktop_handler {
             fs::podcast_cache::podcast_cache_write_audio,
             fs::podcast_cache::podcast_cache_write_meta,
             fs::podcast_cache::podcast_cache_read_audio,
+            fs::podcast_cache::podcast_cache_move_audio,
             fs::podcast_cache::podcast_cache_list,
             fs::podcast_cache::podcast_cache_delete,
             local_transcription::local_transcription_status,

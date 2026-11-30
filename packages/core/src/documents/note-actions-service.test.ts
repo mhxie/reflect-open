@@ -1405,11 +1405,29 @@ describe('togglePodcast', () => {
   })
 
   it('routes through the live session', async () => {
-    const { actions, files, session } = setup({ session: { path: 'notes/a.md', content: '# A\n' } })
+    // The session is this graph's: the edit is pinned to its generation.
+    const { actions, files, session } = setup({
+      session: { path: 'notes/a.md', content: '# A\n', generation: 3 },
+    })
 
     await actions.togglePodcast('notes/a.md')
 
-    expect(session?.getCalls('commitFrontmatter')).toEqual([[{ podcast: true }]])
+    // One edit of the live buffer, so unsaved text stays and nothing is created.
+    expect(session?.getCalls('commitSourceEdit')).toHaveLength(1)
+    expect(session?.content()).toBe('---\npodcast: true\n---\n\n# A\n')
+    expect(files.writes()).toEqual([])
+  })
+
+  it('leaves frontmatter alone when it cannot tell whose the `podcast` value is', async () => {
+    // Behind a byte-order mark the reader sees no block, and the writer would rewrite one.
+    const marked = '\u{FEFF}---\npodcast: The Daily\n---\n# Episode notes\n'
+    // A block that does not load as plain YAML.
+    const merged = '---\nbase: &base\n  podcast: The Daily\n<<: *base\n---\n# Episode notes\n'
+    const { actions, files } = setup({ files: { 'notes/a.md': marked, 'notes/b.md': merged } })
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({ status: 'failed' })
+    await expect(actions.togglePodcast('notes/b.md')).resolves.toEqual({ status: 'failed' })
+
     expect(files.writes()).toEqual([])
   })
 

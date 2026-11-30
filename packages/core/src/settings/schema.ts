@@ -707,6 +707,18 @@ export type HostedAiProviderConfig = Exclude<AiProviderConfig, { provider: 'open
  */
 export const podcastSpeechModelSchema = z.string().trim().min(1).nullable().catch(null)
 
+/**
+ * The speech model the user agreed to send note scripts to: the Ollama
+ * endpoint and the model, as the question named them. A job voices only with
+ * exactly these, and otherwise asks again. `null` until the first go-ahead.
+ */
+export const podcastSpeechConsentSchema = z
+  .object({ baseUrl: z.string().min(1), model: z.string().min(1) })
+  .nullable()
+  .catch(null)
+
+export type PodcastSpeechConsent = z.infer<typeof podcastSpeechConsentSchema>
+
 /** How long unplayed podcast audio is kept when nothing was chosen. */
 export const DEFAULT_PODCAST_RETENTION_DAYS = 14
 
@@ -876,6 +888,7 @@ const settingsObjectSchema = z.looseObject({
    */
   podcastScriptModel: aiSummariesModelSchema,
   podcastSpeechModel: podcastSpeechModelSchema,
+  podcastSpeechConsent: podcastSpeechConsentSchema,
   podcastRetentionDays: podcastRetentionDaysSchema,
   transcriptionFormat: transcriptionFormatSchema,
   transcriptionPrompt: transcriptionPromptSchema,

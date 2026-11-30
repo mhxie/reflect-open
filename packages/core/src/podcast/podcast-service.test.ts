@@ -1,5 +1,5 @@
 import { noop } from '@ocavue/utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { MaybePromise } from '@reflect/utils'
 import { MockLanguageModelV4 } from '@reflect/modules/ai/test'
 import type { LanguageModelV4CallOptions, LanguageModelV4Usage } from '@ai-sdk/provider'
@@ -55,6 +55,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const NOTE = 'notes/recording.md'
 const OTHER = 'notes/other.md'
 const MOVED = 'notes/recording-on-the-mac.md'
+const FINAL = 'notes/recording-meetings.md'
 const BODY = '# Recording\n\nThe recorder captures the microphone and the system audio.\n'
 const SCRIPT = ['TITLE: How recording works', 'A: Ever lost a meeting?', 'B: All the time.'].join(
   '\n',
@@ -127,6 +128,18 @@ async function setup(options: SetupOptions = {}) {
         }
         return audio.slice().buffer
       },
+      podcast_cache_move_audio: (args) => {
+        const from = cache.get(String(args['from']))
+        if (from?.audio === undefined) {
+          throw new AppError('notFound', 'no cached podcast audio')
+        }
+        if (cache.get(String(args['to']))?.audio !== undefined) {
+          throw new AppError('invalid', 'audio is already under the new key')
+        }
+        entry(args['to']).audio = from.audio
+        delete from.audio
+        return null
+      },
       podcast_cache_delete: (args) => {
         cache.delete(String(args['key']))
         return null
@@ -197,6 +210,11 @@ async function setup(options: SetupOptions = {}) {
   const settings = createTestSettingsService({
     aiProviders: [WRITER],
     defaultAiProviderId: WRITER.id,
+    // The user has agreed to the speech model the job will use, unless a test says otherwise.
+    podcastSpeechConsent: {
+      baseUrl: OLLAMA,
+      model: options.settings?.podcastSpeechModel ?? speakers[0] ?? 'speaker:latest',
+    },
     ...options.settings,
   })
   if (options.settingsLoadFails === true) {
@@ -238,6 +256,7 @@ async function setup(options: SetupOptions = {}) {
     cache,
     ipc,
     graphSession,
+    settings,
     spoken,
     prompts,
     noteFile,
@@ -370,7 +389,10 @@ describe('PodcastService.generate', () => {
   })
 
   it('needs no speech model chosen: it takes the first one installed in Ollama', async () => {
-    const { service } = await setup({ speakers: ['speaker:latest', 'alto:latest'] })
+    const { service } = await setup({
+      speakers: ['speaker:latest', 'alto:latest'],
+      settings: { podcastSpeechConsent: { baseUrl: OLLAMA, model: 'alto:latest' } },
+    })
 
     await expect(service.generate(NOTE)).resolves.toMatchObject({ speechModel: 'alto:latest' })
   })
@@ -594,6 +616,40 @@ describe('PodcastService cache', () => {
     expect(service.get()).toMatchObject({ failure: { path: NOTE }, revision: 2 })
   })
 
+  it('keeps the audio and its metadata together when another window replaces them mid-read', async () => {
+    const first = await setup()
+    await first.service.generate(NOTE)
+    const other = await setup()
+    other.clock.setNow(NOW + DAY_MS)
+    other.setScript('TITLE: Second take\nA: A new line.\nB: And another.\nA: A third.')
+    await other.service.generate(NOTE)
+    // The other window's episode lands after this one listed the cache and
+    // before it reads the audio.
+    let replaced = false
+    first.ipc.onCommand('podcast_cache_read_audio', (args) => {
+      if (!replaced) {
+        replaced = true
+        for (const [key, entry] of other.cache) {
+          first.cache.set(key, { ...entry })
+        }
+      }
+      const audio = first.cache.get(String(args['key']))?.audio
+      if (audio === undefined) {
+        throw new AppError('notFound', 'no cached podcast')
+      }
+      return audio.slice().buffer
+    })
+
+    const audio = await first.service.audio(NOTE)
+
+    expect(pcmSeconds(parseWav(audio ?? new Uint8Array()))).toBe(3 + 2 * PODCAST_GAP_SECONDS)
+    const [stored] = [...first.cache.values()]
+    expect(JSON.parse(stored?.meta ?? '{}')).toMatchObject({
+      title: 'Second take',
+      createdAt: NOW + DAY_MS,
+    })
+  })
+
   it('forgets an episode whose audio was deleted behind its back', async () => {
     const { service, cache } = await setup()
     await service.generate(NOTE)
@@ -646,11 +702,12 @@ describe('PodcastService.remove for a caller that outlived its graph', () => {
 })
 
 describe('PodcastService.move', () => {
-  it('carries the episode to the note’s new path', async () => {
-    const { service, cache, noteFile } = await setup()
+  it('carries the episode to the note’s new path, without a second copy of the audio', async () => {
+    const { service, cache, noteFile, ipc } = await setup()
     await service.generate(NOTE)
     noteFile.set(MOVED, BODY)
     await noteFile.delete(NOTE, GENERATION)
+    const calls = ipc.calls().length
 
     await service.move(NOTE, MOVED)
 
@@ -658,14 +715,21 @@ describe('PodcastService.move', () => {
     await expect(service.episode(NOTE)).resolves.toBeNull()
     await expect(service.episode(MOVED)).resolves.toMatchObject({ path: MOVED, createdAt: NOW })
     await expect(service.audio(MOVED)).resolves.not.toBeNull()
+    // A rename, not a read and a write of the audio.
+    const commands = ipc
+      .calls()
+      .slice(calls)
+      .map((call) => call.command)
+    expect(commands).toContain('podcast_cache_move_audio')
     // The renamed note still has a file, so the next expiry pass keeps its audio.
     await expect(service.sweep()).resolves.toBe(0)
-    expect(service.get().revision).toBe(2)
   })
 
   it('does nothing twice: every window hears of the same move', async () => {
-    const { service, cache, ipc } = await setup()
+    const { service, cache, noteFile, ipc } = await setup()
     await service.generate(NOTE)
+    noteFile.set(MOVED, BODY)
+    await noteFile.delete(NOTE, GENERATION)
     await service.move(NOTE, MOVED)
     const calls = ipc.calls().length
 
@@ -682,12 +746,143 @@ describe('PodcastService.move', () => {
     ).toEqual(['podcast_cache_list'])
   })
 
+  it('does nothing while a note is still at the old path', async () => {
+    // A notice that arrives after a graph switch is about another graph.
+    const { service, ipc } = await setup()
+    await service.generate(NOTE)
+    const calls = ipc.calls().length
+
+    await service.move(NOTE, MOVED)
+
+    await expect(service.episode(NOTE)).resolves.toMatchObject({ path: NOTE })
+    expect(ipc.calls().slice(calls)).toEqual([])
+  })
+
+  it('never replaces audio the new path already has', async () => {
+    const { service, clock, noteFile } = await setup()
+    await service.generate(NOTE)
+    clock.setNow(NOW + DAY_MS)
+    await service.generate(OTHER)
+    await noteFile.delete(NOTE, GENERATION)
+
+    await service.move(NOTE, OTHER)
+
+    await expect(service.episode(OTHER)).resolves.toMatchObject({ createdAt: NOW + DAY_MS })
+  })
+
+  it('carries the episode through two renames asked back to back', async () => {
+    const { service, cache, noteFile } = await setup()
+    await service.generate(NOTE)
+    // Both renames have landed by the time the first notice is handled.
+    noteFile.set(FINAL, BODY)
+    await noteFile.delete(NOTE, GENERATION)
+
+    await Promise.all([service.move(NOTE, MOVED), service.move(MOVED, FINAL)])
+
+    expect(cache.size).toBe(1)
+    await expect(service.episode(FINAL)).resolves.toMatchObject({ path: FINAL, createdAt: NOW })
+    await expect(service.sweep()).resolves.toBe(0)
+  })
+
+  it('saves under the new path when the note is renamed while its audio is being made', async () => {
+    let release: () => void = noop
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { service, noteFile } = await setup({ beforeLine: () => held })
+    const job = service.generate(NOTE)
+    await vi.waitFor(() => {
+      expect(service.get().job?.stage.kind).toBe('speech')
+    })
+    noteFile.set(MOVED, BODY)
+    await noteFile.delete(NOTE, GENERATION)
+
+    await service.move(NOTE, MOVED)
+    expect(service.get().job).toMatchObject({ path: MOVED })
+    release()
+
+    await expect(job).resolves.toMatchObject({ path: MOVED })
+    await expect(service.episode(MOVED)).resolves.toMatchObject({ path: MOVED })
+    await expect(service.episode(NOTE)).resolves.toBeNull()
+    // The audio is under the path that has a note, so it outlives the next expiry pass.
+    await expect(service.sweep()).resolves.toBe(0)
+  })
+
   it('leaves the cache alone for a note with no audio', async () => {
-    const { service, cache } = await setup()
+    const { service, cache, noteFile } = await setup()
+    await noteFile.delete(NOTE, GENERATION)
 
     await expect(service.move(NOTE, MOVED)).resolves.toBeUndefined()
 
     expect(cache.size).toBe(0)
+  })
+})
+
+describe('PodcastService and the speech model’s go-ahead', () => {
+  const ASKING = { kind: 'consent', model: 'speaker:latest', baseUrl: OLLAMA }
+
+  it('waits for the go-ahead before a speech model first hears a note, then remembers it', async () => {
+    const { service, settings, spoken, prompts } = await setup({
+      settings: { podcastSpeechConsent: null },
+    })
+    const job = service.generate(NOTE)
+    await vi.waitFor(() => {
+      expect(service.get().job).toEqual({ path: NOTE, stage: ASKING })
+    })
+    // Nothing of the note has gone anywhere yet.
+    expect(prompts).toEqual([])
+    expect(spoken).toEqual([])
+
+    service.allowSpeechModel()
+
+    await expect(job).resolves.toMatchObject({ speechModel: 'speaker:latest' })
+    expect(settings.get().podcastSpeechConsent).toEqual({
+      baseUrl: OLLAMA,
+      model: 'speaker:latest',
+    })
+    // The second job does not ask.
+    await expect(service.generate(OTHER)).resolves.toMatchObject({ path: OTHER })
+  })
+
+  it('asks again for any speech model but the one agreed to', async () => {
+    const { service, settings } = await setup({
+      speakers: ['speaker:latest', 'other:latest'],
+      settings: {
+        podcastSpeechModel: 'other:latest',
+        podcastSpeechConsent: { baseUrl: OLLAMA, model: 'speaker:latest' },
+      },
+    })
+    const job = service.generate(NOTE)
+    await vi.waitFor(() => {
+      expect(service.get().job?.stage).toEqual({ ...ASKING, model: 'other:latest' })
+    })
+
+    service.allowSpeechModel()
+
+    await expect(job).resolves.toMatchObject({ speechModel: 'other:latest' })
+    expect(settings.get().podcastSpeechConsent).toMatchObject({ model: 'other:latest' })
+  })
+
+  it('sends nothing when the question is declined', async () => {
+    const { service, settings, spoken, prompts, cache } = await setup({
+      settings: { podcastSpeechConsent: null },
+    })
+    const job = service.generate(NOTE)
+    const stopped = expect(job).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => {
+      expect(service.get().job?.stage.kind).toBe('consent')
+    })
+
+    service.cancel()
+
+    await stopped
+    expect(prompts).toEqual([])
+    expect(spoken).toEqual([])
+    expect(cache.size).toBe(0)
+    expect(settings.get().podcastSpeechConsent).toBeNull()
+    // A go-ahead with no job asking does nothing.
+    service.allowSpeechModel()
+    expect(settings.get().podcastSpeechConsent).toBeNull()
   })
 })
 

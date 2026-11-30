@@ -13,7 +13,7 @@ import { WritableStore } from '../store.ts'
  * A call the scripted podcast service received.
  */
 export interface TestPodcastCall {
-  method: 'generate' | 'cancel' | 'audio' | 'remove' | 'move' | 'sweep'
+  method: 'generate' | 'cancel' | 'allow' | 'audio' | 'remove' | 'move' | 'sweep'
   path?: string
   /**
    * Where a `move` took the episode.
@@ -161,6 +161,10 @@ class TestPodcastServiceImpl implements TestPodcastService {
       this.#setState({ revision: this.#store.get().revision + 1 })
     }
     return Promise.resolve()
+  }
+
+  allowSpeechModel(): void {
+    this.#log.push({ method: 'allow' })
   }
 
   move(from: string, to: string): Promise<void> {

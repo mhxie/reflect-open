@@ -51,7 +51,7 @@ describe('PodcastSection', () => {
     expect(saved()?.podcastSpeechModel ?? null).toBeNull()
   })
 
-  it('stores a chosen speech model by name, with no confirmation to click through', async () => {
+  it('stores a chosen speech model by name; the go-ahead is asked when it first reads a note', async () => {
     const { saved } = await setup({
       ollamaSpeech: {
         kind: 'ok',
@@ -69,6 +69,8 @@ describe('PodcastSection', () => {
       expect(saved()?.podcastSpeechModel).toBe('other-voice:latest')
     })
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    // Choosing is not agreeing: the job that first uses the model asks.
+    expect(saved()?.podcastSpeechConsent ?? null).toBeNull()
     // A speech model is never an AI provider entry: it would be offered for chat.
     expect(saved()?.aiProviders).toEqual([])
 

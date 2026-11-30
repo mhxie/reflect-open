@@ -13,6 +13,8 @@ function stageLabel(stage: PodcastStage): string {
   switch (stage.kind) {
     case 'preparing':
       return 'Checking models…'
+    case 'consent':
+      return 'Waiting for your go-ahead…'
     case 'script':
       return 'Writing script…'
     case 'speech':

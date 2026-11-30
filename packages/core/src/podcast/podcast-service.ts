@@ -1,4 +1,4 @@
-import { isShallowEqual } from '@ocavue/utils'
+import { isShallowEqual, noop } from '@ocavue/utils'
 import { z } from 'zod'
 import type { AiCredentialService } from '../ai/ai-credential-service.ts'
 import type { AiProviderConfigService } from '../ai/ai-provider-config-service.ts'
@@ -23,7 +23,7 @@ import type { PlatformFacts } from '../ports/platform-facts.ts'
 import { resolveOnDeviceTarget, type VerifiedOnDeviceTarget } from '../privacy/on-device.ts'
 import { isOllamaCloudModel } from '../privacy/on-device-verification.ts'
 import type { OnDeviceTarget } from '../privacy/on-device-target.ts'
-import type { AiSummariesModel } from '../settings/schema.ts'
+import type { AiSummariesModel, PodcastSpeechConsent } from '../settings/schema.ts'
 import type { SettingsService } from '../settings/settings-service.ts'
 import { WritableStore, type Store } from '../store.ts'
 import { podcastSections, writePodcastScript, type PodcastTurn } from './podcast-script.ts'
@@ -54,6 +54,11 @@ import { joinWav, pcmSeconds, type PcmAudio } from './wav.ts'
 export const PODCAST_GAP_SECONDS = 0.25
 
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * A speech model the user is asked about, or has agreed to.
+ */
+type SpeechConsent = NonNullable<PodcastSpeechConsent>
 
 /**
  * The provider id of the config a speech model's target is built on. It names
@@ -169,6 +174,11 @@ export interface PodcastEpisode {
  */
 export type PodcastStage =
   | { readonly kind: 'preparing' }
+  /**
+   * Waiting for the user to agree that `model` at `baseUrl` may read notes
+   * aloud ({@link PodcastService.allowSpeechModel}).
+   */
+  | { readonly kind: 'consent'; readonly model: string; readonly baseUrl: string }
   | { readonly kind: 'script' }
   | { readonly kind: 'speech'; readonly line: number; readonly lines: number }
   | { readonly kind: 'saving' }
@@ -210,15 +220,18 @@ export function podcastScriptTarget(
  * runs the script model; `null` when that server is not one the user
  * confirmed as Ollama on this Mac.
  *
- * The user confirms a server once, for the script model. That confirmation
- * covers the speech model in the same server, so no second one is asked for:
- * what it says is that this endpoint is the user's own Ollama, and that is
- * the same for both. What differs per model is checked on every job instead
- * (`OnDeviceModelService.verify` asks Ollama about the speech model itself
- * and refuses a cloud model or a remote alias). A generic OpenAI-compatible
- * server has no such check, so it never gets a speech target this way.
+ * The user agrees to a speech model by endpoint and name before a job first
+ * voices with it (`podcastSpeechConsent`); a job that would use another asks
+ * again. That go-ahead is what this target stands on. On every job
+ * `OnDeviceModelService.verify` also asks Ollama about the speech model
+ * itself and refuses a cloud model or a remote alias. A generic
+ * OpenAI-compatible server has no such check, so it never gets a speech
+ * target.
  */
-export function podcastSpeechTarget(script: OnDeviceTarget, model: string): OnDeviceTarget | null {
+export function podcastSpeechTarget(
+  script: VerifiedOnDeviceTarget,
+  model: string,
+): OnDeviceTarget | null {
   if (script.config.onDevice?.server !== 'ollama') {
     return null
   }
@@ -314,8 +327,10 @@ export interface PodcastService extends Store<PodcastState> {
    * for another note rejects with an `invalid` {@link AppError}. Rejects with
    * an {@link AppError} when a model is not chosen, not verified to run on
    * this Mac (`auth`) or fails, and with an `AbortError` after
-   * {@link PodcastService.cancel}. Progress and failures show in
-   * the service's value.
+   * {@link PodcastService.cancel}. A job that would voice with a speech
+   * model the user has not agreed to waits at the `consent` stage, before the
+   * note is read, for {@link PodcastService.allowSpeechModel}. Progress and
+   * failures show in the service's value.
    */
   generate(path: string): Promise<PodcastEpisode>
   /**
@@ -323,14 +338,22 @@ export interface PodcastService extends Store<PodcastState> {
    */
   cancel(): void
   /**
+   * Agree to the speech model the running job is asking about (its stage is
+   * `consent`). The go-ahead is stored, by endpoint and model, and the job
+   * goes on. Nothing happens when no job is asking.
+   */
+  allowSpeechModel(): void
+  /**
    * Delete the note's cached episode; nothing cached is not an error. A
    * caller that began before a possible graph switch passes the `generation`
    * it began with, so the delete can only reach the graph the note was in.
    */
   remove(path: string, generation?: number): Promise<void>
   /**
-   * The note at `from` now lives at `to`: its episode follows it. Nothing
-   * cached for `from` is not an error.
+   * The note at `from` now lives at `to`: its episode follows it, and so
+   * does a job that is still making its audio. Moves run one at a time, in
+   * the order asked. Nothing happens while a note is still at `from`, when
+   * `to` already has audio, or when nothing is cached for `from`.
    */
   move(from: string, to: string): Promise<void>
   /**
@@ -378,7 +401,11 @@ interface CacheSnapshot {
 }
 
 interface RunningJob {
-  readonly path: string
+  /**
+   * Where the job's note is. A rename during the job changes it
+   * ({@link PodcastService.move}), and the audio is saved under the new path.
+   */
+  readonly at: { path: string }
   readonly generation: number
   readonly controller: AbortController
   readonly done: Promise<PodcastEpisode>
@@ -390,6 +417,14 @@ class PodcastServiceImpl implements PodcastService {
   readonly #deps: PodcastServiceDeps
   readonly #store = new WritableStore<PodcastState>(INITIAL_STATE, isShallowEqual)
   #job: RunningJob | null = null
+  /**
+   * The question the running job waits on, and how to let it go on.
+   */
+  #asking: { readonly consent: SpeechConsent; readonly proceed: () => void } | null = null
+  /**
+   * The moves in flight: each starts when the one before it has finished.
+   */
+  #moves: Promise<void> = Promise.resolve()
   #cache: Promise<CacheSnapshot> | null = null
   #cacheGeneration: number | null = null
 
@@ -415,7 +450,7 @@ class PodcastServiceImpl implements PodcastService {
   }
 
   async audio(path: string): Promise<Uint8Array<ArrayBuffer> | null> {
-    const { ipc, clock, logger, platform } = this.#deps
+    const { clock, logger, platform } = this.#deps
     if (!platform.isMacosDesktop) {
       return null
     }
@@ -425,25 +460,24 @@ class PodcastServiceImpl implements PodcastService {
     // it never plays one episode's audio under another's script, and the play
     // time it records goes into the metadata that is on disk now.
     const known = await this.#cached(path, generation)
-    this.#cache = null
-    const episode = await this.#cached(path, generation)
+    let episode = await this.#relisted(path, generation)
+    const key = cacheKey(path)
+    let bytes = episode === null ? null : await this.#readAudio(key, generation)
+    if (episode !== null && bytes !== null) {
+      // The audio was read between two listings. When they name different
+      // episodes, another window replaced it meanwhile: the newer one is
+      // read instead, so the audio and the metadata belong together.
+      const current = await this.#relisted(path, generation)
+      if (current?.createdAt !== episode.createdAt) {
+        episode = current
+        bytes = current === null ? null : await this.#readAudio(key, generation)
+      }
+    }
     if (known?.createdAt !== episode?.createdAt) {
       this.#setState({ revision: this.#store.get().revision + 1 })
     }
-    if (episode === null) {
+    if (episode === null || bytes === null) {
       return null
-    }
-    const key = cacheKey(path)
-    let bytes: ArrayBuffer
-    try {
-      bytes = await ipc.call('podcast_cache_read_audio', { key, generation }, audioSchema)
-    } catch (cause) {
-      if (isAppError(cause) && cause.kind === 'notFound') {
-        // Deleted behind the service's back (the cache folder was cleared).
-        await this.#forget(key, generation)
-        return null
-      }
-      throw cause
     }
     const played: PodcastEpisode = { ...episode, playedAt: clock.now() }
     try {
@@ -465,7 +499,7 @@ class PodcastServiceImpl implements PodcastService {
     const running = this.#job
     // A job of a graph that has since closed is already stopping.
     if (running !== null && running.generation === generation) {
-      if (running.path === path) {
+      if (running.at.path === path) {
         return await running.done
       }
       throw new AppError(
@@ -484,8 +518,9 @@ class PodcastServiceImpl implements PodcastService {
     } else {
       session.signal.addEventListener('abort', stopWithGraph, { once: true })
     }
-    const done = this.#run(path, generation, controller.signal)
-    const job: RunningJob = { path, generation, controller, done }
+    const at = { path }
+    const done = this.#run(at, generation, controller.signal)
+    const job: RunningJob = { at, generation, controller, done }
     this.#job = job
     this.#setState({ job: { path, stage: { kind: 'preparing' } }, failure: null })
     // A job that a newer one replaced no longer owns the state.
@@ -499,7 +534,9 @@ class PodcastServiceImpl implements PodcastService {
       return episode
     } catch (cause) {
       // The cache may have changed before the job failed, so readers look again.
-      settle({ failure: controller.signal.aborted ? null : { path, message: errorMessage(cause) } })
+      settle({
+        failure: controller.signal.aborted ? null : { path: at.path, message: errorMessage(cause) },
+      })
       throw cause
     } finally {
       session.signal.removeEventListener('abort', stopWithGraph)
@@ -513,6 +550,15 @@ class PodcastServiceImpl implements PodcastService {
     this.#job?.controller.abort(new DOMException('Podcast generation was cancelled.', 'AbortError'))
   }
 
+  allowSpeechModel(): void {
+    const asking = this.#asking
+    if (asking === null) {
+      return
+    }
+    this.#deps.settings.update({ podcastSpeechConsent: asking.consent })
+    asking.proceed()
+  }
+
   async remove(path: string, pinned?: number): Promise<void> {
     if (!this.#deps.platform.isMacosDesktop) {
       return
@@ -524,31 +570,56 @@ class PodcastServiceImpl implements PodcastService {
   }
 
   async move(from: string, to: string): Promise<void> {
-    const { ipc, platform } = this.#deps
-    if (!platform.isMacosDesktop) {
+    const session = this.#deps.graphSession.get().session
+    if (!this.#deps.platform.isMacosDesktop || session === null) {
       return
     }
-    const { generation } = requireGraphSession(this.#deps.graphSession)
+    // One at a time, in the order the notes moved: A to B and then B to C
+    // ends at C. A move that failed does not hold up the next.
+    const moved = this.#moves.then(() => this.#move(from, to, session.generation))
+    this.#moves = moved.catch(noop)
+    await moved
+  }
+
+  async #move(from: string, to: string, generation: number): Promise<void> {
+    const { ipc } = this.#deps
+    // Proof first. A notice can arrive late, after a graph switch, and then
+    // says nothing about this graph: here the note must be gone from `from`.
+    if ((await this.#read(from, generation)) !== null) {
+      return
+    }
+    // A job still making the note's audio saves it under the new path.
+    const job = this.#job
+    if (job?.generation === generation && job.at.path === from) {
+      job.at.path = to
+      const shown = this.#store.get().job
+      if (shown !== null) {
+        this.#setState({ job: { path: to, stage: shown.stage } })
+      }
+    }
     // Every window hears of a move; a fresh listing shows whether another
     // one already carried the episode over.
-    this.#cache = null
-    const episode = await this.#cached(from, generation)
-    if (episode !== null) {
+    const episode = await this.#relisted(from, generation)
+    // Audio that the new path already has is never replaced.
+    if (episode !== null && (await this.#cached(to, generation)) === null) {
       const [fromKey, toKey] = [cacheKey(from), cacheKey(to)]
-      const audio = await ipc.call(
-        'podcast_cache_read_audio',
-        { key: fromKey, generation },
-        audioSchema,
-      )
-      // Same order as a new episode: the metadata lands last, and the old
-      // entry goes only once the new one is whole.
+      // What an interrupted write left at the new key would block the rename.
       await ipc.call('podcast_cache_delete', { key: toKey, generation }, voidSchema)
-      await ipc.callBinary('podcast_cache_write_audio', new Uint8Array(audio), {
-        [KEY_HEADER]: toKey,
-        [GENERATION_HEADER]: String(generation),
-      })
-      await this.#writeMeta(toKey, { ...episode, path: to }, generation)
-      await ipc.call('podcast_cache_delete', { key: fromKey, generation }, voidSchema)
+      try {
+        // A rename, so the audio is never on disk twice.
+        await ipc.call(
+          'podcast_cache_move_audio',
+          { from: fromKey, to: toKey, generation },
+          voidSchema,
+        )
+        await this.#writeMeta(toKey, { ...episode, path: to }, generation)
+        await ipc.call('podcast_cache_delete', { key: fromKey, generation }, voidSchema)
+      } catch (cause) {
+        // `notFound`: another window renamed the audio first.
+        if (!(isAppError(cause) && cause.kind === 'notFound')) {
+          throw cause
+        }
+      }
       this.#cache = null
     }
     this.#setState({ revision: this.#store.get().revision + 1 })
@@ -574,7 +645,7 @@ class PodcastServiceImpl implements PodcastService {
     const now = clock.now()
     const expired: string[] = [...snapshot.broken]
     for (const [key, episode] of snapshot.episodes) {
-      if (this.#job?.path === episode.path) {
+      if (this.#job?.at.path === episode.path) {
         continue
       }
       const note = await this.#read(episode.path, generation)
@@ -653,6 +724,31 @@ class PodcastServiceImpl implements PodcastService {
       }
     }
     return { generation, episodes, broken }
+  }
+
+  /**
+   * The note's episode in a fresh listing of the cache: what is on disk now,
+   * whichever window wrote it.
+   */
+  async #relisted(path: string, generation: number): Promise<PodcastEpisode | null> {
+    this.#cache = null
+    return await this.#cached(path, generation)
+  }
+
+  /**
+   * The audio under `key`, or `null` when it was deleted behind the
+   * service's back (the cache folder was cleared).
+   */
+  async #readAudio(key: string, generation: number): Promise<ArrayBuffer | null> {
+    try {
+      return await this.#deps.ipc.call('podcast_cache_read_audio', { key, generation }, audioSchema)
+    } catch (cause) {
+      if (isAppError(cause) && cause.kind === 'notFound') {
+        await this.#forget(key, generation)
+        return null
+      }
+      throw cause
+    }
   }
 
   async #cached(path: string, generation: number): Promise<PodcastEpisode | null> {
@@ -767,7 +863,41 @@ class PodcastServiceImpl implements PodcastService {
     return first
   }
 
-  async #run(path: string, generation: number, signal: AbortSignal): Promise<PodcastEpisode> {
+  /**
+   * Resolves once the user has agreed to voice with `consent`: at once when
+   * the stored go-ahead names the same endpoint and model, else when
+   * {@link PodcastService.allowSpeechModel} is called. Rejects when the job
+   * is cancelled first.
+   */
+  async #agreed(at: { path: string }, consent: SpeechConsent, signal: AbortSignal): Promise<void> {
+    const given = this.#deps.settings.get().podcastSpeechConsent
+    if (given?.baseUrl === consent.baseUrl && given.model === consent.model) {
+      return
+    }
+    signal.throwIfAborted()
+    this.#setStage(at.path, { kind: 'consent', ...consent })
+    try {
+      await new Promise<void>((resolve, reject) => {
+        this.#asking = { consent, proceed: resolve }
+        signal.addEventListener(
+          'abort',
+          () => {
+            reject(signal.reason as Error)
+          },
+          { once: true },
+        )
+      })
+    } finally {
+      this.#asking = null
+    }
+    this.#setStage(at.path, { kind: 'preparing' })
+  }
+
+  async #run(
+    at: { path: string },
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<PodcastEpisode> {
     const { ipc, settings, aiProviderConfig, aiCredentials, onDeviceHttp, languageModel, clock } =
       this.#deps
     await settings.whenLoaded()
@@ -786,24 +916,25 @@ class PodcastServiceImpl implements PodcastService {
     // Both destinations are verified before the note is read.
     const script = await this.#verify(scriptTarget, apiKey, signal)
     const speaker = await this.#speaker(script, chosen.podcastSpeechModel, signal)
+    await this.#agreed(at, { baseUrl: script.config.baseUrl, model: speaker.name }, signal)
     const speechTarget = podcastSpeechTarget(script, speaker.name)
     if (speechTarget === null) {
       throw new AppError('invalid', NEEDS_OLLAMA)
     }
     const speech = await this.#verify(speechTarget, '', signal)
 
-    const source = await this.#source(path, generation)
+    const source = await this.#source(at.path, generation)
     signal.throwIfAborted()
     if (source === null) {
       throw new AppError('notFound', 'This note is not on this Mac.')
     }
-    const note = parseNote({ path, source })
+    const note = parseNote({ path: at.path, source })
     const body = splitFrontmatter(source).body
     if (body.trim() === '') {
       throw new AppError('invalid', 'This note is empty.')
     }
 
-    this.#setStage(path, { kind: 'script' })
+    this.#setStage(at.path, { kind: 'script' })
     const headings = podcastSections(note.headings, body)
     const written = await writePodcastScript({
       model: await languageModel.createFor(script, apiKey),
@@ -825,7 +956,7 @@ class PodcastServiceImpl implements PodcastService {
     let seconds = 0
     for (const [index, turn] of written.turns.entries()) {
       signal.throwIfAborted()
-      this.#setStage(path, { kind: 'speech', line: index + 1, lines: written.turns.length })
+      this.#setStage(at.path, { kind: 'speech', line: index + 1, lines: written.turns.length })
       const clip = await speakLine(
         onDeviceHttp,
         speech,
@@ -839,15 +970,16 @@ class PodcastServiceImpl implements PodcastService {
     }
     signal.throwIfAborted()
 
-    this.#setStage(path, { kind: 'saving' })
+    this.#setStage(at.path, { kind: 'saving' })
     const file = joinWav(clips, PODCAST_GAP_SECONDS)
     // Checked here, while the note's earlier audio is still in the cache.
     if (file.byteLength > MAX_AUDIO_BYTES) {
       throw new AppError('unsupported', 'This audio is too long to keep. Try a shorter note.')
     }
     const now = clock.now()
+    // The note's path as it is now: a rename during the job moved it.
     const episode: PodcastEpisode = {
-      path,
+      path: at.path,
       title: written.title,
       turns: written.turns.map(({ speaker, text }) => ({ speaker, text })),
       language,
@@ -864,7 +996,7 @@ class PodcastServiceImpl implements PodcastService {
       playedAt: now,
       audioBytes: file.byteLength,
     }
-    const key = cacheKey(path)
+    const key = cacheKey(at.path)
     // The metadata is the commit marker: it goes first on the way out and
     // last on the way in, so a crash leaves no entry rather than a mixed one.
     await ipc.call('podcast_cache_delete', { key, generation }, voidSchema)

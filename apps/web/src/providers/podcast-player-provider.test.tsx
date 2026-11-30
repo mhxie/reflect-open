@@ -147,6 +147,72 @@ describe('PodcastPlayerProvider', () => {
     await expect.element(loaded()).toMatchTextContent(NOTE)
   })
 
+  it('loads the new audio when the old one was first loaded during the wait', async () => {
+    let release: () => void = noop
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // The note has audio in the cache, and nothing is loaded.
+    await setup({ episodes: [createTestPodcastEpisode(NOTE)], onGenerate: () => held })
+    const created = vi.spyOn(URL, 'createObjectURL')
+    onTestFinished(() => created.mockRestore())
+
+    await userEvent.click(button('Regenerate'))
+    await userEvent.click(button('Listen'))
+    await expect.element(state()).toMatchTextContent('playing')
+    expect(created).toHaveBeenCalledTimes(1)
+    release()
+
+    await vi.waitFor(() => {
+      expect(created).toHaveBeenCalledTimes(2)
+    })
+    await expect.element(loaded()).toMatchTextContent(NOTE)
+  })
+
+  it('leaves the new audio paused when the old one was paused during the wait', async () => {
+    let release: () => void = noop
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await setup({ episodes: [createTestPodcastEpisode(NOTE)], onGenerate: () => held })
+    const created = vi.spyOn(URL, 'createObjectURL')
+    onTestFinished(() => created.mockRestore())
+    await userEvent.click(button('Listen'))
+    await expect.element(state()).toMatchTextContent('playing')
+
+    await userEvent.click(button('Regenerate'))
+    await userEvent.click(button('Listen'))
+    await expect.element(state()).toMatchTextContent('paused')
+    release()
+
+    await vi.waitFor(() => {
+      expect(created).toHaveBeenCalledTimes(2)
+    })
+    await expect.element(state()).toMatchTextContent('paused')
+  })
+
+  it('asks before a speech model first reads a note, and passes the answer on', async () => {
+    const { podcasts } = await setup()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+
+    await act(() => {
+      podcasts.setStage(NOTE, {
+        kind: 'consent',
+        model: 'lfm3-audio:latest',
+        baseUrl: 'http://localhost:11434/v1',
+      })
+    })
+    await expect.element(page.getByRole('dialog')).toBeVisible()
+    await expect.element(page.getByText('lfm3-audio:latest')).toBeVisible()
+    await expect.element(page.getByText('http://localhost:11434/v1')).toBeVisible()
+
+    await userEvent.click(button('Turn on'))
+    expect(podcasts.calls()).toContainEqual({ method: 'allow' })
+
+    await userEvent.click(button('Cancel'))
+    expect(podcasts.calls()).toContainEqual({ method: 'cancel' })
+  })
+
   it('moves audio that is not loaded yet by loading it, without playing', async () => {
     await setup({ episodes: [createTestPodcastEpisode(NOTE)] })
 

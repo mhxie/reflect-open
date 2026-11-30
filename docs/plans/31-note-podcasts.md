@@ -71,7 +71,7 @@ its episodes simply have no section times.
 
 ### Models
 
-Three settings (`packages/core/src/settings/schema.ts`):
+Four settings (`packages/core/src/settings/schema.ts`):
 
 - `podcastScriptModel`: `{configId, modelId} | null`, the same shape and rule as
   `aiSummariesLocalModel`. `null` takes the default entry, then the first, that runs on
@@ -81,16 +81,25 @@ Three settings (`packages/core/src/settings/schema.ts`):
   is deliberately not an `aiProviders` entry: every entry is offered as a chat model,
   and features with no model chosen take the first on-device entry, so a speech model
   listed there could end up writing summaries.
+- `podcastSpeechConsent`: `{baseUrl, model} | null`, the speech model the user agreed
+  to, by endpoint and name.
 - `podcastRetentionDays`: 1 to 365, default 14.
 
-Nothing has to be chosen once one model runs on this Mac. The user confirms a server
-once, for the script model; `podcastSpeechTarget` extends that confirmation to the
-speech model in the same server and mints its target through `resolveOnDeviceTarget`,
-the one place targets are born. The confirmation says "this endpoint is my own Ollama",
-which is the same for both models. What differs per model is checked on every job: the
-verification asks Ollama about the speech model itself and refuses a cloud model or a
-remote alias. A generic OpenAI-compatible server has no such check, so a script model
-there gets no speech target, and the job says to choose an Ollama model.
+Nothing has to be chosen once one model runs on this Mac, but each model is confirmed
+once. The script model is an attested entry, as for summaries. The speech model is
+asked about by the job that would first use it: after the models are resolved and
+before the note is read, the job waits at its `consent` stage and a dialog names the
+model and the endpoint. **Turn on** stores `podcastSpeechConsent` and the job goes on;
+**Cancel** stops it with nothing sent. A job that would use any other model or
+endpoint asks again, which covers Automatic picking a different model later. The check
+is in `PodcastService`, so every way to start a job meets it.
+
+`podcastSpeechTarget` builds the speech model's target in the script model's Ollama
+server and mints it through `resolveOnDeviceTarget`, the one place targets are born.
+On every job the verification also asks Ollama about the speech model itself and
+refuses a cloud model or a remote alias; a name that says cloud is refused before
+Ollama is asked. A generic OpenAI-compatible server has no such check, so a script
+model there gets no speech target, and the job says to choose an Ollama model.
 
 The speech picker lists the Ollama models whose `/api/show` capabilities include
 `speech`. The speech call itself is the generic route, so another loopback server would
@@ -98,9 +107,10 @@ only need a way to name its model and voices.
 
 ### Privacy
 
-A note's words pass two hops: note to script model, and script to speech model. Both
-must be on-device targets that pass verification for this job; a refusal fails the job
-with the reason and never falls back to a cloud model. There is no cloud path
+A note's words pass two hops: note to script model, and script to speech model. The
+user has confirmed each model by name, and both must be on-device targets that pass
+verification for this job; a refusal fails the job with the reason and never falls
+back to a cloud model. There is no cloud path
 in this feature. The request type of `writePodcastScript` takes a
 `TargetModel<VerifiedOnDeviceTarget>` only.
 
@@ -113,7 +123,7 @@ commit (S6) and is marked local-only for iCloud.
 `noteBodyHash` of the note's path. The JSON holds the script, the models, the voices,
 the length, the hash of the note body the script was written from, and when the audio
 was made and last played. Rust only stores and lists
-(`apps/tauri/src/fs/podcast_cache.rs`): five commands over the no-follow
+(`apps/tauri/src/fs/podcast_cache.rs`): six commands over the no-follow
 `beneath` helpers, with the audio written as a raw request body.
 
 The JSON is the commit marker: a write lands the audio first and the JSON last. The
@@ -126,8 +136,16 @@ then offers to make it again. Nothing regenerates on its own.
 ### Expiry and the `podcast` flag
 
 Trashing a note deletes its audio with it (`NoteActionsService`), in the graph the
-trash began in. A note renamed or moved in the app keeps its audio: the player follows
-`NoteMoveService.onMoved` and `PodcastService.move` carries the episode to the new path.
+trash began in.
+
+A note renamed or moved in the app keeps its audio. The player follows
+`NoteMoveService.onMoved` and `PodcastService.move` carries the episode to the new
+path: it renames the audio in place, writes the metadata under the new key and removes
+the old. Moves run one at a time in the order they were asked, so two renames in a row
+end at the last path, and a job that is still making the note's audio saves it under
+the new path. A move acts only when no note is left at the old path, which is what a
+notice that arrives late, for another graph, cannot show; and it never replaces audio
+the new path already has.
 
 `PodcastService.sweep` runs in the main window when a graph opens. It deletes every
 episode whose note no longer exists (deleted, or moved without the app hearing of it),
@@ -142,8 +160,11 @@ iCloud (its flag is in a file that is not on this Mac). Metadata this build cann
 is left alone, since a newer build may have written it. A regenerated episode replaces
 the old one only once its audio is known to fit the cache.
 
-The keep toggle writes only to a note that is open or on disk, and it refuses a note
-whose frontmatter already has a `podcast` value that is not `true` or `false`.
+The keep toggle is one edit of the note as it is in this graph
+(`commitSourceEdit`), so it cannot create a note at a path that has none. It leaves the
+frontmatter alone when the `podcast` key is not the app's to write: a value that is not
+`true` or `false`, a block that does not load, or a file that starts with a byte-order
+mark.
 
 The flag is frontmatter, like `pinned`: it survives a cleared cache and reaches the
 user's other Macs. It also reaches the phone as one line of YAML, which the mobile app
@@ -221,6 +242,11 @@ Known gaps, from the review of this change:
 
 - A note moved outside the app, or on another device, still loses its audio when the
   expiry pass runs before the index heals the move.
+- A crash between renaming a moved note's audio and writing its metadata leaves two
+  halves that the next expiry pass deletes.
+- A play reads the audio between two cache listings and takes the newer episode when
+  they differ. A third window writing in the instant after the second listing can
+  still be overwritten by the play time.
 - Trashing a note while its audio plays leaves it playing until it is paused, and
   trashing a note while its audio is being made lets the job finish and cache it (the
   next expiry pass deletes it).

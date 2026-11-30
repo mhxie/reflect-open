@@ -27,6 +27,7 @@ export type ForkDesktopCommand =
   | 'podcast_cache_write_audio'
   | 'podcast_cache_write_meta'
   | 'podcast_cache_read_audio'
+  | 'podcast_cache_move_audio'
   | 'podcast_cache_list'
   | 'podcast_cache_delete'
   | 'local_transcription_status'

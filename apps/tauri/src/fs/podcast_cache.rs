@@ -64,8 +64,9 @@ mod store {
     use std::path::Path;
 
     use reflect_graph_io::beneath::{
-        BeneathDir, BeneathError, EntryKind, Persisted, entry_beneath, names_beneath,
-        open_dir_beneath, read_bounded_beneath, remove_beneath, write_current_beneath,
+        BeneathDir, BeneathError, EntryKind, Persisted, Renamed, entry_beneath, names_beneath,
+        open_dir_beneath, read_bounded_beneath, remove_beneath, rename_beneath,
+        write_current_beneath,
     };
 
     use super::{AUDIO_EXTENSION, MAX_META_BYTES, META_EXTENSION, PodcastCacheEntry, file_name};
@@ -149,6 +150,25 @@ mod store {
         Ok(entries)
     }
 
+    /// Rename the audio of `from` to `to` in place, so a moved note's
+    /// episode is never on disk twice. Audio already at `to` is not replaced.
+    pub(super) fn move_audio(root: &Path, from: &str, to: &str) -> AppResult<()> {
+        let missing = || AppError::not_found(format!("no cached podcast audio: {from}"));
+        let Some(directory) = existing_dir(root)? else {
+            return Err(missing());
+        };
+        let from_name = file_name(from, AUDIO_EXTENSION)?;
+        let to_name = file_name(to, AUDIO_EXTENSION)?;
+        match rename_beneath(&directory, from_name, &directory, to_name) {
+            Ok(Renamed::Moved) => Ok(()),
+            Ok(Renamed::Collision) => Err(AppError::invalid(
+                "the podcast cache already has audio under the new key",
+            )),
+            Err(error) if is_missing(&error) => Err(missing()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     pub(super) fn delete(root: &Path, key: &str) -> AppResult<()> {
         let Some(directory) = existing_dir(root)? else {
             return Ok(());
@@ -187,6 +207,10 @@ mod store {
 
     pub(super) fn list(_root: &Path) -> AppResult<Vec<PodcastCacheEntry>> {
         Ok(Vec::new())
+    }
+
+    pub(super) fn move_audio(_root: &Path, _from: &str, _to: &str) -> AppResult<()> {
+        unsupported()
     }
 
     pub(super) fn delete(_root: &Path, _key: &str) -> AppResult<()> {
@@ -271,6 +295,21 @@ pub async fn podcast_cache_list(
 ) -> AppResult<Vec<PodcastCacheEntry>> {
     let (root, _) = graph_for(&state, Some(generation))?;
     crate::blocking::run_blocking(move || store::list(&root)).await
+}
+
+/// Command: rename an episode's audio from one key to another, for a note
+/// that moved. Rejects with `notFound` when there is no audio under `from`.
+#[tauri::command]
+pub async fn podcast_cache_move_audio(
+    from: String,
+    to: String,
+    generation: u64,
+    state: GraphRef,
+) -> AppResult<()> {
+    file_name(&from, AUDIO_EXTENSION)?;
+    file_name(&to, AUDIO_EXTENSION)?;
+    let (root, _) = graph_for(&state, Some(generation))?;
+    crate::blocking::run_blocking(move || store::move_audio(&root, &from, &to)).await
 }
 
 /// Command: remove an episode; a key with nothing cached is not an error.
@@ -407,6 +446,38 @@ mod tests {
         assert!(!cache.join(format!("{KEY}.wav")).exists());
         assert!(!cache.join(format!("{KEY}.json")).exists());
         assert!(cache.join(format!("{OTHER}.wav")).exists());
+    }
+
+    #[test]
+    fn moving_audio_renames_it_and_never_replaces_other_audio() {
+        let (_directory, root) = graph();
+        assert!(matches!(
+            store::move_audio(&root, KEY, OTHER),
+            Err(AppError::NotFound { .. })
+        ));
+
+        put(&root, KEY, b"audio", "{}");
+        store::move_audio(&root, KEY, OTHER).unwrap();
+
+        let cache = root.join(store::CACHE_DIR);
+        assert!(!cache.join(format!("{KEY}.wav")).exists());
+        assert_eq!(
+            fs::read(cache.join(format!("{OTHER}.wav"))).unwrap(),
+            b"audio"
+        );
+        // The metadata is the caller's to rewrite: it names the note's path.
+        assert!(cache.join(format!("{KEY}.json")).exists());
+        assert!(matches!(
+            store::move_audio(&root, KEY, OTHER),
+            Err(AppError::NotFound { .. })
+        ));
+
+        put(&root, KEY, b"newer", "{}");
+        assert!(store::move_audio(&root, KEY, OTHER).is_err());
+        assert_eq!(
+            fs::read(cache.join(format!("{OTHER}.wav"))).unwrap(),
+            b"audio"
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { noop } from '@ocavue/utils'
 import { errorMessage } from '@reflect/core'
+import { PodcastSpeechConsentDialog } from '@/components/podcast-speech-consent-dialog.tsx'
 import { toast } from '@/components/ui/toast.tsx'
 import { useGraphInfo } from '@/providers/graph-provider.tsx'
 import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
@@ -137,8 +138,6 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
   // The latest ask wins: a generation that finishes after the user asked for
   // another note must not interrupt what they are listening to.
   const askRef = useRef(0)
-  // The note the latest unfinished ask is loading audio for.
-  const pendingRef = useRef<string | null>(null)
   const loadedRef = useRef<string | null>(null)
   const rateRef = useRef(1)
   const progressRef = useRef<PodcastProgress>(NO_PROGRESS)
@@ -233,7 +232,10 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
 
   /**
    * Load the note's cached audio into the element (generating it first when
-   * `make` allows and there is none), unless a later ask superseded this one.
+   * `make` allows and there is none). Resolves with the element when the
+   * audio should now play or be moved, and with `null` when there is no
+   * audio, when a later ask superseded this one, or when remade audio
+   * replaced audio the user had paused meanwhile.
    */
   const load = useCallback(
     async (
@@ -241,29 +243,25 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
       make: 'never' | 'missing' | 'always',
     ): Promise<HTMLAudioElement | null> => {
       const ask = (askRef.current += 1)
-      pendingRef.current = target
-      // Written without `finally`, which React Compiler does not build.
-      const settle = (): void => {
-        if (ask === askRef.current) {
-          pendingRef.current = null
-        }
+      let bytes = make === 'always' ? null : await podcasts.audio(target)
+      if (bytes === null && make !== 'never') {
+        await podcasts.generate(target)
+        bytes = await podcasts.audio(target)
       }
-      let bytes: Uint8Array<ArrayBuffer> | null
-      try {
-        bytes = make === 'always' ? null : await podcasts.audio(target)
-        if (bytes === null && make !== 'never') {
-          await podcasts.generate(target)
-          bytes = await podcasts.audio(target)
-        }
-      } catch (cause) {
-        settle()
-        throw cause
+      if (bytes === null) {
+        return null
       }
-      settle()
-      if (bytes === null || ask !== askRef.current) {
+      // The latest ask wins, so audio made for one note never interrupts what
+      // the user chose since. Remade audio for the note that is loaded is the
+      // exception: it is that note's newer audio, and always replaces it.
+      const superseded = ask !== askRef.current
+      if (superseded && !(make === 'always' && loadedRef.current === target)) {
         return null
       }
       const audio = element()
+      // Whatever the user did while waiting stands: remade audio that arrives
+      // late goes on playing only if the old audio was playing.
+      const plays = !superseded || !audio.paused
       audio.pause()
       if (urlRef.current !== null) {
         URL.revokeObjectURL(urlRef.current)
@@ -276,7 +274,7 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
       loadedRef.current = target
       setPath(target)
       publishProgress()
-      return audio
+      return plays ? audio : null
     },
     [element, podcasts, publishProgress],
   )
@@ -297,13 +295,10 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
     (target: string): void => {
       const audio = audioRef.current
       if (audio !== null && loadedRef.current === target) {
+        // Playing or pausing is a choice of its own: an earlier ask still
+        // waiting on audio must not undo it when that audio arrives.
+        askRef.current += 1
         if (audio.paused) {
-          // Resuming drops a pending ask for another note, which would
-          // interrupt this one. A pending ask for this note stays: it is new
-          // audio being made, and it must still replace what plays now.
-          if (pendingRef.current !== target) {
-            askRef.current += 1
-          }
           audio.play().catch(noop)
         } else {
           audio.pause()
@@ -416,7 +411,12 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
     subscribeProgress,
     getProgress,
   ])
-  return <PodcastPlayerContext value={value}>{children}</PodcastPlayerContext>
+  return (
+    <PodcastPlayerContext value={value}>
+      {children}
+      {available ? <PodcastSpeechConsentDialog /> : null}
+    </PodcastPlayerContext>
+  )
 }
 
 /**
