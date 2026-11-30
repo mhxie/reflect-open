@@ -13,7 +13,7 @@ import { noop } from '@ocavue/utils'
 import { errorMessage } from '@reflect/core'
 import { toast } from '@/components/ui/toast.tsx'
 import { useGraphInfo } from '@/providers/graph-provider.tsx'
-import { useCoreServices } from '@/services/services-provider.tsx'
+import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
 
 /**
  * How far the loaded audio has played.
@@ -121,11 +121,13 @@ interface PodcastPlayerProviderProps {
 }
 
 /**
- * Owns the audio element, so playback survives moving between notes, and
- * clears expired audio when a graph opens. Everything is inert off macOS.
+ * Owns the audio element, so playback survives moving between notes. In the
+ * main window it also clears expired audio when a graph opens. Everything is
+ * inert off macOS.
  */
 export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps): ReactElement {
-  const { podcasts, platform, logger } = useCoreServices()
+  const { podcasts, noteMove, platform, logger } = useCoreServices()
+  const { window: appWindow } = useAppServices()
   const graph = useGraphInfo()
   const available = platform.isMacosDesktop
   const generation = graph?.generation ?? null
@@ -135,6 +137,8 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
   // The latest ask wins: a generation that finishes after the user asked for
   // another note must not interrupt what they are listening to.
   const askRef = useRef(0)
+  // The note the latest unfinished ask is loading audio for.
+  const pendingRef = useRef<string | null>(null)
   const loadedRef = useRef<string | null>(null)
   const rateRef = useRef(1)
   const progressRef = useRef<PodcastProgress>(NO_PROGRESS)
@@ -143,14 +147,33 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
   const [playing, setPlaying] = useState(false)
   const [rate, setRate] = useState(1)
 
+  // The main window alone clears the cache: a note window opening must not
+  // take what the main window is in the middle of writing for a leftover.
+  const sweeps = available && appWindow.isMainWindow()
   useEffect(() => {
-    if (!available || generation === null) {
+    if (!sweeps || generation === null) {
       return
     }
     podcasts.sweep().catch((cause: unknown) => {
       logger.warn('podcast: clearing expired audio failed:', errorMessage(cause))
     })
-  }, [available, generation, logger, podcasts])
+  }, [sweeps, generation, logger, podcasts])
+
+  // A renamed note keeps its audio, and stays the one loaded.
+  useEffect(() => {
+    if (!available) {
+      return
+    }
+    return noteMove.onMoved((from, to) => {
+      if (loadedRef.current === from) {
+        loadedRef.current = to
+        setPath(to)
+      }
+      podcasts.move(from, to).catch((cause: unknown) => {
+        logger.warn('podcast: the audio did not follow its note:', errorMessage(cause))
+      })
+    })
+  }, [available, logger, noteMove, podcasts])
 
   const publishProgress = useCallback((): void => {
     const audio = audioRef.current
@@ -218,10 +241,18 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
       make: 'never' | 'missing' | 'always',
     ): Promise<HTMLAudioElement | null> => {
       const ask = (askRef.current += 1)
-      let bytes = make === 'always' ? null : await podcasts.audio(target)
-      if (bytes === null && make !== 'never') {
-        await podcasts.generate(target)
-        bytes = await podcasts.audio(target)
+      pendingRef.current = target
+      let bytes: Uint8Array<ArrayBuffer> | null
+      try {
+        bytes = make === 'always' ? null : await podcasts.audio(target)
+        if (bytes === null && make !== 'never') {
+          await podcasts.generate(target)
+          bytes = await podcasts.audio(target)
+        }
+      } finally {
+        if (ask === askRef.current) {
+          pendingRef.current = null
+        }
       }
       if (bytes === null || ask !== askRef.current) {
         return null
@@ -261,7 +292,12 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
       const audio = audioRef.current
       if (audio !== null && loadedRef.current === target) {
         if (audio.paused) {
-          askRef.current += 1
+          // Resuming drops a pending ask for another note, which would
+          // interrupt this one. A pending ask for this note stays: it is new
+          // audio being made, and it must still replace what plays now.
+          if (pendingRef.current !== target) {
+            askRef.current += 1
+          }
           audio.play().catch(noop)
         } else {
           audio.pause()

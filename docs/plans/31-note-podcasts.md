@@ -40,10 +40,14 @@ All of it is `PodcastService` (`packages/core/src/podcast/podcast-service.ts`):
 5. Join the lines with 0.25 s of silence (`wav.ts`) and cache the WAV file.
 
 One job runs at a time in each window. A second request for the same note joins the
-job; a request for another note is refused. Each window lists the cache once, and looks
-again on a miss before it generates, so audio another window made is played, not made
-twice. A job reports its stage (checking models, writing
-the script, voicing line n of m, saving) and can be cancelled.
+job; a request for another note is refused. A job reports its stage (checking models,
+writing the script, voicing line n of m, saving) and can be cancelled. It stops when its
+graph closes, so it never runs against the next graph.
+
+Each window keeps its own listing of the cache. A play reads the listing again first, so
+it plays what is on disk now (another window may have made or replaced the audio) and
+records the play in the current metadata. The Generate button shows from the window's
+own listing.
 
 ### Sections
 
@@ -121,13 +125,25 @@ then offers to make it again. Nothing regenerates on its own.
 
 ### Expiry and the `podcast` flag
 
-Trashing a note deletes its audio with it (`NoteActionsService`).
+Trashing a note deletes its audio with it (`NoteActionsService`), in the graph the
+trash began in. A note renamed or moved in the app keeps its audio: the player follows
+`NoteMoveService.onMoved` and `PodcastService.move` carries the episode to the new path.
 
-`PodcastService.sweep` runs when a graph opens. It deletes every episode whose note no
-longer exists (deleted, moved or renamed outside the app, or on another device), every
-episode not played for `podcastRetentionDays` unless its note carries `podcast: true`
-(read from the note at that moment), and every incomplete or unreadable entry. A note
-offloaded to iCloud still exists. Playing an episode restarts its clock.
+`PodcastService.sweep` runs in the main window when a graph opens. It deletes every
+episode whose note no longer exists (deleted, or moved without the app hearing of it),
+every episode not played for `podcastRetentionDays` unless its note carries
+`podcast: true` (read from the note at that moment), and what an interrupted write left
+behind (audio without metadata, or metadata without audio). Playing an episode restarts
+its clock.
+
+Deleting needs proof. Nothing expires while the answer cannot be read: before the stored
+settings load (the keep time would only be the default), and for a note offloaded to
+iCloud (its flag is in a file that is not on this Mac). Metadata this build cannot read
+is left alone, since a newer build may have written it. A regenerated episode replaces
+the old one only once its audio is known to fit the cache.
+
+The keep toggle writes only to a note that is open or on disk, and it refuses a note
+whose frontmatter already has a `podcast` value that is not `true` or `false`.
 
 The flag is frontmatter, like `pinned`: it survives a cleared cache and reaches the
 user's other Macs. It also reaches the phone as one line of YAML, which the mobile app
@@ -140,7 +156,9 @@ does not read; no podcast surface exists there.
   from a `blob:` URL, which `media-src` in `tauri.conf.json` now allows.
 - `NotePodcastAction` is one button in the sidebar's Note actions. It generates the
   audio, shows the stage and cancels on a second click; once the note has audio it
-  deletes it. It never plays.
+  deletes it. It never plays. A note in a read-only local-only folder gets this button
+  and no other action: making audio writes the cache, not the note. Its audio cannot be
+  kept, since keeping writes the note.
 - `NotePodcastSection` is the player, a section of the right sidebar under Note
   actions, and only there when there is audio to play: the focused note's, or another
   note's while it is playing. It plays and pauses, shows and moves the position, steps
@@ -149,7 +167,7 @@ does not read; no podcast surface exists there.
   it is a separate store that only this component subscribes to.
 - Three palette commands: **Listen to note** (which also pauses whatever is playing,
   from any screen), **Regenerate note audio**, **Keep or stop keeping note audio**.
-  They are no-ops off macOS.
+  Only the macOS desktop app registers them (`registerAppCommands`).
 - **Settings → Podcast** (macOS): the two model pickers and the keep time. The script
   picker is the summary picker, extracted as `OnDeviceModelPicker`, and shows the
   default model on this Mac; the speech picker shows Automatic. A speech model also
@@ -198,3 +216,25 @@ on 8 of 20 Chinese lines.
 - Compress cached audio, at the cache-write step.
 - Let the user choose the two voices per language.
 - Start playing while later lines are still being voiced.
+
+Known gaps, from the review of this change:
+
+- A note moved outside the app, or on another device, still loses its audio when the
+  expiry pass runs before the index heals the move.
+- Trashing a note while its audio plays leaves it playing until it is paused, and
+  trashing a note while its audio is being made lets the job finish and cache it (the
+  next expiry pass deletes it).
+- Replaying audio that is already loaded does not restart its expiry clock; loading it
+  does.
+- Generate reads the saved file, so an edit from the last second may be missing.
+- A note longer than 12,000 characters is cut without a notice, and headings after the
+  cut are still listed to the script model.
+- The speech picker in Settings asks Ollama at its default address, and speech requests
+  carry no key. A script model on another port, or an Ollama that needs a key, is not
+  covered. With nothing chosen, a default model that is not in Ollama makes the job ask
+  for an Ollama model, even when another entry is one.
+- The audio write runs on the command thread; the other cache commands use the
+  blocking pool.
+- Rust reports metadata it could not read as missing, so a failed read of a whole
+  entry's metadata is treated as an interrupted write.
+- The four JSON cache commands are typed by name only in `fork-commands.ts`.

@@ -919,12 +919,15 @@ function lazySession(
 }
 
 describe('trash', () => {
-  it('deletes the note’s podcast audio with it', async () => {
-    const { actions, podcasts } = setup({ files: { 'notes/keep.md': '# Keep\n' } })
+  it('deletes the note’s podcast audio with it, in the graph the note was in', async () => {
+    const { actions, podcasts, graph } = setup({ files: { 'notes/keep.md': '# Keep\n' } })
+    const remove = vi.spyOn(podcasts, 'remove')
 
     await actions.trash('notes/keep.md')
 
     expect(podcasts.calls()).toEqual([{ method: 'remove', path: 'notes/keep.md' }])
+    // The generation the trash began with, so a graph switch cannot redirect it.
+    expect(remove).toHaveBeenCalledWith('notes/keep.md', graph.get().session?.generation)
   })
 
   it('still trashes the note when its audio cannot be deleted', async () => {
@@ -1408,6 +1411,27 @@ describe('togglePodcast', () => {
 
     expect(session?.getCalls('commitFrontmatter')).toEqual([[{ podcast: true }]])
     expect(files.writes()).toEqual([])
+  })
+
+  it('does not create a note where one no longer is', async () => {
+    const { actions, files, progress } = setup({ files: { 'notes/a.md': '# A\n' } })
+
+    await expect(actions.togglePodcast('notes/renamed-away.md')).resolves.toEqual({
+      status: 'failed',
+    })
+
+    expect(files.writes()).toEqual([])
+    expect(progress.snapshot()).toMatchObject([{ message: 'This note is no longer here.' }])
+  })
+
+  it('leaves a `podcast` value alone when it is the user’s own', async () => {
+    const source = '---\npodcast: The Daily\n---\n# Episode notes\n'
+    const { actions, files, progress } = setup({ files: { 'notes/a.md': source } })
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({ status: 'failed' })
+
+    expect(files.writes()).toEqual([])
+    expect(progress.snapshot()).toHaveLength(1)
   })
 
   it('skips a note in a read-only local-only folder', async () => {

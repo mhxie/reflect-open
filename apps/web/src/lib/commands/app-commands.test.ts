@@ -11,7 +11,12 @@ import {
   type TestEmbeddingRuntimeService,
 } from '@reflect/core/testing'
 import { deepLinkForRoute, notePathForRoute, type Route, type NavigateOptions } from '@reflect/app'
-import { APP_COMMANDS, isPinnedNotePosition, keybindingFor } from './app-commands.ts'
+import {
+  APP_COMMANDS,
+  isPinnedNotePosition,
+  keybindingFor,
+  registerAppCommands,
+} from './app-commands.ts'
 import type { CommandContext, PinnedNotePosition } from './types.ts'
 import { noop } from '@ocavue/utils'
 import { createWebTestAppServices } from '@/test-utils/app-services.ts'
@@ -99,6 +104,26 @@ function fakeContext(overrides?: Partial<CommandContext>) {
   }
   return { context, appLayer, navigated, navigateOptions }
 }
+
+describe('registerAppCommands', () => {
+  const AUDIO: readonly string[] = ['note.listen', 'note.regenerateAudio', 'note.toggleKeepAudio']
+
+  function registered(isMacosDesktop: boolean): string[] {
+    // A fresh app layer has a command service with nothing registered yet.
+    const { commands } = createWebTestAppServices(core)
+    registerAppCommands(commands, { isMacosDesktop })
+    return commands.list().map((command) => command.id)
+  }
+
+  it('lists the note audio commands only in the macOS desktop app', () => {
+    const mac = registered(true)
+    const elsewhere = registered(false)
+
+    expect(mac).toEqual(expect.arrayContaining([...AUDIO]))
+    expect(elsewhere.filter((id) => AUDIO.includes(id))).toEqual([])
+    expect(elsewhere).toHaveLength(mac.length - AUDIO.length)
+  })
+})
 
 describe('keybindingFor', () => {
   it('returns the binding UI hints derive from', () => {

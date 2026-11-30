@@ -1,12 +1,6 @@
-import {
-  OLLAMA_BASE_URL,
-  withOnDeviceModel,
-  type AiProviderConfig,
-  type AiSummariesModel,
-  type OnDeviceServerKind,
-} from '@reflect/core'
+import type { AiProviderConfig, AiSummariesModel, OnDeviceServerKind } from '@reflect/core'
+import { useOnDeviceModelChoice } from '@/hooks/use-on-device-model-choice.ts'
 import { useSettingsService } from '@/providers/settings-provider.tsx'
-import { useCoreServices } from '@/services/services-provider.tsx'
 
 /** The writes behind the AI summaries model picker (Settings → All Notes). */
 export interface SummaryModelChoice {
@@ -38,29 +32,10 @@ export function cloudGoAhead(choice: AiSummariesModel): {
  */
 export function useSummaryModelChoice(): SummaryModelChoice {
   const settingsService = useSettingsService()
-  const { id: ids } = useCoreServices()
+  const { chooseEntry, chooseOllamaModel } = useOnDeviceModelChoice('aiSummariesLocalModel')
   return {
-    chooseLocal: (config) => {
-      settingsService.update({
-        aiSummariesLocalModel: { configId: config.id, modelId: config.model },
-      })
-    },
-    chooseOllamaModel: (model, server) => {
-      settingsService.updateWith((current) => {
-        const { state, id } = withOnDeviceModel(
-          { providers: current.aiProviders, defaultProviderId: current.defaultAiProviderId },
-          OLLAMA_BASE_URL,
-          model,
-          server,
-          () => ids.uuid(),
-        )
-        return {
-          aiProviders: state.providers,
-          defaultAiProviderId: state.defaultProviderId,
-          aiSummariesLocalModel: { configId: id, modelId: model },
-        }
-      })
-    },
+    chooseLocal: chooseEntry,
+    chooseOllamaModel,
     chooseCloud: (choice) => settingsService.update({ aiSummariesCloudModel: choice }),
     startCloud: (choice) => settingsService.update(cloudGoAhead(choice)),
   }

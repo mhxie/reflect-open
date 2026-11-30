@@ -1,11 +1,6 @@
-import {
-  OLLAMA_BASE_URL,
-  withOnDeviceModel,
-  type AiProviderConfig,
-  type OnDeviceServerKind,
-} from '@reflect/core'
+import type { AiProviderConfig, OnDeviceServerKind } from '@reflect/core'
+import { useOnDeviceModelChoice } from '@/hooks/use-on-device-model-choice.ts'
 import { useSettingsService } from '@/providers/settings-provider.tsx'
-import { useCoreServices } from '@/services/services-provider.tsx'
 
 /** The writes behind the podcast model pickers (Settings → Podcast). */
 export interface PodcastModelChoice {
@@ -31,29 +26,10 @@ export interface PodcastModelChoice {
  */
 export function usePodcastModelChoice(): PodcastModelChoice {
   const settingsService = useSettingsService()
-  const { id: ids } = useCoreServices()
+  const { chooseEntry, chooseOllamaModel } = useOnDeviceModelChoice('podcastScriptModel')
   return {
-    chooseScriptEntry: (config) => {
-      settingsService.update({
-        podcastScriptModel: { configId: config.id, modelId: config.model },
-      })
-    },
-    chooseScriptOllamaModel: (model, server) => {
-      settingsService.updateWith((current) => {
-        const { state, id } = withOnDeviceModel(
-          { providers: current.aiProviders, defaultProviderId: current.defaultAiProviderId },
-          OLLAMA_BASE_URL,
-          model,
-          server,
-          () => ids.uuid(),
-        )
-        return {
-          aiProviders: state.providers,
-          defaultAiProviderId: state.defaultProviderId,
-          podcastScriptModel: { configId: id, modelId: model },
-        }
-      })
-    },
+    chooseScriptEntry: chooseEntry,
+    chooseScriptOllamaModel: chooseOllamaModel,
     chooseSpeechModel: (model) => {
       settingsService.update({ podcastSpeechModel: model })
     },

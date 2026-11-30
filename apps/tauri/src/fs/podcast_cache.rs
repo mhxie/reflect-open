@@ -18,7 +18,6 @@ use tauri::ipc::{InvokeBody, Request};
 use super::{GraphRef, graph_for};
 use crate::error::{AppError, AppResult};
 
-const CACHE_DIR: &str = ".reflect/cache/podcasts";
 const AUDIO_EXTENSION: &str = "wav";
 const META_EXTENSION: &str = "json";
 
@@ -69,10 +68,10 @@ mod store {
         open_dir_beneath, read_bounded_beneath, remove_beneath, write_current_beneath,
     };
 
-    use super::{
-        AUDIO_EXTENSION, CACHE_DIR, MAX_META_BYTES, META_EXTENSION, PodcastCacheEntry, file_name,
-    };
+    use super::{AUDIO_EXTENSION, MAX_META_BYTES, META_EXTENSION, PodcastCacheEntry, file_name};
     use crate::error::{AppError, AppResult};
+
+    pub(super) const CACHE_DIR: &str = ".reflect/cache/podcasts";
 
     fn is_missing(error: &BeneathError) -> bool {
         matches!(error, BeneathError::Io(io) if io.kind() == ErrorKind::NotFound)
@@ -355,7 +354,7 @@ mod tests {
 
         put(&root, KEY, b"audio", "{}");
         store::write(&root, &format!("{OTHER}.wav"), b"audio only").unwrap();
-        let cache = root.join(CACHE_DIR);
+        let cache = root.join(store::CACHE_DIR);
         fs::write(cache.join("aaaaaaaaaaaaaaaa.json"), "{}").unwrap();
         // Not this cache's files: another extension, and a name that is no key.
         fs::write(cache.join("notes.json"), "{}").unwrap();
@@ -404,7 +403,7 @@ mod tests {
         store::delete(&root, KEY).unwrap();
         store::delete(&root, KEY).unwrap();
 
-        let cache = root.join(CACHE_DIR);
+        let cache = root.join(store::CACHE_DIR);
         assert!(!cache.join(format!("{KEY}.wav")).exists());
         assert!(!cache.join(format!("{KEY}.json")).exists());
         assert!(cache.join(format!("{OTHER}.wav")).exists());
@@ -415,7 +414,7 @@ mod tests {
         let (_directory, root) = graph();
         let outside = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.join(".reflect/cache")).unwrap();
-        std::os::unix::fs::symlink(outside.path(), root.join(CACHE_DIR)).unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.join(store::CACHE_DIR)).unwrap();
 
         assert!(store::write(&root, &format!("{KEY}.wav"), b"audio").is_err());
         assert!(fs::read_dir(outside.path()).unwrap().next().is_none());

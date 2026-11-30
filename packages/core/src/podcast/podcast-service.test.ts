@@ -54,6 +54,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 const NOTE = 'notes/recording.md'
 const OTHER = 'notes/other.md'
+const MOVED = 'notes/recording-on-the-mac.md'
 const BODY = '# Recording\n\nThe recorder captures the microphone and the system audio.\n'
 const SCRIPT = ['TITLE: How recording works', 'A: Ever lost a meeting?', 'B: All the time.'].join(
   '\n',
@@ -88,6 +89,10 @@ interface SetupOptions {
    * Whether the app is the macOS desktop app; it is by default.
    */
   isMacosDesktop?: boolean
+  /**
+   * The stored settings cannot be read, so the service has only the defaults.
+   */
+  settingsLoadFails?: boolean
 }
 
 /**
@@ -194,16 +199,20 @@ async function setup(options: SetupOptions = {}) {
     defaultAiProviderId: WRITER.id,
     ...options.settings,
   })
+  if (options.settingsLoadFails === true) {
+    settings.failLoad()
+  }
   await settings.whenLoaded()
   const aiCredentials = createAiCredentialService({ secretStore: createTestSecretStoreService() })
   const onDeviceModels = createTestOnDeviceModelService()
   const clock = createTestClockService({ now: NOW })
   const logger = createTestLoggerService()
+  const graphSession = createTestGraphSessionService({
+    graph: { generation: GENERATION, indexGeneration: 9, localOnlyFolders: [] },
+  })
   const service = createPodcastService({
     ipc,
-    graphSession: createTestGraphSessionService({
-      graph: { generation: GENERATION, indexGeneration: 9, localOnlyFolders: [] },
-    }),
+    graphSession,
     settings,
     aiProviderConfig: createAiProviderConfigService({
       settings,
@@ -228,6 +237,7 @@ async function setup(options: SetupOptions = {}) {
     service,
     cache,
     ipc,
+    graphSession,
     spoken,
     prompts,
     noteFile,
@@ -388,6 +398,21 @@ describe('PodcastService.generate', () => {
     expect(prompts).toEqual([])
   })
 
+  it('refuses a chosen cloud model before asking Ollama about it', async () => {
+    const { service, onDeviceHttp, prompts } = await setup({
+      settings: { podcastSpeechModel: 'voice:cloud' },
+    })
+
+    await expect(service.generate(NOTE)).rejects.toMatchObject({ kind: 'auth' })
+
+    const asked = onDeviceHttp
+      .requests()
+      .filter((request) => request.url.endsWith('/api/show'))
+      .map((request) => request.body ?? '')
+    expect(asked.some((body) => body.includes('voice:cloud'))).toBe(false)
+    expect(prompts).toEqual([])
+  })
+
   it('refuses a chosen model that cannot read aloud', async () => {
     const { service, prompts } = await setup({ settings: { podcastSpeechModel: 'qwen:latest' } })
 
@@ -426,6 +451,26 @@ describe('PodcastService.generate', () => {
     expect(service.get().revision).toBe(1)
   })
 
+  it('stops with its graph, and does not hold up the next graph’s first job', async () => {
+    let release: () => void = noop
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { service, graphSession, cache } = await setup({ beforeLine: () => held })
+    const stale = service.generate(NOTE)
+    const stopped = expect(stale).rejects.toMatchObject({ name: 'AbortError' })
+
+    graphSession.setGraph({ generation: GENERATION + 1, indexGeneration: 9, localOnlyFolders: [] })
+    const next = service.generate(NOTE)
+    release()
+
+    await stopped
+    // The old job's end must not clear the new job's state.
+    expect(service.get().job).toMatchObject({ path: NOTE })
+    await next.catch(noop)
+    expect(cache.size).toBe(0)
+  })
+
   it('stops when cancelled, with nothing cached and no failure to show', async () => {
     let cancelOnce: () => void = noop
     const context = await setup({ beforeLine: () => cancelOnce() })
@@ -438,7 +483,8 @@ describe('PodcastService.generate', () => {
     await expect(service.generate(NOTE)).rejects.toMatchObject({ name: 'AbortError' })
 
     expect(context.cache.size).toBe(0)
-    expect(service.get()).toEqual({ job: null, failure: null, revision: 0 })
+    // Every finished job says the cache may have changed, saved or not.
+    expect(service.get()).toEqual({ job: null, failure: null, revision: 1 })
     await expect(service.generate(NOTE)).resolves.toMatchObject({ path: NOTE })
   })
 })
@@ -487,6 +533,44 @@ describe('PodcastService cache', () => {
     expect(first.prompts).toEqual([])
   })
 
+  it('plays what another window made since, and leaves its metadata as it is', async () => {
+    const first = await setup()
+    await first.service.generate(NOTE)
+    const other = await setup()
+    other.clock.setNow(NOW + DAY_MS)
+    other.setScript('TITLE: Second take\nA: A new line.\nB: And another.\nA: A third.')
+    await other.service.generate(NOTE)
+    for (const [key, entry] of other.cache) {
+      first.cache.set(key, entry)
+    }
+
+    const audio = await first.service.audio(NOTE)
+
+    // Three lines, not the two this window made.
+    expect(pcmSeconds(parseWav(audio ?? new Uint8Array()))).toBe(3 + 2 * PODCAST_GAP_SECONDS)
+    await expect(first.service.episode(NOTE)).resolves.toMatchObject({
+      title: 'Second take',
+      createdAt: NOW + DAY_MS,
+    })
+    const [stored] = [...first.cache.values()]
+    expect(JSON.parse(stored?.meta ?? '{}')).toMatchObject({ title: 'Second take' })
+    expect(first.service.get().revision).toBe(2)
+  })
+
+  it('has no episode left for a note whose new audio could not be saved', async () => {
+    const { service, ipc } = await setup()
+    await service.generate(NOTE)
+    ipc.onBinaryCommand('podcast_cache_write_audio', () => {
+      throw new AppError('io', 'disk full')
+    })
+
+    await expect(service.generate(NOTE)).rejects.toMatchObject({ kind: 'io' })
+
+    // The earlier audio went before the write, and this window knows it.
+    await expect(service.episode(NOTE)).resolves.toBeNull()
+    expect(service.get()).toMatchObject({ failure: { path: NOTE }, revision: 2 })
+  })
+
   it('forgets an episode whose audio was deleted behind its back', async () => {
     const { service, cache } = await setup()
     await service.generate(NOTE)
@@ -522,6 +606,65 @@ describe('PodcastService.remove', () => {
     await expect(service.episode(NOTE)).resolves.toBeNull()
     expect(service.get().revision).toBe(2)
     await expect(service.remove(NOTE)).resolves.toBeUndefined()
+  })
+})
+
+describe('PodcastService.remove for a caller that outlived its graph', () => {
+  it('asks for the graph the caller began in, not the one that is open', async () => {
+    const { service, ipc } = await setup()
+
+    await service.remove(NOTE, GENERATION - 1)
+
+    expect(ipc.calls()).toContainEqual({
+      command: 'podcast_cache_delete',
+      args: { key: expect.any(String) as string, generation: GENERATION - 1 },
+    })
+  })
+})
+
+describe('PodcastService.move', () => {
+  it('carries the episode to the note’s new path', async () => {
+    const { service, cache, noteFile } = await setup()
+    await service.generate(NOTE)
+    noteFile.set(MOVED, BODY)
+    await noteFile.delete(NOTE, GENERATION)
+
+    await service.move(NOTE, MOVED)
+
+    expect(cache.size).toBe(1)
+    await expect(service.episode(NOTE)).resolves.toBeNull()
+    await expect(service.episode(MOVED)).resolves.toMatchObject({ path: MOVED, createdAt: NOW })
+    await expect(service.audio(MOVED)).resolves.not.toBeNull()
+    // The renamed note still has a file, so the next expiry pass keeps its audio.
+    await expect(service.sweep()).resolves.toBe(0)
+    expect(service.get().revision).toBe(2)
+  })
+
+  it('does nothing twice: every window hears of the same move', async () => {
+    const { service, cache, ipc } = await setup()
+    await service.generate(NOTE)
+    await service.move(NOTE, MOVED)
+    const calls = ipc.calls().length
+
+    await service.move(NOTE, MOVED)
+
+    expect(cache.size).toBe(1)
+    await expect(service.episode(MOVED)).resolves.toMatchObject({ path: MOVED })
+    // One fresh listing, and no write.
+    expect(
+      ipc
+        .calls()
+        .slice(calls)
+        .map((call) => call.command),
+    ).toEqual(['podcast_cache_list'])
+  })
+
+  it('leaves the cache alone for a note with no audio', async () => {
+    const { service, cache } = await setup()
+
+    await expect(service.move(NOTE, MOVED)).resolves.toBeUndefined()
+
+    expect(cache.size).toBe(0)
   })
 })
 
@@ -563,14 +706,21 @@ describe('PodcastService.sweep', () => {
     await expect(service.sweep()).resolves.toBe(0)
   })
 
-  it('deletes what an interrupted write left behind and metadata it cannot read', async () => {
+  it('deletes what an interrupted write left behind', async () => {
     const { service, cache } = await setup()
     cache.set('aaaaaaaaaaaaaaaa', { audio: new Uint8Array(4) })
     cache.set('bbbbbbbbbbbbbbbb', { meta: '{"path":"notes/gone.md"}' })
-    cache.set('cccccccccccccccc', { audio: new Uint8Array(4), meta: 'not json' })
 
-    await expect(service.sweep()).resolves.toBe(3)
+    await expect(service.sweep()).resolves.toBe(2)
     expect(cache.size).toBe(0)
+  })
+
+  it('leaves metadata it cannot read alone: a newer build may have written it', async () => {
+    const { service, cache } = await setup()
+    cache.set('cccccccccccccccc', { audio: new Uint8Array(4), meta: '{"version":2}' })
+
+    await expect(service.sweep()).resolves.toBe(0)
+    expect(cache.size).toBe(1)
   })
 
   it('deletes the audio of a note that no longer exists, expired or not', async () => {
@@ -589,6 +739,34 @@ describe('PodcastService.sweep', () => {
 
     await expect(service.sweep()).resolves.toBe(0)
     expect(cache.size).toBe(1)
+  })
+
+  it('keeps the audio of an offloaded note past the keep time: its flag cannot be read', async () => {
+    const { service, clock, noteFile, cache } = await setup()
+    await service.generate(NOTE)
+    noteFile.set(NOTE, `---\npodcast: true\n---\n${BODY}`)
+    noteFile.evict(NOTE)
+    clock.setNow(NOW + 400 * DAY_MS)
+
+    await expect(service.sweep()).resolves.toBe(0)
+    expect(cache.size).toBe(1)
+  })
+
+  it('expires nothing while the stored keep time cannot be read', async () => {
+    const made = await setup()
+    await made.service.generate(NOTE)
+    await made.service.generate(OTHER)
+    const { service, clock, noteFile, cache } = await setup({ settingsLoadFails: true })
+    for (const [key, entry] of made.cache) {
+      cache.set(key, entry)
+    }
+    await noteFile.delete(OTHER, GENERATION)
+    clock.setNow(NOW + 400 * DAY_MS)
+
+    // The note that is gone still takes its audio with it.
+    await expect(service.sweep()).resolves.toBe(1)
+    expect(cache.size).toBe(1)
+    await expect(service.episode(NOTE)).resolves.toMatchObject({ path: NOTE })
   })
 })
 

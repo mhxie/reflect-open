@@ -8,7 +8,7 @@ import {
 import type { IdService } from '../ports/id-service.ts'
 import type { ProgressPort } from '../ports/progress-port.ts'
 import type { PathService } from '../ports/path-service.ts'
-import { errorMessage } from '../errors.ts'
+import { errorMessage, isAppError } from '../errors.ts'
 import { isLocalOnlyPath, isLocalOnlyReadOnlyPath } from '../graph/local-only.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
 import { dateFromDailyPath, isDaily } from '../graph/paths.ts'
@@ -16,6 +16,8 @@ import type { NoteDeleteOutcome } from '../graph/schemas.ts'
 import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
 import type { IndexQueryService } from '../indexing/index-query-service.ts'
 import { parseNote } from '../markdown/extract.ts'
+import { splitFrontmatter } from '../markdown/frontmatter.ts'
+import { loadFrontmatterBlock } from '../markdown/frontmatter-load.ts'
 import { dailyDeepLink, noteDeepLink } from '../navigation/deep-link-format.ts'
 import { isPinned, type ParsedNote } from '../markdown/model.ts'
 import type { NoteDocumentService } from './note-document-service.ts'
@@ -27,7 +29,7 @@ import {
 import type { OpenDocumentsService } from './open-documents-service.ts'
 import type { PodcastService } from '../podcast/podcast-service.ts'
 import { getNextPinOrder, isValidPinOrder } from './pin-order.ts'
-import { noop } from '@ocavue/utils'
+import { isObject, noop } from '@ocavue/utils'
 
 /**
  * How a deduped, self-reporting note action ended:
@@ -300,6 +302,21 @@ const NO_GRAPH: { readonly status: 'failed' } = { status: 'failed' }
  * An action that left the note alone on purpose.
  */
 const SKIPPED: { readonly status: 'skipped' } = { status: 'skipped' }
+
+/**
+ * Whether the note's frontmatter has a `podcast` value that is not the keep
+ * flag (anything but `true` or `false`). It is the user's own, so the keep
+ * toggle must not overwrite it.
+ */
+function holdsForeignPodcastValue(source: string): boolean {
+  const { raw } = splitFrontmatter(source)
+  const block = raw === null ? null : loadFrontmatterBlock(raw)
+  if (block === null || !block.loaded || !isObject(block.value)) {
+    return false
+  }
+  const value = block.value['podcast']
+  return value !== undefined && typeof value !== 'boolean'
+}
 
 class NoteActionsServiceImpl implements NoteActionsService {
   readonly #deps: NoteActionsServiceDeps
@@ -636,11 +653,28 @@ class NoteActionsServiceImpl implements NoteActionsService {
   ): Promise<NoteActionOutcome<NotePodcastResult>> {
     const { noteDocuments, progress } = this.#deps
     try {
-      const parsed = parseNote({ path, source: await noteDocuments.readSource(path) })
+      // Keeping is offered wherever the audio shows, and audio can outlive
+      // its note's path (a rename or a delete while it plays). Writing the
+      // flag there would create an empty note, so the note must be open or
+      // on disk.
+      const open = this.#deps.openDocuments.sessionFor(path) !== null
+      if (!open && !(await this.#onDisk(path, generation))) {
+        progress.fail('Updating podcast audio', 'This note is no longer here.')
+        return { status: 'failed' }
+      }
+      const source = await noteDocuments.readSource(path)
+      const parsed = parseNote({ path, source })
       if (hasUnreadableLock(parsed)) {
         progress.fail(
           'Updating podcast audio',
           `${UNREADABLE_FRONTMATTER_LABEL}. ${UNREADABLE_FRONTMATTER_HINT}`,
+        )
+        return { status: 'failed' }
+      }
+      if (holdsForeignPodcastValue(source)) {
+        progress.fail(
+          'Updating podcast audio',
+          'This note already uses "podcast" in its frontmatter for something else.',
         )
         return { status: 'failed' }
       }
@@ -650,6 +684,21 @@ class NoteActionsServiceImpl implements NoteActionsService {
     } catch (cause) {
       progress.fail('Updating podcast audio', errorMessage(cause))
       return { status: 'failed' }
+    }
+  }
+
+  /**
+   * Whether a file is at `path`, downloaded or not.
+   */
+  async #onDisk(path: string, generation: number): Promise<boolean> {
+    try {
+      await this.#deps.noteFile.readLocal(path, generation)
+      return true
+    } catch (cause) {
+      if (isAppError(cause) && cause.kind === 'notFound') {
+        return false
+      }
+      throw cause
     }
   }
 
@@ -700,8 +749,8 @@ class NoteActionsServiceImpl implements NoteActionsService {
       currentSession?.discard()
     }
     try {
-      // The note's podcast audio goes with it.
-      await podcasts.remove(path)
+      // The note's podcast audio goes with it, in the graph the note was in.
+      await podcasts.remove(path, generation)
     } catch {
       // The note is in the trash either way; audio left behind is deleted
       // when the graph next opens (`PodcastService.sweep`).

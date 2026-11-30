@@ -21,6 +21,7 @@ import type { ClockService } from '../ports/clock-service.ts'
 import type { LoggerService } from '../ports/logger-service.ts'
 import type { PlatformFacts } from '../ports/platform-facts.ts'
 import { resolveOnDeviceTarget, type VerifiedOnDeviceTarget } from '../privacy/on-device.ts'
+import { isOllamaCloudModel } from '../privacy/on-device-verification.ts'
 import type { OnDeviceTarget } from '../privacy/on-device-target.ts'
 import type { AiSummariesModel } from '../settings/schema.ts'
 import type { SettingsService } from '../settings/settings-service.ts'
@@ -65,6 +66,12 @@ const NEEDS_OLLAMA =
 
 const KEY_HEADER = 'x-podcast-key'
 const GENERATION_HEADER = 'x-podcast-generation'
+
+/**
+ * The largest audio file the cache takes; the same limit as
+ * `MAX_AUDIO_BYTES` in `apps/tauri/src/fs/podcast_cache.rs`.
+ */
+const MAX_AUDIO_BYTES = 64 * 1024 * 1024
 
 const voidSchema = z.null()
 const audioSchema = z.instanceof(ArrayBuffer)
@@ -316,20 +323,28 @@ export interface PodcastService extends Store<PodcastState> {
    */
   cancel(): void
   /**
-   * Delete the note's cached episode; nothing cached is not an error.
+   * Delete the note's cached episode; nothing cached is not an error. A
+   * caller that began before a possible graph switch passes the `generation`
+   * it began with, so the delete can only reach the graph the note was in.
    */
-  remove(path: string): Promise<void>
+  remove(path: string, generation?: number): Promise<void>
+  /**
+   * The note at `from` now lives at `to`: its episode follows it. Nothing
+   * cached for `from` is not an error.
+   */
+  move(from: string, to: string): Promise<void>
   /**
    * Whether the note carries `podcast: true`, which exempts its audio from
    * expiry. A note that cannot be read counts as not kept.
    */
   isKept(path: string): Promise<boolean>
   /**
-   * Delete the episodes whose note no longer exists (deleted, moved or
-   * renamed outside {@link PodcastService.remove}), the episodes past their
-   * keep time whose note is not marked `podcast: true`, and any incomplete
-   * or unreadable cache entry. A note offloaded to iCloud still exists.
-   * Resolves with how many entries were deleted.
+   * Delete the episodes whose note no longer exists (deleted, or moved
+   * without {@link PodcastService.move} hearing of it), the episodes past
+   * their keep time whose note is not marked `podcast: true`, and what an
+   * interrupted write left behind. Nothing expires while the keep time or the
+   * note's flag cannot be read: before the stored settings load, and for a
+   * note offloaded to iCloud. Resolves with how many entries were deleted.
    */
   sweep(): Promise<number>
 }
@@ -405,16 +420,18 @@ class PodcastServiceImpl implements PodcastService {
       return null
     }
     const { generation } = requireGraphSession(this.#deps.graphSession)
-    let episode = await this.#cached(path, generation)
-    if (episode === null) {
-      // Each window lists the cache once. Another window may have made this
-      // note's audio since, so a miss looks again before the caller generates.
-      this.#cache = null
-      episode = await this.#cached(path, generation)
-      if (episode === null) {
-        return null
-      }
+    // Another window may have made, replaced or deleted this note's audio
+    // since this one listed the cache. A play starts from a fresh listing, so
+    // it never plays one episode's audio under another's script, and the play
+    // time it records goes into the metadata that is on disk now.
+    const known = await this.#cached(path, generation)
+    this.#cache = null
+    const episode = await this.#cached(path, generation)
+    if (known?.createdAt !== episode?.createdAt) {
       this.#setState({ revision: this.#store.get().revision + 1 })
+    }
+    if (episode === null) {
+      return null
     }
     const key = cacheKey(path)
     let bytes: ArrayBuffer
@@ -443,10 +460,12 @@ class PodcastServiceImpl implements PodcastService {
     if (!this.#deps.platform.isMacosDesktop) {
       throw new AppError('unsupported', 'Note audio is made in the Mac app.')
     }
-    const { generation } = requireGraphSession(this.#deps.graphSession)
+    const session = requireGraphSession(this.#deps.graphSession)
+    const { generation } = session
     const running = this.#job
-    if (running !== null) {
-      if (running.path === path && running.generation === generation) {
+    // A job of a graph that has since closed is already stopping.
+    if (running !== null && running.generation === generation) {
+      if (running.path === path) {
         return await running.done
       }
       throw new AppError(
@@ -455,19 +474,35 @@ class PodcastServiceImpl implements PodcastService {
       )
     }
     const controller = new AbortController()
+    // The job dies with its graph, so a switch never leaves it running
+    // against the next one.
+    const stopWithGraph = (): void => {
+      controller.abort(session.signal.reason)
+    }
+    if (session.signal.aborted) {
+      stopWithGraph()
+    } else {
+      session.signal.addEventListener('abort', stopWithGraph, { once: true })
+    }
     const done = this.#run(path, generation, controller.signal)
     const job: RunningJob = { path, generation, controller, done }
     this.#job = job
     this.#setState({ job: { path, stage: { kind: 'preparing' } }, failure: null })
+    // A job that a newer one replaced no longer owns the state.
+    const settle = (patch: Partial<PodcastState>): void => {
+      const revision = this.#store.get().revision + 1
+      this.#setState(this.#job === job ? { ...patch, job: null, revision } : { revision })
+    }
     try {
       const episode = await done
-      this.#setState({ job: null, revision: this.#store.get().revision + 1 })
+      settle({})
       return episode
     } catch (cause) {
-      const failure = controller.signal.aborted ? null : { path, message: errorMessage(cause) }
-      this.#setState({ job: null, failure })
+      // The cache may have changed before the job failed, so readers look again.
+      settle({ failure: controller.signal.aborted ? null : { path, message: errorMessage(cause) } })
       throw cause
     } finally {
+      session.signal.removeEventListener('abort', stopWithGraph)
       if (this.#job === job) {
         this.#job = null
       }
@@ -478,14 +513,47 @@ class PodcastServiceImpl implements PodcastService {
     this.#job?.controller.abort(new DOMException('Podcast generation was cancelled.', 'AbortError'))
   }
 
-  async remove(path: string): Promise<void> {
+  async remove(
+    path: string,
+    generation = requireGraphSession(this.#deps.graphSession).generation,
+  ): Promise<void> {
     if (!this.#deps.platform.isMacosDesktop) {
       return
     }
-    const { generation } = requireGraphSession(this.#deps.graphSession)
     const key = cacheKey(path)
     await this.#deps.ipc.call('podcast_cache_delete', { key, generation }, voidSchema)
     await this.#forget(key, generation)
+  }
+
+  async move(from: string, to: string): Promise<void> {
+    const { ipc, platform } = this.#deps
+    if (!platform.isMacosDesktop) {
+      return
+    }
+    const { generation } = requireGraphSession(this.#deps.graphSession)
+    // Every window hears of a move; a fresh listing shows whether another
+    // one already carried the episode over.
+    this.#cache = null
+    const episode = await this.#cached(from, generation)
+    if (episode !== null) {
+      const [fromKey, toKey] = [cacheKey(from), cacheKey(to)]
+      const audio = await ipc.call(
+        'podcast_cache_read_audio',
+        { key: fromKey, generation },
+        audioSchema,
+      )
+      // Same order as a new episode: the metadata lands last, and the old
+      // entry goes only once the new one is whole.
+      await ipc.call('podcast_cache_delete', { key: toKey, generation }, voidSchema)
+      await ipc.callBinary('podcast_cache_write_audio', new Uint8Array(audio), {
+        [KEY_HEADER]: toKey,
+        [GENERATION_HEADER]: String(generation),
+      })
+      await this.#writeMeta(toKey, { ...episode, path: to }, generation)
+      await ipc.call('podcast_cache_delete', { key: fromKey, generation }, voidSchema)
+      this.#cache = null
+    }
+    this.#setState({ revision: this.#store.get().revision + 1 })
   }
 
   async isKept(path: string): Promise<boolean> {
@@ -499,7 +567,11 @@ class PodcastServiceImpl implements PodcastService {
       return 0
     }
     const { generation } = requireGraphSession(this.#deps.graphSession)
-    const retentionDays = settings.get().podcastRetentionDays
+    // Deleting needs proof. Until the stored settings load, the keep time is
+    // only the default; and a note offloaded to iCloud cannot say whether its
+    // audio is kept. In both cases nothing expires.
+    const retentionDays =
+      (await settings.whenLoaded()) === 'loaded' ? settings.get().podcastRetentionDays : null
     const snapshot = await this.#snapshot(generation)
     const now = clock.now()
     const expired: string[] = [...snapshot.broken]
@@ -508,10 +580,16 @@ class PodcastServiceImpl implements PodcastService {
         continue
       }
       const note = await this.#read(episode.path, generation)
+      if (note === null) {
+        expired.push(key)
+        continue
+      }
+      if (note.kind !== 'content' || retentionDays === null) {
+        continue
+      }
       const kept =
-        note?.kind === 'content' &&
         parseNote({ path: episode.path, source: note.content }).frontmatter.podcast === true
-      if (note === null || (podcastExpired(episode, now, retentionDays) && !kept)) {
+      if (!kept && podcastExpired(episode, now, retentionDays)) {
         expired.push(key)
       }
     }
@@ -564,10 +642,15 @@ class PodcastServiceImpl implements PodcastService {
     const episodes = new Map<string, PodcastEpisode>()
     const broken = new Set<string>()
     for (const entry of listing) {
-      const meta = entry.meta === null ? null : parseMeta(entry.meta)
-      if (meta === null || entry.audioBytes === null) {
+      if (entry.meta === null || entry.audioBytes === null) {
+        // Half of a pair: what an interrupted write left behind.
         broken.add(entry.key)
-      } else {
+        continue
+      }
+      // Metadata this build cannot read may be a newer build's. It is not an
+      // episode here, and it is not deleted either.
+      const meta = parseMeta(entry.meta)
+      if (meta !== null) {
         episodes.set(entry.key, { ...meta, audioBytes: entry.audioBytes })
       }
     }
@@ -656,6 +739,13 @@ class PodcastServiceImpl implements PodcastService {
     }
     const { baseUrl } = script.config
     if (choice !== null) {
+      // Before the lookup: asking Ollama about a cloud model can itself leave the Mac.
+      if (isOllamaCloudModel(choice)) {
+        throw new AppError(
+          'auth',
+          `${choice} does not run on this Mac. Choose another speech model in Settings → Podcast.`,
+        )
+      }
       const chosen = await ollamaSpeechModel(onDeviceHttp, baseUrl, choice, { signal })
       if (chosen === null) {
         throw new AppError(
@@ -682,6 +772,7 @@ class PodcastServiceImpl implements PodcastService {
   async #run(path: string, generation: number, signal: AbortSignal): Promise<PodcastEpisode> {
     const { ipc, settings, aiProviderConfig, aiCredentials, onDeviceHttp, languageModel, clock } =
       this.#deps
+    await settings.whenLoaded()
     const chosen = settings.get()
     const scriptTarget = podcastScriptTarget(aiProviderConfig.get(), chosen.podcastScriptModel)
     if (scriptTarget === null) {
@@ -752,6 +843,10 @@ class PodcastServiceImpl implements PodcastService {
 
     this.#setStage(path, { kind: 'saving' })
     const file = joinWav(clips, PODCAST_GAP_SECONDS)
+    // Checked here, while the note's earlier audio is still in the cache.
+    if (file.byteLength > MAX_AUDIO_BYTES) {
+      throw new AppError('unsupported', 'This audio is too long to keep. Try a shorter note.')
+    }
     const now = clock.now()
     const episode: PodcastEpisode = {
       path,
@@ -775,12 +870,13 @@ class PodcastServiceImpl implements PodcastService {
     // The metadata is the commit marker: it goes first on the way out and
     // last on the way in, so a crash leaves no entry rather than a mixed one.
     await ipc.call('podcast_cache_delete', { key, generation }, voidSchema)
+    const snapshot = await this.#snapshot(generation)
+    snapshot.episodes.delete(key)
     await ipc.callBinary('podcast_cache_write_audio', file, {
       [KEY_HEADER]: key,
       [GENERATION_HEADER]: String(generation),
     })
     await this.#writeMeta(key, episode, generation)
-    const snapshot = await this.#snapshot(generation)
     snapshot.broken.delete(key)
     snapshot.episodes.set(key, episode)
     return episode

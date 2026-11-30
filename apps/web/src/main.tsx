@@ -19,7 +19,7 @@ import '@/styles/index.css'
 // Start the platform root's boot-critical work (on mobile, the
 // iCloud-container resolve) now, ahead of React's first render.
 warmPlatformRoot()
-registerAppCommands(appServices.commands)
+registerAppCommands(appServices.commands, coreServices.platform)
 registerAppKeymaps(appServices.keymap)
 installNativeMenu(appServices.nativeMenu).catch((cause: unknown) => {
   coreServices.logger.error('failed to install the native menu', cause)

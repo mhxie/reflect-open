@@ -13,8 +13,12 @@ import { WritableStore } from '../store.ts'
  * A call the scripted podcast service received.
  */
 export interface TestPodcastCall {
-  method: 'generate' | 'cancel' | 'audio' | 'remove' | 'sweep'
+  method: 'generate' | 'cancel' | 'audio' | 'remove' | 'move' | 'sweep'
   path?: string
+  /**
+   * Where a `move` took the episode.
+   */
+  to?: string
 }
 
 export interface TestPodcastServiceOptions {
@@ -39,7 +43,7 @@ export interface TestPodcastServiceOptions {
 
 export interface TestPodcastService extends PodcastService {
   /**
-   * Every `generate`, `cancel`, `audio`, `remove` and `sweep` call, in order.
+   * Every `generate`, `cancel`, `audio`, `remove`, `move` and `sweep` call, in order.
    */
   calls(): readonly TestPodcastCall[]
   /**
@@ -154,6 +158,17 @@ class TestPodcastServiceImpl implements TestPodcastService {
   remove(path: string): Promise<void> {
     this.#log.push({ method: 'remove', path })
     if (this.#episodes.delete(path)) {
+      this.#setState({ revision: this.#store.get().revision + 1 })
+    }
+    return Promise.resolve()
+  }
+
+  move(from: string, to: string): Promise<void> {
+    this.#log.push({ method: 'move', path: from, to })
+    const episode = this.#episodes.get(from)
+    if (episode !== undefined) {
+      this.#episodes.delete(from)
+      this.#episodes.set(to, { ...episode, path: to })
       this.#setState({ revision: this.#store.get().revision + 1 })
     }
     return Promise.resolve()
