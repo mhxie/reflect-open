@@ -513,13 +513,11 @@ class PodcastServiceImpl implements PodcastService {
     this.#job?.controller.abort(new DOMException('Podcast generation was cancelled.', 'AbortError'))
   }
 
-  async remove(
-    path: string,
-    generation = requireGraphSession(this.#deps.graphSession).generation,
-  ): Promise<void> {
+  async remove(path: string, pinned?: number): Promise<void> {
     if (!this.#deps.platform.isMacosDesktop) {
       return
     }
+    const generation = pinned ?? requireGraphSession(this.#deps.graphSession).generation
     const key = cacheKey(path)
     await this.#deps.ipc.call('podcast_cache_delete', { key, generation }, voidSchema)
     await this.#forget(key, generation)
@@ -870,13 +868,15 @@ class PodcastServiceImpl implements PodcastService {
     // The metadata is the commit marker: it goes first on the way out and
     // last on the way in, so a crash leaves no entry rather than a mixed one.
     await ipc.call('podcast_cache_delete', { key, generation }, voidSchema)
-    const snapshot = await this.#snapshot(generation)
-    snapshot.episodes.delete(key)
+    ;(await this.#snapshot(generation)).episodes.delete(key)
     await ipc.callBinary('podcast_cache_write_audio', file, {
       [KEY_HEADER]: key,
       [GENERATION_HEADER]: String(generation),
     })
     await this.#writeMeta(key, episode, generation)
+    // Asked for again: a play during the save lists the cache anew, and the
+    // episode belongs in the listing that readers have now.
+    const snapshot = await this.#snapshot(generation)
     snapshot.broken.delete(key)
     snapshot.episodes.set(key, episode)
     return episode

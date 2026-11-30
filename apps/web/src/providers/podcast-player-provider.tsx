@@ -242,6 +242,12 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
     ): Promise<HTMLAudioElement | null> => {
       const ask = (askRef.current += 1)
       pendingRef.current = target
+      // Written without `finally`, which React Compiler does not build.
+      const settle = (): void => {
+        if (ask === askRef.current) {
+          pendingRef.current = null
+        }
+      }
       let bytes: Uint8Array<ArrayBuffer> | null
       try {
         bytes = make === 'always' ? null : await podcasts.audio(target)
@@ -249,11 +255,11 @@ export function PodcastPlayerProvider({ children }: PodcastPlayerProviderProps):
           await podcasts.generate(target)
           bytes = await podcasts.audio(target)
         }
-      } finally {
-        if (ask === askRef.current) {
-          pendingRef.current = null
-        }
+      } catch (cause) {
+        settle()
+        throw cause
       }
+      settle()
       if (bytes === null || ask !== askRef.current) {
         return null
       }

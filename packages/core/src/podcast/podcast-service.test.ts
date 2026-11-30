@@ -557,6 +557,29 @@ describe('PodcastService cache', () => {
     expect(first.service.get().revision).toBe(2)
   })
 
+  it('shows the new episode when another note was played while it was being saved', async () => {
+    const { service, ipc, cache } = await setup()
+    await service.generate(OTHER)
+    ipc.onBinaryCommand('podcast_cache_write_audio', async (body, headers) => {
+      cache.set(headers['x-podcast-key'] ?? '', { audio: body.slice() })
+      // A play lists the cache again, between the audio and its metadata.
+      await service.audio(OTHER)
+      return null
+    })
+
+    await service.generate(NOTE)
+
+    await expect(service.episode(NOTE)).resolves.toMatchObject({ path: NOTE })
+  })
+
+  it('is inert off macOS even with no graph open', async () => {
+    const { service, graphSession, ipc } = await setup({ isMacosDesktop: false })
+    graphSession.setGraph(null)
+
+    await expect(service.remove(NOTE)).resolves.toBeUndefined()
+    expect(ipc.calls()).toEqual([])
+  })
+
   it('has no episode left for a note whose new audio could not be saved', async () => {
     const { service, ipc } = await setup()
     await service.generate(NOTE)
