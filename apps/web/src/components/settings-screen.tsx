@@ -13,6 +13,7 @@ import { DateTimeSection } from './settings/date-time-section.tsx'
 import { DestructiveSection } from './settings/destructive-section.tsx'
 import { EditorSection } from './settings/editor-section.tsx'
 import { ImportSection } from './settings/import-section.tsx'
+import { PodcastSection } from './settings/podcast-section.tsx'
 import { RecordingSection } from './settings/recording-section.tsx'
 import { IntegrationsSection } from './settings/integrations-section.tsx'
 import { SearchSection } from './settings/search-section.tsx'
@@ -41,6 +42,7 @@ export function SettingsScreen(): ReactElement {
         <AiProvidersSection />
         <AudioMemosSection />
         {platform.isMacosDesktop ? <RecordingSection /> : null}
+        {platform.isMacosDesktop ? <PodcastSection /> : null}
         <AiChatSection />
         <AiPromptsSection />
         <AgentsSection />

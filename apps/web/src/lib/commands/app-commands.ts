@@ -420,6 +420,30 @@ const APP_COMMANDS: Commands<AppCommandId, CommandContext> = [
     run: (context) => context.openTemplateCreate(),
   },
   {
+    id: 'note.listen',
+    title: 'Listen to note',
+    keywords: ['podcast', 'audio', 'play', 'pause', 'speak', 'read aloud', 'voice', 'hosts'],
+    // Plays the note the current route edits as a two-host conversation, made
+    // on this Mac by the models chosen in Settings → Podcast. The Mac app only:
+    // elsewhere the player is inert and this is a no-op. No default keybinding,
+    // like the other note-scoped commands.
+    run: (context) => context.listenToNote(),
+  },
+  {
+    id: 'note.regenerateAudio',
+    title: 'Regenerate note audio',
+    keywords: ['podcast', 'audio', 'again', 'refresh', 'remake', 'redo'],
+    run: (context) => context.regenerateNoteAudio(),
+  },
+  {
+    id: 'note.toggleKeepAudio',
+    title: 'Keep or stop keeping note audio',
+    keywords: ['podcast', 'audio', 'save', 'expire', 'retain', 'pin'],
+    // Flips the `podcast` frontmatter flag, which exempts the note's audio
+    // from expiry on every Mac the note syncs to.
+    run: (context) => context.toggleKeepNoteAudio(),
+  },
+  {
     id: 'audioMemo.toggle',
     title: 'Record audio',
     keywords: [

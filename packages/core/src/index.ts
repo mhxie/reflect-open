@@ -458,7 +458,13 @@ export { isHttpBaseUrl, normalizeOpenAICompatibleBaseUrl } from './lib/http-url.
 export { isLoopbackHttpUrl } from './privacy/loopback.ts'
 export { isOnDeviceOption, resolveOnDeviceTarget, withOnDeviceModel } from './privacy/on-device.ts'
 export { type OnDeviceModelService } from './ai/on-device-model-service.ts'
-export { OLLAMA_BASE_URL, type OllamaModel, type OllamaModels } from './ai/ollama-models.ts'
+export {
+  OLLAMA_BASE_URL,
+  type OllamaModel,
+  type OllamaModels,
+  type OllamaSpeechModel,
+  type OllamaSpeechModels,
+} from './ai/ollama-models.ts'
 export { smallModelConfig } from './ai/small-model.ts'
 export { type AiProviderCapabilities } from './ai/provider-config.ts'
 // Fork: on-device transcription (docs/fork-features.md, Mac audio).
@@ -514,6 +520,16 @@ export {
   localSummaryTarget,
   type NoteSummaryConsent,
 } from './capture/note-summary-service.ts'
+// Fork: a note as a two-host podcast (docs/plans/31-note-podcasts.md).
+export {
+  podcastSectionStart,
+  podcastSpeechTarget,
+  type PodcastEpisode,
+  type PodcastSection,
+  type PodcastService,
+  type PodcastStage,
+  type PodcastState,
+} from './podcast/podcast-service.ts'
 export {
   captureAckSchema,
   captureWireMessageSchema,

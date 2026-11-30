@@ -12,8 +12,10 @@ import {
 import type { OnDeviceHttpService } from './on-device-http-service.ts'
 import {
   listOllamaModels,
+  listOllamaSpeechModels,
   type ListOllamaModelsOptions,
   type OllamaModels,
+  type OllamaSpeechModels,
 } from './ollama-models.ts'
 
 /**
@@ -45,6 +47,12 @@ export interface OnDeviceModelService {
    * summary, sorted by name; cloud and embedding-only models are left out.
    */
   listOllamaModels(options?: ListOllamaModelsOptions): Promise<OllamaModels>
+  /**
+   * The models installed in the Ollama server on this Mac that turn text
+   * into speech, with the voices each reports, sorted by name; cloud models
+   * are left out.
+   */
+  listOllamaSpeechModels(options?: ListOllamaModelsOptions): Promise<OllamaSpeechModels>
 }
 
 export interface OnDeviceModelServiceDeps {
@@ -77,6 +85,10 @@ class OnDeviceModelServiceImpl implements OnDeviceModelService {
 
   async listOllamaModels(options?: ListOllamaModelsOptions): Promise<OllamaModels> {
     return await listOllamaModels(this.#deps.onDeviceHttp, options)
+  }
+
+  async listOllamaSpeechModels(options?: ListOllamaModelsOptions): Promise<OllamaSpeechModels> {
+    return await listOllamaSpeechModels(this.#deps.onDeviceHttp, options)
   }
 }
 

@@ -29,6 +29,11 @@ export interface FrontmatterPatch {
    */
   private?: boolean
   /**
+   * Keep this note's podcast audio (`podcast: true`). `false` deletes the key:
+   * like the pin, not kept is the absence of the flag.
+   */
+  podcast?: boolean
+  /**
    * The published GitHub Gist block (id, url, file, hash of the published
    * body) — written whole after every publish. `false` removes the block when
    * the user unpublishes the link.
@@ -63,6 +68,9 @@ export function frontmatterPatchToYaml(patch: FrontmatterPatch): Record<string, 
   }
   if (patch.private !== undefined) {
     yaml['private'] = patch.private === false ? undefined : true
+  }
+  if (patch.podcast !== undefined) {
+    yaml['podcast'] = patch.podcast === false ? undefined : true
   }
   if (patch.ignoredContacts !== undefined) {
     yaml['ignoredContacts'] = patch.ignoredContacts.length === 0 ? undefined : patch.ignoredContacts

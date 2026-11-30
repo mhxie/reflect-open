@@ -5,6 +5,7 @@ import { DailyEventsSection } from './daily-events-section.tsx'
 import { DayCalendar } from './day-calendar.tsx'
 import { DayTasksSection } from './day-tasks-section.tsx'
 import { NoteActionsSection } from './note-actions-section.tsx'
+import { NotePodcastSection } from './note-podcast-section.tsx'
 import { OnThisDaySection } from './on-this-day-section.tsx'
 import { PublishedUrlSection } from './published-url-section.tsx'
 import { SimilarNotesSection } from './similar-notes-section.tsx'
@@ -46,6 +47,7 @@ export function DailyContextSidebar({ date }: DailyContextSidebarProps): ReactEl
       >
         <DayCalendar selectedDate={date} today={today} />
         <NoteActionsSection path={dailyPath(date)} />
+        <NotePodcastSection path={dailyPath(date)} />
         <PublishedUrlSection path={dailyPath(date)} />
       </div>
       {/* min-h-20: a few lines of sections; a shorter window scrolls the whole sidebar.

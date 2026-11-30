@@ -25,6 +25,7 @@ import {
   type NoteRowService,
 } from './note-row-service.ts'
 import type { OpenDocumentsService } from './open-documents-service.ts'
+import type { PodcastService } from '../podcast/podcast-service.ts'
 import { getNextPinOrder, isValidPinOrder } from './pin-order.ts'
 import { noop } from '@ocavue/utils'
 
@@ -70,6 +71,16 @@ export interface NotePrivacyResult {
    * value: its file then keeps its bytes.
    */
   readonly changed: boolean
+}
+
+/**
+ * What a keep-audio action left in the note's frontmatter.
+ */
+export interface NotePodcastResult {
+  /**
+   * Whether the note now carries `podcast: true`.
+   */
+  readonly kept: boolean
 }
 
 /**
@@ -191,6 +202,16 @@ export interface NoteActionsService {
    */
   togglePrivate(path: string): Promise<NoteActionOutcome<NotePrivacyResult>>
   /**
+   * Toggle `podcast: true`, the flag that keeps the note's podcast audio past
+   * its expiry, from the state the note's frontmatter holds now. A read-only
+   * local-only note is skipped without a report, and a locked note whose
+   * frontmatter can't be read ({@link hasUnreadableLock}) is left untouched
+   * and fails. Deduped per generation and path like
+   * {@link NoteActionsService.togglePinned}; a failure is reported as an
+   * "Updating podcast audio" operation.
+   */
+  togglePodcast(path: string): Promise<NoteActionOutcome<NotePodcastResult>>
+  /**
    * Set every listed note's `private` flag to `isPrivate`, one note at a time,
    * under the same rules as {@link NoteActionsService.togglePrivate}. A note
    * already in that state keeps its file byte for byte, and a note whose
@@ -267,6 +288,7 @@ export interface NoteActionsServiceDeps {
   readonly path: PathService
   readonly id: IdService
   readonly graphSession: GraphSessionSource
+  readonly podcasts: PodcastService
 }
 
 /**
@@ -283,6 +305,7 @@ class NoteActionsServiceImpl implements NoteActionsService {
   readonly #deps: NoteActionsServiceDeps
   readonly #pendingPins = new Map<string, Promise<NoteActionOutcome<NotePinResult>>>()
   readonly #pendingPrivacy = new Map<string, Promise<NoteActionOutcome<NotePrivacyResult>>>()
+  readonly #pendingPodcasts = new Map<string, Promise<NoteActionOutcome<NotePodcastResult>>>()
   #reorderChain: Promise<unknown> = Promise.resolve()
 
   constructor(deps: NoteActionsServiceDeps) {
@@ -351,6 +374,20 @@ class NoteActionsServiceImpl implements NoteActionsService {
     const { generation } = session
     return await this.#dedupe(this.#pendingPrivacy, path, generation, () => {
       return this.#writePrivacy(path, generation, (current) => !current)
+    })
+  }
+
+  async togglePodcast(path: string): Promise<NoteActionOutcome<NotePodcastResult>> {
+    const session = this.#deps.graphSession.get().session
+    if (session === null) {
+      return NO_GRAPH
+    }
+    if (isLocalOnlyReadOnlyPath(session.localOnly, path)) {
+      return SKIPPED
+    }
+    const { generation } = session
+    return await this.#dedupe(this.#pendingPodcasts, path, generation, () => {
+      return this.#togglePodcast(path, generation)
     })
   }
 
@@ -593,6 +630,29 @@ class NoteActionsServiceImpl implements NoteActionsService {
     }
   }
 
+  async #togglePodcast(
+    path: string,
+    generation: number,
+  ): Promise<NoteActionOutcome<NotePodcastResult>> {
+    const { noteDocuments, progress } = this.#deps
+    try {
+      const parsed = parseNote({ path, source: await noteDocuments.readSource(path) })
+      if (hasUnreadableLock(parsed)) {
+        progress.fail(
+          'Updating podcast audio',
+          `${UNREADABLE_FRONTMATTER_LABEL}. ${UNREADABLE_FRONTMATTER_HINT}`,
+        )
+        return { status: 'failed' }
+      }
+      const kept = parsed.frontmatter.podcast !== true
+      await noteDocuments.commitFrontmatter(path, { podcast: kept }, generation)
+      return { status: 'done', kept }
+    } catch (cause) {
+      progress.fail('Updating podcast audio', errorMessage(cause))
+      return { status: 'failed' }
+    }
+  }
+
   async #writePinOrders(
     writes: readonly NotePinOrderWrite[],
     generation: number,
@@ -614,7 +674,7 @@ class NoteActionsServiceImpl implements NoteActionsService {
   }
 
   async #trashOne(path: string, generation: number): Promise<NoteDeleteOutcome | null> {
-    const { noteFile, openDocuments, noteRows } = this.#deps
+    const { noteFile, openDocuments, noteRows, podcasts } = this.#deps
     if (!canTrashNote(path)) {
       throw new Error('Daily notes cannot be deleted')
     }
@@ -638,6 +698,13 @@ class NoteActionsServiceImpl implements NoteActionsService {
     const currentSession = openDocuments.sessionFor(path)
     if (currentSession !== session) {
       currentSession?.discard()
+    }
+    try {
+      // The note's podcast audio goes with it.
+      await podcasts.remove(path)
+    } catch {
+      // The note is in the trash either way; audio left behind is deleted
+      // when the graph next opens (`PodcastService.sweep`).
     }
     return outcome
   }

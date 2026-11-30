@@ -7,6 +7,7 @@ pub mod asset_protocol;
 pub mod device;
 mod image_thumbnail;
 pub mod pdf_render;
+pub mod podcast_cache;
 pub mod recovery;
 pub mod trust_report;
 

@@ -56,6 +56,16 @@ export interface CommandContext {
   openPinnedNote: (index: number) => void
   /** Start an audio memo, or stop-and-save the one recording. */
   toggleAudioMemo: () => void
+  /**
+   * Pause the podcast audio that is playing, whichever note it belongs to;
+   * otherwise play the note targeted by {@link notePath} as a podcast,
+   * generating its audio first when there is none.
+   */
+  listenToNote: () => void
+  /** Generate the podcast audio of {@link notePath}'s note again, then play it. */
+  regenerateNoteAudio: () => void
+  /** Toggle `podcast: true` on {@link notePath}'s note, which keeps its audio past the expiry. */
+  toggleKeepNoteAudio: () => MaybePromise<void>
   /** Open the ⌘K palette (optionally pre-filled). */
   openPalette: (query?: string) => void
   /** Open the ⌘/ shortcuts cheat-sheet. */
@@ -108,6 +118,9 @@ export type AppCommandId =
   | 'palette.open'
   | 'note.togglePin'
   | 'note.togglePrivate'
+  | 'note.listen'
+  | 'note.regenerateAudio'
+  | 'note.toggleKeepAudio'
   | 'note.publishGist'
   | 'note.attachFile'
   | 'note.copyDeepLink'

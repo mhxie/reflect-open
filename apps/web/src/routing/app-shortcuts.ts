@@ -5,8 +5,10 @@ import { usePeekedNotePath } from '@/components/peek/peek-provider.tsx'
 import { requestNoteMenu } from '@/editor/status/note-menu-request.ts'
 import { usePinnedNotes } from '@/hooks/use-pinned-notes.ts'
 import type { AppCommandId, CommandContext } from '@/lib/commands/types.ts'
+import { toggleKeepNoteAudio } from '@/lib/note-podcast-toast.ts'
 import { toggleNotePrivate } from '@/lib/note-privacy-toast.ts'
 import { useAudioMemo } from '@/providers/audio-memo-provider.tsx'
+import { usePodcastPlayer } from '@/providers/podcast-player-provider.tsx'
 import { useFocusedDailyDate } from '@/providers/focused-daily-provider.tsx'
 import { useGraphActions, useGraphInfo, useGraphRecents } from '@/providers/graph-provider.tsx'
 import { useHeadingPicker } from '@/providers/heading-picker-provider.tsx'
@@ -87,6 +89,12 @@ export function useAppShortcuts(): CommandContext {
   const { openHeadingPicker, open: headingPickerOpen } = useHeadingPicker()
   const { toggleSidebar } = useSidebar()
   const { toggle: toggleAudioMemo } = useAudioMemo()
+  const {
+    listen: listenToPodcast,
+    regenerate: regeneratePodcast,
+    playing: podcastPlaying,
+    path: podcastPath,
+  } = usePodcastPlayer()
   // The hook can outlive the open graph, and its chat session with it.
   const chat = useMaybeGraphServices()?.chat
   const newChat = useCallback(() => {
@@ -200,6 +208,27 @@ export function useAppShortcuts(): CommandContext {
         }
       },
       toggleAudioMemo,
+      listenToNote: () => {
+        // Audio that is playing is paused from anywhere, also from a screen
+        // with no note and so no player in view.
+        const path = podcastPlaying && podcastPath !== null ? podcastPath : workingNotePath()
+        if (path !== null) {
+          listenToPodcast(path)
+        }
+      },
+      regenerateNoteAudio: () => {
+        const path = workingNotePath()
+        if (path !== null) {
+          regeneratePodcast(path)
+        }
+      },
+      toggleKeepNoteAudio: async () => {
+        const path = workingNotePath()
+        // The flag only means something where the audio can be made.
+        if (path !== null && services.platform.isMacosDesktop) {
+          await toggleKeepNoteAudio(services.noteActions, path)
+        }
+      },
       openPalette,
       openShortcuts,
       openTemplatePicker,
@@ -236,6 +265,10 @@ export function useAppShortcuts(): CommandContext {
       findNextInNote,
       findPreviousInNote,
       toggleAudioMemo,
+      listenToPodcast,
+      regeneratePodcast,
+      podcastPlaying,
+      podcastPath,
       settingsService,
       semanticSearch,
     ],

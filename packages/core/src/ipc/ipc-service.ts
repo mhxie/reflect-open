@@ -72,6 +72,12 @@ export interface IpcBridge {
 }
 
 /**
+ * The commands that take a raw byte body: an upload chunk, and a note
+ * podcast's audio (macOS desktop).
+ */
+export type BinaryBodyCommand = 'asset_upload_append' | 'podcast_cache_write_audio'
+
+/**
  * A live plugin-event subscription. Registration is asynchronous (an IPC
  * round-trip) and shared per event, so the two concerns are split: `ready`
  * reports the (possibly shared) registration outcome; `unlisten` is a
@@ -113,12 +119,12 @@ export interface IpcBridgeService {
    */
   callBytes(command: 'asset_read_binary', args: AssetReadBinaryArgs): Promise<ArrayBuffer>
   /**
-   * Invoke `asset_upload_append`, whose payload is a raw byte body with
-   * per-call metadata in `headers`. Rejects with an `io` {@link AppError}
-   * when the transport has no binary path.
+   * Invoke a command whose payload is a raw byte body with per-call metadata
+   * in `headers`. Rejects with an `io` {@link AppError} when the transport
+   * has no binary path.
    */
   callBinary(
-    command: 'asset_upload_append',
+    command: BinaryBodyCommand,
     body: Uint8Array,
     headers: Record<string, string>,
   ): Promise<void>
@@ -200,7 +206,7 @@ class IpcBridgeServiceImpl implements IpcBridgeService {
   }
 
   async callBinary(
-    command: 'asset_upload_append',
+    command: BinaryBodyCommand,
     body: Uint8Array,
     headers: Record<string, string>,
   ): Promise<void> {

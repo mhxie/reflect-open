@@ -15,6 +15,8 @@ export const SETTINGS_SECTIONS = [
   { id: 'audio-memos', title: 'Audio memos' },
   // macOS only: the native recorder taps system audio through Core Audio.
   { id: 'recording', title: 'Recording' },
+  // macOS only: a note read aloud as a conversation, by models on this Mac.
+  { id: 'podcast', title: 'Podcast' },
   { id: 'ai-chat', title: 'AI chat' },
   { id: 'ai-prompts', title: 'AI prompts' },
   // macOS only — installs files under ~/.agents for terminal coding agents.

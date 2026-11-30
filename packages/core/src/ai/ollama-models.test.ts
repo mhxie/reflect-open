@@ -1,7 +1,12 @@
 import { returnTrue } from '@ocavue/utils'
 import { describe, expect, it } from 'vitest'
 import { createTestHttpService, type TestHttpReply } from '../testing/http.ts'
-import { listOllamaModels, OLLAMA_BASE_URL } from './ollama-models.ts'
+import {
+  listOllamaModels,
+  listOllamaSpeechModels,
+  OLLAMA_BASE_URL,
+  ollamaSpeechModel,
+} from './ollama-models.ts'
 
 const TAGS_URL = 'http://localhost:11434/api/tags'
 const SHOW_URL = 'http://localhost:11434/api/show'
@@ -134,5 +139,86 @@ describe('listOllamaModels', () => {
       },
     ])
     await expect(listOllamaModels(http, { signal: controller.signal })).rejects.toThrow()
+  })
+})
+
+/** `/api/show` answers for a server with one speech model and other kinds. */
+function showSpeech(model: string): Response {
+  if (model === 'lfm3-audio:latest') {
+    return Response.json({
+      capabilities: ['completion', 'audio', 'speech'],
+      voices: ['default', 'female-chinese', 'male-chinese'],
+    })
+  }
+  if (model === 'silent-speaker:latest') {
+    return Response.json({ capabilities: ['speech'] })
+  }
+  if (model === 'older-server:latest') {
+    return new Response('{}')
+  }
+  if (model === 'flaky:latest') {
+    return new Response('nope', { status: 500 })
+  }
+  return Response.json({ capabilities: ['completion', 'tools'] })
+}
+
+describe('listOllamaSpeechModels', () => {
+  it('lists only the models that say they speak, with their voices', async () => {
+    const http = ollama(
+      [
+        { name: 'qwen3.8:27b' },
+        { name: 'silent-speaker:latest' },
+        { name: 'lfm3-audio:latest' },
+        { name: 'older-server:latest' },
+        { name: 'flaky:latest' },
+        { name: 'speech:cloud' },
+      ],
+      showSpeech,
+    )
+
+    expect(await listOllamaSpeechModels(http)).toEqual({
+      kind: 'ok',
+      models: [
+        { name: 'lfm3-audio:latest', voices: ['default', 'female-chinese', 'male-chinese'] },
+        { name: 'silent-speaker:latest', voices: [] },
+      ],
+    })
+    // The cloud model is never asked about.
+    expect(http.requests().filter((request) => request.url === SHOW_URL)).toHaveLength(5)
+  })
+
+  it('reads a server that is not running as unreachable', async () => {
+    expect(await listOllamaSpeechModels(respond('nope', 502))).toEqual({ kind: 'unreachable' })
+  })
+
+  it('rethrows the caller’s abort', async () => {
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(
+      listOllamaSpeechModels(ollama([]), { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+describe('ollamaSpeechModel', () => {
+  it('reads one model’s voices from the server beside its OpenAI-compatible base URL', async () => {
+    const http = ollama([], showSpeech)
+
+    await expect(ollamaSpeechModel(http, OLLAMA_BASE_URL, 'lfm3-audio:latest')).resolves.toEqual({
+      name: 'lfm3-audio:latest',
+      voices: ['default', 'female-chinese', 'male-chinese'],
+    })
+    expect(http.requests().map((request) => request.url)).toEqual([SHOW_URL])
+  })
+
+  it('answers null for a model that cannot speak or cannot be looked up', async () => {
+    const http = ollama([], showSpeech)
+
+    await expect(ollamaSpeechModel(http, OLLAMA_BASE_URL, 'qwen3.8:27b')).resolves.toBeNull()
+    await expect(
+      ollamaSpeechModel(http, OLLAMA_BASE_URL, 'older-server:latest'),
+    ).resolves.toBeNull()
+    await expect(ollamaSpeechModel(http, OLLAMA_BASE_URL, 'flaky:latest')).resolves.toBeNull()
   })
 })

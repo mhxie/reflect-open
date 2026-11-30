@@ -1,0 +1,803 @@
+import { isShallowEqual } from '@ocavue/utils'
+import { z } from 'zod'
+import type { AiCredentialService } from '../ai/ai-credential-service.ts'
+import type { AiProviderConfigService } from '../ai/ai-provider-config-service.ts'
+import type { LanguageModelService } from '../ai/language-model-service.ts'
+import type { OnDeviceHttpService } from '../ai/on-device-http-service.ts'
+import type { OnDeviceModelService } from '../ai/on-device-model-service.ts'
+import {
+  listOllamaSpeechModels,
+  ollamaSpeechModel,
+  type OllamaSpeechModel,
+} from '../ai/ollama-models.ts'
+import type { AiProvidersState } from '../ai/provider-config.ts'
+import { localSummaryTarget } from '../capture/note-summary-service.ts'
+import { AppError, errorMessage, isAppError } from '../errors.ts'
+import { requireGraphSession, type GraphSessionSource } from '../graph/graph-session.ts'
+import type { LocalNoteRead, NoteFileService } from '../graph/note-file-service.ts'
+import type { IpcBridgeService } from '../ipc/ipc-service.ts'
+import { noteBodyHash, parseNote, splitFrontmatter } from '../markdown/index.ts'
+import type { ClockService } from '../ports/clock-service.ts'
+import type { LoggerService } from '../ports/logger-service.ts'
+import type { PlatformFacts } from '../ports/platform-facts.ts'
+import { resolveOnDeviceTarget, type VerifiedOnDeviceTarget } from '../privacy/on-device.ts'
+import type { OnDeviceTarget } from '../privacy/on-device-target.ts'
+import type { AiSummariesModel } from '../settings/schema.ts'
+import type { SettingsService } from '../settings/settings-service.ts'
+import { WritableStore, type Store } from '../store.ts'
+import { podcastSections, writePodcastScript, type PodcastTurn } from './podcast-script.ts'
+import { speakLine } from './speech.ts'
+import { pickHostVoices, spokenLanguage, type HostVoices } from './voices.ts'
+import { joinWav, pcmSeconds, type PcmAudio } from './wav.ts'
+
+/**
+ * A note as a podcast: an on-device model rewrites it as a conversation
+ * between two hosts, an on-device speech model reads each line aloud, and the
+ * joined audio is cached under the graph's `.reflect/cache/podcasts/`.
+ *
+ * Nothing here leaves this Mac. The script model and the speech model are
+ * each an attested on-device target, verified at the start of every job
+ * before the note is read, so a private note is as eligible as any other; a
+ * refusal fails the job and never falls back to a cloud model.
+ *
+ * Generation runs only when asked ({@link PodcastService.generate}), one job
+ * at a time in each window. A note that changed since its audio was made keeps playing the
+ * old audio until it is generated again. Audio expires
+ * `podcastRetentionDays` after it was last played, unless its note carries
+ * `podcast: true`.
+ */
+
+/**
+ * The silence between two lines of an episode, in seconds.
+ */
+export const PODCAST_GAP_SECONDS = 0.25
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The provider id of the config a speech model's target is built on. It names
+ * no `aiProviders` entry and no keychain item: the speech model is keyless.
+ */
+const SPEECH_CONFIG_ID = 'podcast-speech'
+
+const NEEDS_OLLAMA =
+  'Podcasts are voiced by Ollama. Choose an Ollama model to write the script in Settings → Podcast.'
+
+const KEY_HEADER = 'x-podcast-key'
+const GENERATION_HEADER = 'x-podcast-generation'
+
+const voidSchema = z.null()
+const audioSchema = z.instanceof(ArrayBuffer)
+
+const episodeMetaSchema = z.object({
+  path: z.string().min(1),
+  title: z.string(),
+  turns: z.array(z.object({ speaker: z.enum(['A', 'B']), text: z.string() })),
+  language: z.string(),
+  voices: z.object({ a: z.string(), b: z.string() }),
+  scriptModel: z.string(),
+  speechModel: z.string(),
+  seconds: z.number().nonnegative(),
+  // Episodes made before sections were marked have none.
+  sections: z
+    .array(z.object({ heading: z.string(), start: z.number().nonnegative().nullable() }))
+    .catch([])
+    .default([]),
+  bodyHash: z.string(),
+  createdAt: z.number(),
+  playedAt: z.number(),
+})
+
+type EpisodeMeta = z.infer<typeof episodeMetaSchema>
+
+const cacheListingSchema = z.array(
+  z.object({
+    key: z.string(),
+    meta: z.string().nullable(),
+    audioBytes: z.number().int().nonnegative().nullable(),
+  }),
+)
+
+/**
+ * One section of the note an episode was made from, and where the episode
+ * starts talking about it.
+ */
+export interface PodcastSection {
+  /**
+   * The section's heading as the note had it when the script was written.
+   */
+  readonly heading: string
+  /**
+   * Seconds into the audio; `null` when the script did not mark the section.
+   */
+  readonly start: number | null
+}
+
+/**
+ * One note's cached episode.
+ */
+export interface PodcastEpisode {
+  /**
+   * The note the episode was made from, graph-relative.
+   */
+  readonly path: string
+  /**
+   * The episode title the script model gave, or empty.
+   */
+  readonly title: string
+  readonly turns: readonly PodcastTurn[]
+  /**
+   * The spoken language, as an ISO 639-1 code.
+   */
+  readonly language: string
+  readonly voices: HostVoices
+  readonly scriptModel: string
+  readonly speechModel: string
+  /**
+   * How long the audio plays.
+   */
+  readonly seconds: number
+  /**
+   * The note's sections in order, each with where the audio reaches it; empty
+   * when the note had no headings or the script marked none.
+   */
+  readonly sections: readonly PodcastSection[]
+  /**
+   * `noteBodyHash` of the note body the script was written from.
+   */
+  readonly bodyHash: string
+  /**
+   * When the audio was made, in epoch milliseconds.
+   */
+  readonly createdAt: number
+  /**
+   * When the audio was last played (or made), in epoch milliseconds.
+   */
+  readonly playedAt: number
+  readonly audioBytes: number
+}
+
+/**
+ * Where the running job is.
+ */
+export type PodcastStage =
+  | { readonly kind: 'preparing' }
+  | { readonly kind: 'script' }
+  | { readonly kind: 'speech'; readonly line: number; readonly lines: number }
+  | { readonly kind: 'saving' }
+
+/**
+ * What the UI shows about podcast generation.
+ */
+export interface PodcastState {
+  /**
+   * The one job running, or `null`.
+   */
+  readonly job: { readonly path: string; readonly stage: PodcastStage } | null
+  /**
+   * Why the last job failed, until another job starts.
+   */
+  readonly failure: { readonly path: string; readonly message: string } | null
+  /**
+   * Counts cache changes (an episode written or removed), so a reader knows
+   * to ask {@link PodcastService.episode} again.
+   */
+  readonly revision: number
+}
+
+/**
+ * The on-device target a podcast script is written with: `choice` while its
+ * entry is still attested for that model, or, with nothing chosen, the
+ * default entry, then the first, that runs on this Mac. The same rule as
+ * note summaries in `local` mode; the Settings picker reads it too.
+ */
+export function podcastScriptTarget(
+  providers: AiProvidersState,
+  choice: AiSummariesModel | null,
+): OnDeviceTarget | null {
+  return localSummaryTarget(providers, choice)
+}
+
+/**
+ * The on-device target of the speech model `model`, in the Ollama server that
+ * runs the script model; `null` when that server is not one the user
+ * confirmed as Ollama on this Mac.
+ *
+ * The user confirms a server once, for the script model. That confirmation
+ * covers the speech model in the same server, so no second one is asked for:
+ * what it says is that this endpoint is the user's own Ollama, and that is
+ * the same for both. What differs per model is checked on every job instead
+ * (`OnDeviceModelService.verify` asks Ollama about the speech model itself
+ * and refuses a cloud model or a remote alias). A generic OpenAI-compatible
+ * server has no such check, so it never gets a speech target this way.
+ */
+export function podcastSpeechTarget(script: OnDeviceTarget, model: string): OnDeviceTarget | null {
+  if (script.config.onDevice?.server !== 'ollama') {
+    return null
+  }
+  const { baseUrl } = script.config
+  return resolveOnDeviceTarget({
+    id: SPEECH_CONFIG_ID,
+    provider: 'openai-compatible',
+    model,
+    baseUrl,
+    keyHint: '',
+    onDevice: { baseUrl, model, server: 'ollama' },
+  })
+}
+
+/**
+ * How headings are compared: without inline Markdown marks, with whitespace
+ * collapsed and in lower case. An episode stores each heading as it reads and
+ * the editor's outline shows it that way too, but the two are rendered by
+ * different code, so a mark one of them kept must not break the match.
+ */
+function headingKey(heading: string): string {
+  return heading
+    .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
+    .replaceAll(/[*_~`]/gu, '')
+    .replaceAll(/\s+/gu, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+/**
+ * Where an episode starts talking about `outline[index]`, one of the note's
+ * headings as it is now, in seconds; `null` when the episode has no start for
+ * it. Headings are matched by text, the n-th of a repeated text to the n-th,
+ * so headings added or removed since the audio was made do not shift the
+ * others.
+ */
+export function podcastSectionStart(
+  sections: readonly PodcastSection[],
+  outline: readonly string[],
+  index: number,
+): number | null {
+  const heading = outline[index]
+  if (heading === undefined) {
+    return null
+  }
+  const key = headingKey(heading)
+  const earlier = outline.slice(0, index).filter((other) => headingKey(other) === key).length
+  const matching = sections.filter((section) => headingKey(section.heading) === key)
+  return matching[earlier]?.start ?? null
+}
+
+/**
+ * Whether `episode` is past its keep time: not played for `retentionDays`.
+ */
+export function podcastExpired(
+  episode: Pick<PodcastEpisode, 'playedAt'>,
+  now: number,
+  retentionDays: number,
+): boolean {
+  return now - episode.playedAt > retentionDays * DAY_MS
+}
+
+/**
+ * The cache key of a note's episode: 16 hex characters from its path.
+ */
+function cacheKey(path: string): string {
+  return noteBodyHash(path)
+}
+
+/**
+ * The note podcasts of the open graph. Its value is the generation state.
+ * Off the macOS desktop app it has no episodes, deletes nothing and refuses
+ * to generate.
+ */
+export interface PodcastService extends Store<PodcastState> {
+  /**
+   * The cached episode of the note at `path`, or `null`.
+   */
+  episode(path: string): Promise<PodcastEpisode | null>
+  /**
+   * Whether the note changed since `episode` was made from it. A note that
+   * cannot be read counts as unchanged.
+   */
+  isStale(episode: PodcastEpisode): Promise<boolean>
+  /**
+   * The audio of the note's cached episode as a WAV file, or `null` when
+   * there is none. Reading it counts as playing: the expiry clock restarts.
+   */
+  audio(path: string): Promise<Uint8Array<ArrayBuffer> | null>
+  /**
+   * Make (or remake) the note's episode and cache it. One job runs at a
+   * time in this window: a second call for the same note joins the running job, and a call
+   * for another note rejects with an `invalid` {@link AppError}. Rejects with
+   * an {@link AppError} when a model is not chosen, not verified to run on
+   * this Mac (`auth`) or fails, and with an `AbortError` after
+   * {@link PodcastService.cancel}. Progress and failures show in
+   * the service's value.
+   */
+  generate(path: string): Promise<PodcastEpisode>
+  /**
+   * Stop the running job, if any; its `generate` rejects with an `AbortError`.
+   */
+  cancel(): void
+  /**
+   * Delete the note's cached episode; nothing cached is not an error.
+   */
+  remove(path: string): Promise<void>
+  /**
+   * Whether the note carries `podcast: true`, which exempts its audio from
+   * expiry. A note that cannot be read counts as not kept.
+   */
+  isKept(path: string): Promise<boolean>
+  /**
+   * Delete the episodes whose note no longer exists (deleted, moved or
+   * renamed outside {@link PodcastService.remove}), the episodes past their
+   * keep time whose note is not marked `podcast: true`, and any incomplete
+   * or unreadable cache entry. A note offloaded to iCloud still exists.
+   * Resolves with how many entries were deleted.
+   */
+  sweep(): Promise<number>
+}
+
+export interface PodcastServiceDeps {
+  readonly ipc: IpcBridgeService
+  readonly graphSession: GraphSessionSource
+  readonly settings: SettingsService
+  readonly aiProviderConfig: AiProviderConfigService
+  readonly aiCredentials: AiCredentialService
+  readonly onDeviceModels: OnDeviceModelService
+  readonly onDeviceHttp: OnDeviceHttpService
+  readonly languageModel: LanguageModelService
+  readonly noteFile: NoteFileService
+  readonly clock: ClockService
+  readonly logger: LoggerService
+  /**
+   * Only the macOS desktop app has the cache commands and the models, so the
+   * service does nothing anywhere else.
+   */
+  readonly platform: PlatformFacts
+}
+
+interface CacheSnapshot {
+  readonly generation: number
+  readonly episodes: Map<string, PodcastEpisode>
+  /**
+   * Keys of entries that are incomplete or whose metadata does not parse.
+   */
+  readonly broken: Set<string>
+}
+
+interface RunningJob {
+  readonly path: string
+  readonly generation: number
+  readonly controller: AbortController
+  readonly done: Promise<PodcastEpisode>
+}
+
+const INITIAL_STATE: PodcastState = { job: null, failure: null, revision: 0 }
+
+class PodcastServiceImpl implements PodcastService {
+  readonly #deps: PodcastServiceDeps
+  readonly #store = new WritableStore<PodcastState>(INITIAL_STATE, isShallowEqual)
+  #job: RunningJob | null = null
+  #cache: Promise<CacheSnapshot> | null = null
+  #cacheGeneration: number | null = null
+
+  constructor(deps: PodcastServiceDeps) {
+    this.#deps = deps
+  }
+
+  readonly get = this.#store.get
+  readonly subscribe = this.#store.subscribe
+
+  async episode(path: string): Promise<PodcastEpisode | null> {
+    if (!this.#deps.platform.isMacosDesktop) {
+      return null
+    }
+    const { generation } = requireGraphSession(this.#deps.graphSession)
+    return await this.#cached(path, generation)
+  }
+
+  async isStale(episode: PodcastEpisode): Promise<boolean> {
+    const { generation } = requireGraphSession(this.#deps.graphSession)
+    const source = await this.#source(episode.path, generation)
+    return source !== null && noteBodyHash(splitFrontmatter(source).body) !== episode.bodyHash
+  }
+
+  async audio(path: string): Promise<Uint8Array<ArrayBuffer> | null> {
+    const { ipc, clock, logger, platform } = this.#deps
+    if (!platform.isMacosDesktop) {
+      return null
+    }
+    const { generation } = requireGraphSession(this.#deps.graphSession)
+    let episode = await this.#cached(path, generation)
+    if (episode === null) {
+      // Each window lists the cache once. Another window may have made this
+      // note's audio since, so a miss looks again before the caller generates.
+      this.#cache = null
+      episode = await this.#cached(path, generation)
+      if (episode === null) {
+        return null
+      }
+      this.#setState({ revision: this.#store.get().revision + 1 })
+    }
+    const key = cacheKey(path)
+    let bytes: ArrayBuffer
+    try {
+      bytes = await ipc.call('podcast_cache_read_audio', { key, generation }, audioSchema)
+    } catch (cause) {
+      if (isAppError(cause) && cause.kind === 'notFound') {
+        // Deleted behind the service's back (the cache folder was cleared).
+        await this.#forget(key, generation)
+        return null
+      }
+      throw cause
+    }
+    const played: PodcastEpisode = { ...episode, playedAt: clock.now() }
+    try {
+      await this.#writeMeta(key, played, generation)
+      ;(await this.#snapshot(generation)).episodes.set(key, played)
+    } catch (cause) {
+      // The audio still plays; only the expiry clock did not restart.
+      logger.warn('podcast: could not record a play:', errorMessage(cause))
+    }
+    return new Uint8Array(bytes)
+  }
+
+  async generate(path: string): Promise<PodcastEpisode> {
+    if (!this.#deps.platform.isMacosDesktop) {
+      throw new AppError('unsupported', 'Note audio is made in the Mac app.')
+    }
+    const { generation } = requireGraphSession(this.#deps.graphSession)
+    const running = this.#job
+    if (running !== null) {
+      if (running.path === path && running.generation === generation) {
+        return await running.done
+      }
+      throw new AppError(
+        'invalid',
+        'Another note is being turned into audio. Wait for it to finish, or cancel it.',
+      )
+    }
+    const controller = new AbortController()
+    const done = this.#run(path, generation, controller.signal)
+    const job: RunningJob = { path, generation, controller, done }
+    this.#job = job
+    this.#setState({ job: { path, stage: { kind: 'preparing' } }, failure: null })
+    try {
+      const episode = await done
+      this.#setState({ job: null, revision: this.#store.get().revision + 1 })
+      return episode
+    } catch (cause) {
+      const failure = controller.signal.aborted ? null : { path, message: errorMessage(cause) }
+      this.#setState({ job: null, failure })
+      throw cause
+    } finally {
+      if (this.#job === job) {
+        this.#job = null
+      }
+    }
+  }
+
+  cancel(): void {
+    this.#job?.controller.abort(new DOMException('Podcast generation was cancelled.', 'AbortError'))
+  }
+
+  async remove(path: string): Promise<void> {
+    if (!this.#deps.platform.isMacosDesktop) {
+      return
+    }
+    const { generation } = requireGraphSession(this.#deps.graphSession)
+    const key = cacheKey(path)
+    await this.#deps.ipc.call('podcast_cache_delete', { key, generation }, voidSchema)
+    await this.#forget(key, generation)
+  }
+
+  async isKept(path: string): Promise<boolean> {
+    const { generation } = requireGraphSession(this.#deps.graphSession)
+    return await this.#kept(path, generation)
+  }
+
+  async sweep(): Promise<number> {
+    const { ipc, clock, settings, platform } = this.#deps
+    if (!platform.isMacosDesktop) {
+      return 0
+    }
+    const { generation } = requireGraphSession(this.#deps.graphSession)
+    const retentionDays = settings.get().podcastRetentionDays
+    const snapshot = await this.#snapshot(generation)
+    const now = clock.now()
+    const expired: string[] = [...snapshot.broken]
+    for (const [key, episode] of snapshot.episodes) {
+      if (this.#job?.path === episode.path) {
+        continue
+      }
+      const note = await this.#read(episode.path, generation)
+      const kept =
+        note?.kind === 'content' &&
+        parseNote({ path: episode.path, source: note.content }).frontmatter.podcast === true
+      if (note === null || (podcastExpired(episode, now, retentionDays) && !kept)) {
+        expired.push(key)
+      }
+    }
+    for (const key of expired) {
+      await ipc.call('podcast_cache_delete', { key, generation }, voidSchema)
+      snapshot.episodes.delete(key)
+      snapshot.broken.delete(key)
+    }
+    if (expired.length > 0) {
+      this.#setState({ revision: this.#store.get().revision + 1 })
+    }
+    return expired.length
+  }
+
+  #setState(patch: Partial<PodcastState>): void {
+    this.#store.set({ ...this.#store.get(), ...patch })
+  }
+
+  #setStage(path: string, stage: PodcastStage): void {
+    this.#setState({ job: { path, stage } })
+  }
+
+  /**
+   * The open graph's cache listing, read once per graph session and kept in
+   * step by this service's own writes.
+   */
+  #snapshot(generation: number): Promise<CacheSnapshot> {
+    const current = this.#cache
+    if (current !== null && this.#cacheGeneration === generation) {
+      return current
+    }
+    const loading = this.#load(generation)
+    this.#cache = loading
+    this.#cacheGeneration = generation
+    // A failed listing is asked again by the next reader.
+    loading.catch(() => {
+      if (this.#cache === loading) {
+        this.#cache = null
+      }
+    })
+    return loading
+  }
+
+  async #load(generation: number): Promise<CacheSnapshot> {
+    const listing = await this.#deps.ipc.call(
+      'podcast_cache_list',
+      { generation },
+      cacheListingSchema,
+    )
+    const episodes = new Map<string, PodcastEpisode>()
+    const broken = new Set<string>()
+    for (const entry of listing) {
+      const meta = entry.meta === null ? null : parseMeta(entry.meta)
+      if (meta === null || entry.audioBytes === null) {
+        broken.add(entry.key)
+      } else {
+        episodes.set(entry.key, { ...meta, audioBytes: entry.audioBytes })
+      }
+    }
+    return { generation, episodes, broken }
+  }
+
+  async #cached(path: string, generation: number): Promise<PodcastEpisode | null> {
+    const episode = (await this.#snapshot(generation)).episodes.get(cacheKey(path))
+    // Two paths can share a key; the episode belongs to the path it names.
+    return episode?.path === path ? episode : null
+  }
+
+  async #forget(key: string, generation: number): Promise<void> {
+    const snapshot = await this.#snapshot(generation)
+    if (snapshot.episodes.delete(key) || snapshot.broken.delete(key)) {
+      this.#setState({ revision: this.#store.get().revision + 1 })
+    }
+  }
+
+  async #writeMeta(key: string, episode: PodcastEpisode, generation: number): Promise<void> {
+    const { audioBytes: _audioBytes, ...meta } = episode
+    const stored: EpisodeMeta = { ...meta, turns: [...meta.turns], sections: [...meta.sections] }
+    await this.#deps.ipc.call(
+      'podcast_cache_write_meta',
+      { key, contents: JSON.stringify(stored), generation },
+      voidSchema,
+    )
+  }
+
+  /**
+   * The note as it is on disk, or `null` when no file is there.
+   */
+  async #read(path: string, generation: number): Promise<LocalNoteRead | null> {
+    try {
+      return await this.#deps.noteFile.readLocal(path, generation)
+    } catch (cause) {
+      if (isAppError(cause) && cause.kind === 'notFound') {
+        return null
+      }
+      throw cause
+    }
+  }
+
+  /**
+   * The note's source as it is on disk, or `null` when it is missing or
+   * offloaded.
+   */
+  async #source(path: string, generation: number): Promise<string | null> {
+    const read = await this.#read(path, generation)
+    return read?.kind === 'content' ? read.content : null
+  }
+
+  async #kept(path: string, generation: number): Promise<boolean> {
+    const source = await this.#source(path, generation)
+    return source !== null && parseNote({ path, source }).frontmatter.podcast === true
+  }
+
+  /**
+   * Verify `target` for this job; a refusal rejects with `AppError('auth', reason)`.
+   */
+  async #verify(
+    target: OnDeviceTarget,
+    apiKey: string,
+    signal: AbortSignal,
+  ): Promise<VerifiedOnDeviceTarget> {
+    const verified = await this.#deps.onDeviceModels.verify(target, apiKey, signal)
+    if (verified.kind !== 'on-device') {
+      throw new AppError('auth', 'The model could not be verified to run on this Mac.')
+    }
+    return verified
+  }
+
+  /**
+   * The speech model of a job and its voices: `choice`, or with nothing
+   * chosen the first speech model installed in the script model's Ollama.
+   * These lookups name models only; no note content is read yet.
+   */
+  async #speaker(
+    script: VerifiedOnDeviceTarget,
+    choice: string | null,
+    signal: AbortSignal,
+  ): Promise<OllamaSpeechModel> {
+    const { onDeviceHttp } = this.#deps
+    if (script.config.onDevice?.server !== 'ollama') {
+      throw new AppError('invalid', NEEDS_OLLAMA)
+    }
+    const { baseUrl } = script.config
+    if (choice !== null) {
+      const chosen = await ollamaSpeechModel(onDeviceHttp, baseUrl, choice, { signal })
+      if (chosen === null) {
+        throw new AppError(
+          'invalid',
+          `${choice} cannot read text aloud. Choose another speech model in Settings → Podcast.`,
+        )
+      }
+      return chosen
+    }
+    const installed = await listOllamaSpeechModels(onDeviceHttp, { baseUrl, signal })
+    if (installed.kind !== 'ok') {
+      throw new AppError('network', 'Could not reach Ollama. Check that it is running.')
+    }
+    const first = installed.models[0]
+    if (first === undefined) {
+      throw new AppError(
+        'invalid',
+        'Ollama has no speech model yet. Pull one in Terminal, for example: ollama pull lfm3-audio',
+      )
+    }
+    return first
+  }
+
+  async #run(path: string, generation: number, signal: AbortSignal): Promise<PodcastEpisode> {
+    const { ipc, settings, aiProviderConfig, aiCredentials, onDeviceHttp, languageModel, clock } =
+      this.#deps
+    const chosen = settings.get()
+    const scriptTarget = podcastScriptTarget(aiProviderConfig.get(), chosen.podcastScriptModel)
+    if (scriptTarget === null) {
+      throw new AppError(
+        'invalid',
+        'Choose a model that runs on this Mac to write the script, in Settings → Podcast.',
+      )
+    }
+    const apiKey = await aiCredentials.read(scriptTarget.config)
+    if (apiKey === null) {
+      throw new AppError('auth', 'The model that writes the script is missing its API key.')
+    }
+    // Both destinations are verified before the note is read.
+    const script = await this.#verify(scriptTarget, apiKey, signal)
+    const speaker = await this.#speaker(script, chosen.podcastSpeechModel, signal)
+    const speechTarget = podcastSpeechTarget(script, speaker.name)
+    if (speechTarget === null) {
+      throw new AppError('invalid', NEEDS_OLLAMA)
+    }
+    const speech = await this.#verify(speechTarget, '', signal)
+
+    const source = await this.#source(path, generation)
+    signal.throwIfAborted()
+    if (source === null) {
+      throw new AppError('notFound', 'This note is not on this Mac.')
+    }
+    const note = parseNote({ path, source })
+    const body = splitFrontmatter(source).body
+    if (body.trim() === '') {
+      throw new AppError('invalid', 'This note is empty.')
+    }
+
+    this.#setStage(path, { kind: 'script' })
+    const headings = podcastSections(note.headings, body)
+    const written = await writePodcastScript({
+      model: await languageModel.createFor(script, apiKey),
+      note: {
+        title: note.title,
+        content: body,
+        language: note.frontmatter.lang,
+        sections: headings,
+      },
+      signal,
+    })
+    const spoken = written.turns.map((turn) => turn.text).join('\n')
+    const language = spokenLanguage(spoken, note.frontmatter.lang)
+    const voices = pickHostVoices(speaker.voices, language)
+
+    const clips: PcmAudio[] = []
+    // When each line starts in the joined audio, in seconds.
+    const starts: number[] = []
+    let seconds = 0
+    for (const [index, turn] of written.turns.entries()) {
+      signal.throwIfAborted()
+      this.#setStage(path, { kind: 'speech', line: index + 1, lines: written.turns.length })
+      const clip = await speakLine(
+        onDeviceHttp,
+        speech,
+        { text: turn.text, voice: turn.speaker === 'A' ? voices.a : voices.b },
+        signal,
+      )
+      seconds += index === 0 ? 0 : PODCAST_GAP_SECONDS
+      starts.push(seconds)
+      seconds += pcmSeconds(clip)
+      clips.push(clip)
+    }
+    signal.throwIfAborted()
+
+    this.#setStage(path, { kind: 'saving' })
+    const file = joinWav(clips, PODCAST_GAP_SECONDS)
+    const now = clock.now()
+    const episode: PodcastEpisode = {
+      path,
+      title: written.title,
+      turns: written.turns.map(({ speaker, text }) => ({ speaker, text })),
+      language,
+      voices,
+      scriptModel: script.config.model,
+      speechModel: speech.config.model,
+      seconds,
+      sections: headings.map((heading, section) => {
+        const first = written.turns.findIndex((turn) => turn.section === section)
+        return { heading, start: starts[first] ?? null }
+      }),
+      bodyHash: noteBodyHash(body),
+      createdAt: now,
+      playedAt: now,
+      audioBytes: file.byteLength,
+    }
+    const key = cacheKey(path)
+    // The metadata is the commit marker: it goes first on the way out and
+    // last on the way in, so a crash leaves no entry rather than a mixed one.
+    await ipc.call('podcast_cache_delete', { key, generation }, voidSchema)
+    await ipc.callBinary('podcast_cache_write_audio', file, {
+      [KEY_HEADER]: key,
+      [GENERATION_HEADER]: String(generation),
+    })
+    await this.#writeMeta(key, episode, generation)
+    const snapshot = await this.#snapshot(generation)
+    snapshot.broken.delete(key)
+    snapshot.episodes.set(key, episode)
+    return episode
+  }
+}
+
+function parseMeta(contents: string): EpisodeMeta | null {
+  let raw: unknown
+  try {
+    raw = JSON.parse(contents)
+  } catch {
+    return null
+  }
+  const parsed = episodeMetaSchema.safeParse(raw)
+  return parsed.success ? parsed.data : null
+}
+
+export function createPodcastService(deps: PodcastServiceDeps): PodcastService {
+  return new PodcastServiceImpl(deps)
+}

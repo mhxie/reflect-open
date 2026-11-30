@@ -22,6 +22,9 @@ describe('settingsSchema', () => {
       aiSummariesCloudConsent: null,
       aiSummariesCloudConfirmed: false,
       localOcrProviderId: null,
+      podcastScriptModel: null,
+      podcastSpeechModel: null,
+      podcastRetentionDays: 14,
       transcriptionFormat: true,
       transcriptionPrompt: '',
       transcriptionEngine: 'cloud',
@@ -367,6 +370,19 @@ describe('settingsSchema', () => {
       settingsSchema.parse({ aiSummariesCloudModel: { configId: '', modelId: 'gpt-5.4-nano' } })
         .aiSummariesCloudModel,
     ).toBeNull()
+    // A speech model is a name; anything else reads as automatic.
+    expect(
+      settingsSchema.parse({ podcastSpeechModel: '  lfm3-audio:latest ' }).podcastSpeechModel,
+    ).toBe('lfm3-audio:latest')
+    expect(settingsSchema.parse({ podcastSpeechModel: '' }).podcastSpeechModel).toBeNull()
+    expect(
+      settingsSchema.parse({
+        podcastSpeechModel: { baseUrl: 'http://localhost:11434/v1', model: 'x' },
+      }).podcastSpeechModel,
+    ).toBeNull()
+    expect(settingsSchema.parse({ podcastRetentionDays: 0 }).podcastRetentionDays).toBe(14)
+    expect(settingsSchema.parse({ podcastRetentionDays: 2.5 }).podcastRetentionDays).toBe(14)
+    expect(settingsSchema.parse({ podcastRetentionDays: 30 }).podcastRetentionDays).toBe(30)
     expect(settingsSchema.parse({ transcriptionFormat: 'yes' }).transcriptionFormat).toBe(true)
     expect(settingsSchema.parse({ transcriptionFormat: 0 }).transcriptionFormat).toBe(true)
     expect(settingsSchema.parse({ transcriptionPrompt: 42 }).transcriptionPrompt).toBe('')
@@ -468,6 +484,9 @@ describe('settingsSchema', () => {
       aiSummariesCloudConsent: null,
       aiSummariesCloudConfirmed: false,
       localOcrProviderId: null,
+      podcastScriptModel: null,
+      podcastSpeechModel: null,
+      podcastRetentionDays: 14,
       transcriptionFormat: true,
       transcriptionPrompt: '',
       transcriptionEngine: 'cloud',

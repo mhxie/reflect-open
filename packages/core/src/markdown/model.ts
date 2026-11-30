@@ -122,6 +122,13 @@ export const frontmatterSchema = z.looseObject({
    */
   pinned: z.preprocess(coercePinned, z.union([z.boolean(), z.number()])).default(false),
   /**
+   * Keep this note's podcast audio: the Mac app exempts it from the audio's
+   * expiry. The flag travels with the note to every device; a device that
+   * cannot make the audio ignores it. Absent, or anything but `true`, means
+   * not kept.
+   */
+  podcast: z.boolean().optional().catch(undefined),
+  /**
    * The published GitHub Gist block. A hand-mangled block degrades to
    * "never published" (`.catch`) rather than an unreadable note; the next
    * publish then creates a fresh gist and rewrites it whole.

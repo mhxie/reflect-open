@@ -73,6 +73,7 @@ import {
   createNoteSummaryService,
   type NoteSummaryService,
 } from './capture/note-summary-service.ts'
+import { createPodcastService, type PodcastService } from './podcast/podcast-service.ts'
 import { createRecorderService, type RecorderService } from './recordings/recorder-service.ts'
 import { createRecordingService, type RecordingService } from './recordings/recording-service.ts'
 import { createAudioMemoService, type AudioMemoService } from './audio/audio-memo-service.ts'
@@ -567,6 +568,10 @@ export interface CoreServices {
    */
   readonly noteSummaries: NoteSummaryService
   /**
+   * A note as a two-host podcast, written and voiced by on-device models and cached per note.
+   */
+  readonly podcasts: PodcastService
+  /**
    * Autocomplete candidates for `#` tags and `[[` wiki targets.
    */
   readonly suggestions: SuggestionService
@@ -800,6 +805,7 @@ export const coreServiceFactories = {
   recorder: createRecorderService,
   recordings: createRecordingService,
   noteSummaries: createNoteSummaryService,
+  podcasts: createPodcastService,
   wiki: createWikiService,
 }
 
@@ -1333,6 +1339,20 @@ export function composeCoreServices(
     progress,
   }
   const icloudDownloadDeps: ICloudDownloadServiceDeps = { icloudNative, activity, clock, logger }
+  const podcasts = create.podcasts({
+    ipc,
+    graphSession,
+    settings,
+    aiProviderConfig,
+    aiCredentials,
+    onDeviceModels,
+    onDeviceHttp,
+    languageModel,
+    noteFile,
+    clock,
+    logger,
+    platform,
+  })
   const services: CoreServices = {
     ipc,
     logger,
@@ -1449,6 +1469,7 @@ export function composeCoreServices(
       path,
       id,
       graphSession,
+      podcasts,
     }),
     noteRows,
     today,
@@ -1578,6 +1599,7 @@ export function composeCoreServices(
       graphSession,
       logger,
     }),
+    podcasts,
     personNotes,
     suggestions,
     retrieval,

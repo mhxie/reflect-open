@@ -213,6 +213,19 @@ export const queryKeys = {
   },
   /** The models installed in the Ollama server on this Mac; not graph data. */
   ollamaModels: ['ollama-models'] as const,
+  /** The speech models installed in the Ollama server on this Mac; not graph data. */
+  ollamaSpeechModels: ['ollama-speech-models'] as const,
+  podcast: {
+    all: ['podcast'] as const,
+    /**
+     * A note's cached episode. `revision` is the podcast service's cache
+     * revision and `savedAt` the note's last save, so the answer is asked
+     * again when either moves.
+     */
+    episode(generation: number | null, path: string | null, revision: number, savedAt: number) {
+      return [...this.all, generation, 'episode', path, revision, savedAt] as const
+    },
+  },
   iap: {
     all: ['iap'] as const,
     products: ['iap', 'products'] as const,

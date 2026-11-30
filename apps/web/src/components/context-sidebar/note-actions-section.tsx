@@ -16,6 +16,7 @@ import { toggleNotePrivate } from '@/lib/note-privacy-toast.ts'
 import { useCoreServices } from '@/services/services-provider.tsx'
 import { NoteActionButton } from './note-action-button.tsx'
 import { NoteGistAction } from './note-gist-action.tsx'
+import { NotePodcastAction } from './note-podcast-action.tsx'
 import { NoteTrashAction } from './note-trash-action.tsx'
 import { SidebarSection } from './sidebar-section.tsx'
 
@@ -43,7 +44,8 @@ const UNREADABLE_LABELS = {
 
 /**
  * "Note actions" as a context-sidebar section: mouse-reachable counterparts
- * to the note-scoped commands — pin/unpin and the `private` flag. Shared by
+ * to the note-scoped commands — pin/unpin, the `private` flag, and listening
+ * to the note as a podcast. Shared by
  * the daily and note context sidebars; dailies are valid targets for both.
  * Pin reads the pinned shelf and privacy reads the note row, both with the
  * note-row overlay every entrypoint writes merged over them; a note whose
@@ -108,6 +110,7 @@ export function NoteActionsSection({
           }
         />
       )}
+      <NotePodcastAction path={path} />
       {localOnly ? null : <NoteGistAction path={path} keybinding={GIST_KEYBINDING} />}
       {showTrash ? <NoteTrashAction path={path} /> : null}
     </SidebarSection>

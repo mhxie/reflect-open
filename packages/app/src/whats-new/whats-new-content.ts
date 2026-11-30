@@ -26,6 +26,12 @@ const MENUS_BODY =
 export const WHATS_NEW: Readonly<Record<string, readonly WhatsNewItem[]>> = {
   '0.19.0': [
     {
+      id: 'note-podcasts',
+      title: 'Listen to a note',
+      body: 'Turn a note into a two-host conversation with Ollama models on your Mac, and play it from the sidebar.',
+      platforms: ['darwin'],
+    },
+    {
       id: 'claude-fable-5-2',
       title: 'New AI models',
       body: 'New AI models: Claude Fable 5.2, Gemini 4 Hydrogen, and Gemini 4 Carbon.',
