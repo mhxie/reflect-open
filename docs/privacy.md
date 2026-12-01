@@ -88,11 +88,9 @@ reads currently return unsupported.
   is stored, and the title call still gets it.
 - **When:** when you record a memo, and on retry for memos still awaiting transcription.
 - **On-device engine (macOS):** choosing *On this Mac* in Settings transcribes with a
-  Whisper or Qwen3-ASR model running locally on Metal; the recording never leaves the
-  device. The model downloads **from Hugging Face** when you ask for it (0.6–4.7 GB),
-  carrying no user data; Qwen3-ASR models download at a revision pinned in the app. While *Check for model updates* is on (the default), Reflect asks Hugging
-  Face at most once a day whether a downloaded Whisper model has newer weights; that request
-  carries no user data either, and newer weights install only when you accept them.
+  Qwen3-ASR model running locally on Metal; the recording never leaves the
+  device. The model downloads **from Hugging Face** when you ask for it (1.9 or 4.7 GB),
+  at a revision pinned in the app, carrying no user data.
   Nothing else leaves the device either: on-device memos skip the text-model pass,
   keeping the raw transcript and a title taken from its first words.
 
@@ -158,12 +156,10 @@ summarized usually isn't sent again.
 
 ## Semantic search (off by default)
 
-- Embeddings are computed **on-device** (bundled ONNX runtime, using the model
-  chosen in Settings → Search) and stored in `.reflect/`. Note content never leaves
-  the machine for embedding.
-- Enabling it downloads the chosen model (91 MB or 1.3 GB) **from Hugging Face, once**;
-  choosing another model downloads that one. These requests carry no user data;
-  models are cached locally afterwards.
+- Embeddings are computed **on-device** (bundled llama.cpp, EmbeddingGemma 300M) and stored
+  in `.reflect/`. Note content never leaves the machine for embedding.
+- Enabling it downloads the model (~330 MB) **from Hugging Face, once**. The request carries no
+  user data; the model is cached locally afterwards.
 - Not available on Intel Macs or iOS, which have no embedding runtime.
 
 ## Backup & sync (off until you connect)

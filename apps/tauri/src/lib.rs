@@ -35,8 +35,8 @@ mod skill;
 mod wake;
 mod windows;
 
-// On-device transcription needs whisper.cpp on Metal, so only macOS carries
-// the real module; every other target answers `unsupported`.
+// On-device transcription runs on Metal, so only macOS carries the real
+// module; every other target answers `unsupported`.
 #[cfg(target_os = "macos")]
 mod local_transcription;
 #[cfg(not(target_os = "macos"))]
@@ -209,8 +209,6 @@ macro_rules! desktop_handler {
             local_transcription::local_transcription_download,
             local_transcription::local_transcription_delete,
             local_transcription::local_transcription_transcribe,
-            local_transcription::local_transcription_check_updates,
-            local_transcription::local_transcription_skip_update,
             recorder::recorder_status,
             recorder::recorder_start,
             recorder::recorder_stop,
@@ -229,8 +227,6 @@ macro_rules! desktop_handler {
 }
 
 pub fn run() {
-    #[cfg(target_os = "macos")]
-    local_transcription::prepare_process_environment();
     let builder = tauri::Builder::default();
 
     // Single-instance must be the first plugin so a second launch is caught

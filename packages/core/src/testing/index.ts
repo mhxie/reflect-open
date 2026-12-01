@@ -59,15 +59,15 @@ export {
   type TestNote,
 } from './database.ts'
 export {
+  TEST_EMBED_DIMENSIONS,
+  TEST_EMBED_MODEL,
   createTestEmbeddingIndexService,
   createTestEmbeddingRuntimeService,
   createTestRetrievalService,
   createTestSemanticSearchService,
-  type TestEmbedRequest,
   type TestEmbeddingApply,
   type TestEmbeddingIndexService,
   type TestEmbeddingIndexServiceOptions,
-  type TestEmbeddingPrepare,
   type TestEmbeddingRemove,
   type TestEmbeddingRuntimeService,
   type TestEmbeddingRuntimeServiceOptions,

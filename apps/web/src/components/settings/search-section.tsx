@@ -1,14 +1,9 @@
 import { APP_COMMANDS } from '@reflect/app'
 import { useMemo, type ReactElement, type ReactNode } from 'react'
 import { Sparkles } from 'lucide-react'
-import { formatModelSize, semanticModel } from '@reflect/core'
 import { InlineAlert } from '@/components/inline-alert.tsx'
 import { useEmbedStatus } from '@/lib/use-embed-status.ts'
-import {
-  useSemanticSearchEnabled,
-  useSettingsService,
-  useSettingsStore,
-} from '@/providers/settings-provider.tsx'
+import { useSemanticSearchEnabled, useSettingsService } from '@/providers/settings-provider.tsx'
 import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
 import { useStore } from '@/lib/use-store.ts'
 import { DescribeAssetsField } from './describe-assets-field.tsx'
@@ -17,20 +12,17 @@ import { ModelDownloadProgress } from './model-download-progress.tsx'
 import { RebuildIndexField } from './rebuild-index-field.tsx'
 import { SettingsSection } from './section.tsx'
 import { SemanticIndexProgressBar } from './semantic-index-progress-bar.tsx'
-import { SemanticModelField } from './semantic-model-field.tsx'
 
 const PALETTE_BINDING = APP_COMMANDS['palette.open'].keybinding
 
 /**
- * The search settings: the semantic-search opt-in (Plan 09), its model, and
- * the index rebuild action. Enabling semantic search persists
- * `semanticSearchEnabled`; EmbeddingsSync reacts by loading the chosen model,
- * whose first download streams through this section as a progress bar (the
- * `embed:status` events carry byte counts), and so does the embedding pass
- * that follows a model switch.
+ * The search settings: the semantic-search opt-in (Plan 09) and the index
+ * rebuild action. Enabling semantic search persists `semanticSearchEnabled`;
+ * EmbeddingsSync reacts by loading the model, and the first load's
+ * download streams through this section as a progress bar (the `embed:status`
+ * events carry byte counts), and so does the embedding pass that follows.
  */
 export function SearchSection(): ReactElement {
-  const settings = useSettingsStore()
   const semanticSearchEnabled = useSemanticSearchEnabled()
   const settingsService = useSettingsService()
   const status = useEmbedStatus()
@@ -72,7 +64,7 @@ export function SearchSection(): ReactElement {
         <div className="flex items-center justify-between gap-4">
           <span className="flex items-center gap-2 text-xs text-text-muted">
             <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />
-            Model downloaded ({semanticModel(status.model).label})
+            Model downloaded ({status.model})
           </span>
           <button
             type="button"
@@ -114,17 +106,14 @@ export function SearchSection(): ReactElement {
     )
   }
 
-  const model = semanticModel(settings.semanticModel)
   return (
     <SettingsSection id="search">
       <SettingsField
         legend="Semantic search"
-        description={`Find notes by meaning, not just keywords — smarter ${keymap.formatLabel(PALETTE_BINDING)} results and related notes. Runs entirely on this device; enabling downloads ${model.label} (${formatModelSize(model.sizeBytes)}) once.`}
+        description={`Find notes by meaning, not just keywords — smarter ${keymap.formatLabel(PALETTE_BINDING)} results and related notes. Runs entirely on this device; enabling downloads a model (~330 MB) once.`}
       >
         <div className="mt-3">{control}</div>
       </SettingsField>
-      {/* The model is a choice within semantic search, offered once it's on. */}
-      {settings.semanticSearchEnabled ? <SemanticModelField /> : null}
       <DescribeAssetsField />
       <RebuildIndexField />
     </SettingsSection>

@@ -53,18 +53,3 @@ pub async fn local_transcription_transcribe(
     let _ = (request, graph, state);
     Err(unsupported())
 }
-
-#[tauri::command]
-pub async fn local_transcription_check_updates(
-    model: String,
-    force: bool,
-) -> AppResult<Unavailable> {
-    let _ = (model, force);
-    Err(unsupported())
-}
-
-#[tauri::command]
-pub fn local_transcription_skip_update(etag: String) -> AppResult<()> {
-    let _ = etag;
-    Err(unsupported())
-}

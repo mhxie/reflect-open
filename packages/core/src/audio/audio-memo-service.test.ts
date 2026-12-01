@@ -920,7 +920,7 @@ describe('AudioMemoService.openSession', () => {
       'Download the on-device transcription model in Settings to record audio memos',
     )
 
-    localTranscription.setStatus('large-v3-turbo', { status: 'ready' })
+    localTranscription.setStatus('qwen3-asr-1.7b', { status: 'ready' })
     await flush()
 
     expect(session.get()).toMatchObject({ available: true, unavailableReason: null })
@@ -936,7 +936,7 @@ describe('AudioMemoService.openSession', () => {
     settings.update({ transcriptionEngine: 'local' })
     await flush()
 
-    expect(status).toHaveBeenCalledWith('large-v3-turbo')
+    expect(status).toHaveBeenCalledWith('qwen3-asr-1.7b')
     expect(session.get()).toMatchObject({ available: true, unavailableReason: null })
   })
 

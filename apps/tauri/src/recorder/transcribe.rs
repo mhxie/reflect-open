@@ -13,7 +13,7 @@ use super::audio_file::{SAMPLE_RATE, Stereo, read_part};
 use super::echo::{self, EchoOutcome};
 use super::session::SessionManifest;
 use crate::local_transcription::LocalModel;
-use crate::local_transcription::engine::TranscriptSegment;
+use crate::local_transcription::segments::TranscriptSegment;
 
 /// Both sides of one recording, timed from its start.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -39,8 +39,6 @@ pub struct ModelChoice<'a> {
     pub id: &'a str,
     /// Spoken languages, see `local_transcription::spoken_languages`.
     pub languages: &'a [String],
-    /// Vocabulary hint: the user's prompt plus the meeting's names, if any.
-    pub prompt: Option<&'a str>,
 }
 
 pub fn transcribe(
@@ -112,7 +110,7 @@ fn transcribe_channel(
 ) -> Result<Vec<TranscriptSegment>, String> {
     Ok(choice
         .model
-        .transcribe_regions(samples, choice.languages, choice.prompt)?
+        .transcribe_regions(samples, choice.languages)?
         .into_iter()
         .map(|segment| TranscriptSegment {
             start_ms: offset_ms + segment.start_ms,
@@ -132,13 +130,12 @@ mod tests {
     /// way to inspect Me/Them labeling and echo handling on actual audio.
     #[test]
     #[ignore = "needs real audio and a model: REFLECT_RECORDING_TEST_AUDIO=recording.m4a \
-                REFLECT_WHISPER_TEST_MODEL=/path/to/ggml-*.bin (or a Qwen3-ASR snapshot dir)"]
+                REFLECT_TRANSCRIPTION_TEST_MODEL=/path/to/a/Qwen3-ASR/snapshot"]
     fn transcribes_a_real_recording() {
-        crate::local_transcription::prepare_process_environment();
         let audio =
             std::env::var("REFLECT_RECORDING_TEST_AUDIO").expect("REFLECT_RECORDING_TEST_AUDIO");
-        let model =
-            std::env::var("REFLECT_WHISPER_TEST_MODEL").expect("REFLECT_WHISPER_TEST_MODEL");
+        let model = std::env::var("REFLECT_TRANSCRIPTION_TEST_MODEL")
+            .expect("REFLECT_TRANSCRIPTION_TEST_MODEL");
         let path = Path::new(&audio);
         let stereo = match read_part(path) {
             Ok(stereo) => stereo,
@@ -150,17 +147,9 @@ mod tests {
                 }
             }
         };
-        // A Qwen3-ASR snapshot directory selects that engine instead.
-        let model = if Path::new(&model).is_dir() {
-            LocalModel::Qwen {
-                engine: crate::local_transcription::qwen::QwenEngine::default(),
-                dir: model.into(),
-            }
-        } else {
-            LocalModel::Whisper {
-                engine: crate::local_transcription::engine::Engine::default(),
-                path: model.into(),
-            }
+        let model = LocalModel {
+            engine: crate::local_transcription::qwen::QwenEngine::default(),
+            dir: model.into(),
         };
         // Comma-separated ISO 639 codes, e.g. `en,zh`.
         let languages: Vec<String> = std::env::var("REFLECT_RECORDING_TEST_LANGUAGES")
@@ -170,7 +159,6 @@ mod tests {
             model: &model,
             id: "test",
             languages: &crate::local_transcription::spoken_languages(languages),
-            prompt: None,
         };
         let mut transcript = RecordingTranscript {
             model: choice.id.to_string(),

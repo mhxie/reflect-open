@@ -3,7 +3,7 @@ import type { LocalTranscriptionModelId } from './local-transcription-models.ts'
 
 /**
  * On-device transcription (the Rust `local_transcription` module, macOS
- * only): Whisper and Qwen3-ASR models downloaded on demand into app data.
+ * only): Qwen3-ASR models downloaded on demand into app data.
  * Recordings are read in place from the graph and never leave the device.
  */
 
@@ -57,21 +57,6 @@ export const localTranscriptSchema = z.discriminatedUnion('outcome', [
 ])
 export type LocalTranscript = z.infer<typeof localTranscriptSchema>
 
-/**
- * What an upstream check found; empty when nothing is new or it was throttled.
- */
-export const localModelUpdateReportSchema = z.object({
-  /**
-   * A newer revision of the selected model's own file.
-   */
-  revision: z.object({ etag: z.string(), sizeBytes: z.number().int().nonnegative() }).nullable(),
-  /**
-   * Newer model generations upstream, each reported once.
-   */
-  generations: z.array(z.string()),
-})
-export type LocalModelUpdateReport = z.infer<typeof localModelUpdateReportSchema>
-
 export interface TranscribeLocallyInput {
   /**
    * Graph-relative path under `audio-memos/`.
@@ -87,7 +72,8 @@ export interface TranscribeLocallyInput {
    */
   languages: readonly string[]
   /**
-   * User transcription hint, used as the model's initial prompt.
+   * User transcription hint. The on-device model takes none, so it is sent
+   * and unused.
    */
   prompt: string
 }

@@ -46,7 +46,7 @@ pub use change::{ChangeKind, FileChange};
 #[cfg(feature = "codegen")]
 pub use chrome::*;
 pub use contacts::{ContactMatch, ContactsAuthorization};
-pub use embed::{EmbedProgress, EmbedStatus, TextRole};
+pub use embed::{EmbedProgress, EmbedStatus};
 pub use error::{AppError, AppResult};
 pub use ffi::{AssetResolveReply, ByteRange, CoreStartConfig};
 pub use file_meta::{ExternalAvailability, FileMeta};

@@ -1,4 +1,4 @@
-//! Decode a recording to whisper.cpp's input: 16 kHz float PCM, one track per
+//! Decode a recording to the speech model's input: 16 kHz float PCM, one track per
 //! recorded channel. WebM, which WebKit's MediaRecorder writes (Opus), goes
 //! through symphonia and libopus, which decodes at 16 kHz directly; anything
 //! else (m4a/AAC, WAV) goes through AudioToolbox's ExtAudioFile, whose
@@ -31,7 +31,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::default::formats::MkvReader;
 use symphonia_adapter_libopus::OpusDecoder;
 
-/// The sample rate whisper.cpp expects.
+/// The sample rate the speech model expects.
 pub const SAMPLE_RATE: u32 = 16_000;
 
 /// Frames pulled per `ExtAudioFileRead`.

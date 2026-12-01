@@ -50,10 +50,14 @@ pub fn search_socket_path(root: &std::path::Path) -> Result<std::path::PathBuf, 
     Ok(path)
 }
 
+/// The vector width of `embedding_vectors`. A new width needs a migration
+/// that recreates the table, like 0031.
+pub const EMBEDDING_DIMS: usize = 256;
+
 /// `user_version` after every migration has run. Read-only consumers compare
 /// this against `PRAGMA user_version` to detect an index written by a newer
 /// (or older) app than they were built for.
-pub const LATEST_SCHEMA_VERSION: usize = 30;
+pub const LATEST_SCHEMA_VERSION: usize = 31;
 
 /// The oldest schema version whose app can still use an index at
 /// [`LATEST_SCHEMA_VERSION`]. An app that finds a newer index uses it
@@ -188,6 +192,8 @@ mod schema {
             up(include_str!("../migrations/0029_note_summary.sql")),
             // Upstream's 0024; see the file for an index that has the table already.
             up(include_str!("../migrations/0030_note_visits.sql")),
+            // Upstream's 0025.
+            up(include_str!("../migrations/0031_embedding_gemma.sql")),
         ])
     });
 
@@ -622,7 +628,16 @@ mod schema {
                      INSERT INTO embedding_chunks(id, note_path, pos_from, pos_to, text, content_hash, model_id)
                        VALUES (1, 'notes/a.md', 0, 4, 'body', 'hash', 'all-MiniLM-L6-v2');",
                 ).unwrap();
-                let vector = format!("[{}]", ["0.25"; 384].join(","));
+                // Migration 0031 empties the embedding tables of an older index
+                // (the vectors are derived, and embedded again); one already at
+                // the latest version keeps them.
+                let embedded_before = version < crate::LATEST_SCHEMA_VERSION;
+                let width = if embedded_before {
+                    384
+                } else {
+                    crate::EMBEDDING_DIMS
+                };
+                let vector = format!("[{}]", vec!["0.25"; width].join(","));
                 conn.execute(
                     "INSERT INTO embedding_vectors(rowid, embedding) VALUES (1, ?1)",
                     [vector],
@@ -657,14 +672,21 @@ mod schema {
                     i64::from(!upstream)
                 );
                 conn.execute("INSERT INTO tasks(note_path, ast_path, markdown, checked) VALUES ('notes/a.md', '[0]', 'task', 0)", []).unwrap();
-                let after: Vec<u8> = conn
+                let after: Option<Vec<u8>> = conn
                     .query_row(
                         "SELECT embedding FROM embedding_vectors WHERE rowid = 1",
                         [],
                         |row| row.get(0),
                     )
+                    .optional()
                     .unwrap();
-                assert_eq!(after, before);
+                assert_eq!(after, (!embedded_before).then_some(before));
+                let chunks: i64 = conn
+                    .query_row("SELECT count(*) FROM embedding_chunks", [], |row| {
+                        row.get(0)
+                    })
+                    .unwrap();
+                assert_eq!(chunks, i64::from(!embedded_before));
                 assert_eq!(
                     crate::read_user_version(&conn).unwrap(),
                     crate::LATEST_SCHEMA_VERSION
@@ -684,7 +706,6 @@ mod schema {
                         "SELECT user_text FROM chat_messages WHERE id = 'm1'",
                         "hello",
                     ),
-                    ("SELECT text FROM embedding_chunks WHERE id = 1", "body"),
                     (
                         "SELECT value FROM index_meta WHERE key = 'local_only_folders'",
                         "[\"secure\"]",

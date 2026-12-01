@@ -3,6 +3,7 @@ import { createGraphSession, type GraphRole } from '../graph/graph-session.ts'
 import { isLocalOnlyPath, type LocalOnlyFolders } from '../graph/local-only.ts'
 import {
   createTestDatabaseService,
+  TEST_EMBED_MODEL,
   createTestEmbeddingIndexService,
   createTestEmbeddingRuntimeService,
   createTestGraphSessionService,
@@ -24,25 +25,21 @@ import type {
   EmbeddingBackfillResult,
 } from './embedding-index-service.ts'
 import type { EmbedStatus } from './embedding-runtime-service.ts'
-import type { SemanticModelId } from './models.ts'
 import type { RetrievalHit } from './retrieval-service.ts'
 import type { SemanticIndexProgress, SemanticSearchService } from './semantic-search-service.ts'
 import { sleep } from '@ocavue/utils'
 
-const MODEL = 'all-MiniLM-L6-v2'
-const GEMMA = 'embeddinggemma-300m'
-const READY: EmbedStatus = { status: 'ready', model: MODEL, dims: 384 }
+const READY: EmbedStatus = { status: 'ready', model: TEST_EMBED_MODEL }
 const GRAPH = { root: '/g', name: 'g', generation: 1 }
 const BACKFILL_ACTIVITY = 'Embedding notes for semantic search'
 
 /**
- * One edge of a native activity hold, with how far the refit and the
- * embedding had come at that moment.
+ * One edge of a native activity hold, with how far the embedding had come at
+ * that moment.
  */
 interface ActivityEvent {
   readonly event: 'begin' | 'end'
   readonly reason: string
-  readonly refits: number
   readonly embedded: number
 }
 
@@ -62,7 +59,6 @@ function graphNotes(count: number): TestNote[] {
  */
 async function setup(options?: {
   enabled?: boolean
-  model?: SemanticModelId
   status?: EmbedStatus
   legacyOptIn?: string
   role?: GraphRole
@@ -78,7 +74,6 @@ async function setup(options?: {
   const progress = createTestProgressPort()
   const settings = createTestSettingsService({
     semanticSearchEnabled: options?.enabled ?? true,
-    ...(options?.model === undefined ? {} : { semanticModel: options.model }),
   })
   await settings.whenLoaded()
   const storage = createTestStorageService(
@@ -134,7 +129,6 @@ async function setup(options?: {
     activity.push({
       event,
       reason,
-      refits: embeddingIndex.prepares().length,
       embedded: embeddingIndex.applied().length,
     })
   }
@@ -229,19 +223,8 @@ describe('start', () => {
     const stop = semanticSearch.start()
     await vi.waitFor(() => expect(embeddingIndex.follows()).toHaveLength(1))
 
-    expect(runtime.ensuredModels()).toEqual([MODEL])
-    expect(embeddingIndex.follows()).toEqual([{ generation: 7, modelId: MODEL }])
-    stop()
-  })
-
-  it('refits the vector table to the loaded model before backfilling', async () => {
-    const { semanticSearch, embeddingIndex, activity } = await setup({ notes: 2 })
-
-    const stop = semanticSearch.start()
-    await vi.waitFor(() => expect(activity).toHaveLength(2))
-
-    expect(embeddingIndex.prepares()).toEqual([{ model: MODEL, dims: 384, generation: 7 }])
-    expect(activity[0]).toMatchObject({ event: 'begin', refits: 1 })
+    expect(runtime.ensureCalls()).toBe(1)
+    expect(embeddingIndex.follows()).toEqual([{ generation: 7, modelId: TEST_EMBED_MODEL }])
     stop()
   })
 
@@ -252,8 +235,8 @@ describe('start', () => {
     await vi.waitFor(() => expect(activity).toHaveLength(2))
 
     expect(activity).toEqual([
-      { event: 'begin', reason: BACKFILL_ACTIVITY, refits: 1, embedded: 0 },
-      { event: 'end', reason: BACKFILL_ACTIVITY, refits: 1, embedded: 2 },
+      { event: 'begin', reason: BACKFILL_ACTIVITY, embedded: 0 },
+      { event: 'end', reason: BACKFILL_ACTIVITY, embedded: 2 },
     ])
     stop()
   })
@@ -304,7 +287,7 @@ describe('start', () => {
     expect(embeddingIndex.follows()).toEqual([])
 
     indexLifecycle.setProgress('live')
-    expect(embeddingIndex.follows()).toEqual([{ generation: 7, modelId: MODEL }])
+    expect(embeddingIndex.follows()).toEqual([{ generation: 7, modelId: TEST_EMBED_MODEL }])
     stop()
   })
 
@@ -320,8 +303,8 @@ describe('start', () => {
 
     indexLifecycle.setProgress('live')
     expect(embeddingIndex.follows()).toEqual([
-      { generation: 7, modelId: MODEL },
-      { generation: 7, modelId: MODEL },
+      { generation: 7, modelId: TEST_EMBED_MODEL },
+      { generation: 7, modelId: TEST_EMBED_MODEL },
     ])
     stop()
   })
@@ -364,28 +347,7 @@ describe('start', () => {
 
     // The download ends: the backfill and the follow start by themselves.
     runtime.setStatus(READY)
-    expect(embeddingIndex.follows()).toEqual([{ generation: 7, modelId: MODEL }])
-    stop()
-  })
-
-  it('switches to the configured model instead of embedding with another', async () => {
-    const { semanticSearch, runtime, embeddingIndex } = await setup({ model: GEMMA })
-
-    const stop = semanticSearch.start()
-    await vi.waitFor(() => expect(runtime.get()).toEqual(READY))
-    await flush()
-
-    // Only ever the configured model is asked for; the loaded one writes nothing.
-    expect([...new Set(runtime.ensuredModels())]).toEqual([GEMMA])
-    expect(embeddingIndex.prepares()).toEqual([])
-    expect(embeddingIndex.follows()).toEqual([])
-
-    // The switch lands: the table refits to the new model's width and re-embeds.
-    runtime.setStatus({ status: 'ready', model: GEMMA, dims: 768 })
-    expect(embeddingIndex.follows()).toEqual([{ generation: 7, modelId: GEMMA }])
-    await vi.waitFor(() => {
-      expect(embeddingIndex.prepares()).toEqual([{ model: GEMMA, dims: 768, generation: 7 }])
-    })
+    expect(embeddingIndex.follows()).toEqual([{ generation: 7, modelId: TEST_EMBED_MODEL }])
     stop()
   })
 
@@ -439,8 +401,8 @@ describe('start', () => {
     graphSession.setState({ indexGeneration: 8 })
 
     expect(embeddingIndex.follows()).toEqual([
-      { generation: 7, modelId: MODEL },
-      { generation: 8, modelId: MODEL },
+      { generation: 7, modelId: TEST_EMBED_MODEL },
+      { generation: 8, modelId: TEST_EMBED_MODEL },
     ])
     // The first follow is over: a late batch of its generation is dropped.
     indexLifecycle.emitApplied([{ kind: 'remove', path: 'notes/a.md' }], 7)
@@ -477,13 +439,12 @@ describe('start', () => {
 })
 
 describe('retryFailedModel', () => {
-  it('re-kicks a failed load of the configured model', async () => {
+  it('re-kicks a failed model load', async () => {
     const { semanticSearch, runtime } = await setup({
-      model: GEMMA,
       status: { status: 'failed', message: 'offline' },
     })
     await semanticSearch.retryFailedModel()
-    expect(runtime.ensuredModels()).toEqual([GEMMA])
+    expect(runtime.ensureCalls()).toBe(1)
   })
 
   it('is a no-op for any other status', async () => {
@@ -494,15 +455,6 @@ describe('retryFailedModel', () => {
 })
 
 describe('ensureModel', () => {
-  it('loads the configured model', async () => {
-    const { semanticSearch, runtime } = await setup({
-      model: GEMMA,
-      status: { status: 'unsupported' },
-    })
-    await semanticSearch.ensureModel()
-    expect(runtime.ensuredModels()).toEqual([GEMMA])
-  })
-
   it('resolves at once when the platform has no embedding runtime', async () => {
     const { semanticSearch } = await setup({ status: { status: 'unsupported' } })
     await expect(semanticSearch.ensureModel()).resolves.toEqual({ status: 'unsupported' })
@@ -569,8 +521,8 @@ describe('after an index rebuild', () => {
 
     // index_clear wiped the embedding tables; each rebuild repopulates them once.
     expect(embeddingIndex.backfills()).toEqual([
-      { generation: 7, modelId: MODEL },
-      { generation: 7, modelId: MODEL },
+      { generation: 7, modelId: TEST_EMBED_MODEL },
+      { generation: 7, modelId: TEST_EMBED_MODEL },
     ])
   })
 

@@ -28,26 +28,14 @@ export const embedStatusSchema = z.discriminatedUnion('status', [
     status: z.literal('loading'),
     progress: embedProgressSchema.optional(),
   }),
-  z.object({
-    status: z.literal('ready'),
-    model: z.string(),
-    /**
-     * The width the model's vectors (and so the vector table) have.
-     */
-    dims: z.number().int().positive(),
-  }),
+  z.object({ status: z.literal('ready'), model: z.string() }),
   z.object({ status: z.literal('failed'), message: z.string() }),
   z.object({ status: z.literal('unsupported') }),
 ])
 export type EmbedStatus = z.infer<typeof embedStatusSchema>
 
-const vectorsSchema = z.array(z.array(z.number()))
-
-/**
- * What a text is embedded as: a search query and a stored passage take the
- * different prefixes the model was trained with.
- */
-export type EmbedTextRole = 'query' | 'passage'
+const vectorSchema = z.array(z.number())
+const vectorsSchema = z.array(vectorSchema)
 
 /**
  * The local embedding model (Plan 09): download, load, status, and text
@@ -61,30 +49,30 @@ export interface EmbeddingRuntimeService extends Store<EmbedStatus> {
    */
   status(): Promise<EmbedStatus>
   /**
-   * Load `model` (downloading on first use; the runtime's default when
-   * absent), replacing any other loaded model. Resolves with the outcome, or
+   * Load (downloading on first use) the model. Resolves with the outcome, or
    * with `loading` when another caller's load is in flight.
    */
-  ensure(model?: string): Promise<EmbedStatus>
+  ensure(): Promise<EmbedStatus>
   /**
    * Resolve once the runtime leaves `uninitialized` / `loading`, starting
    * from `initial` (usually what {@link ensure} returned).
    */
   awaitTerminalStatus(initial: EmbedStatus): Promise<EmbedStatus>
   /**
-   * Re-load a `failed` model (`model`, or the runtime's default) and resolve
-   * with the outcome; any other status resolves as is. A reload that throws
-   * resolves as `failed`.
+   * Re-load a `failed` model and resolve with the outcome; any other status
+   * resolves as is. A reload that throws resolves as `failed`.
    */
-  retry(model?: string): Promise<EmbedStatus>
+  retry(): Promise<EmbedStatus>
   /**
-   * Embed `texts` with the loaded model, as `role` (a stored passage by
-   * default). Rejects unless the status is `ready` and, when `model` is
-   * given, the loaded model is that one: a caller that read the model id
-   * before a switch must not get another model's vectors (of another width)
-   * under that id.
+   * Embed a search query into a unit vector. Rejects unless the status is
+   * `ready`.
    */
-  embedTexts(texts: readonly string[], role?: EmbedTextRole, model?: string): Promise<number[][]>
+  embedQuery(text: string): Promise<number[]>
+  /**
+   * Embed note chunks into unit vectors for storage, one per text. Rejects
+   * unless the status is `ready`.
+   */
+  embedDocuments(texts: readonly string[]): Promise<number[][]>
 }
 
 const STATUS_EVENT = 'embed:status'
@@ -126,10 +114,8 @@ class EmbeddingRuntimeServiceImpl implements EmbeddingRuntimeService {
     return this.#observe(await this.#deps.ipc.call('embed_status', {}, embedStatusSchema))
   }
 
-  async ensure(model?: string): Promise<EmbedStatus> {
-    return this.#observe(
-      await this.#deps.ipc.call('embed_ensure', { model: model ?? null }, embedStatusSchema),
-    )
+  async ensure(): Promise<EmbedStatus> {
+    return this.#observe(await this.#deps.ipc.call('embed_ensure', {}, embedStatusSchema))
   }
 
   async awaitTerminalStatus(initial: EmbedStatus): Promise<EmbedStatus> {
@@ -164,28 +150,24 @@ class EmbeddingRuntimeServiceImpl implements EmbeddingRuntimeService {
     })
   }
 
-  async retry(model?: string): Promise<EmbedStatus> {
+  async retry(): Promise<EmbedStatus> {
     const current = await this.status()
     if (current.status !== 'failed') {
       return current
     }
     try {
-      return await this.awaitTerminalStatus(await this.ensure(model))
+      return await this.awaitTerminalStatus(await this.ensure())
     } catch (cause) {
       return failedStatus(cause)
     }
   }
 
-  embedTexts(
-    texts: readonly string[],
-    role: EmbedTextRole = 'passage',
-    model?: string,
-  ): Promise<number[][]> {
-    return this.#deps.ipc.call(
-      'embed_texts',
-      { texts: [...texts], role, model: model ?? null },
-      vectorsSchema,
-    )
+  embedQuery(text: string): Promise<number[]> {
+    return this.#deps.ipc.call('embed_query', { text }, vectorSchema)
+  }
+
+  embedDocuments(texts: readonly string[]): Promise<number[][]> {
+    return this.#deps.ipc.call('embed_documents', { texts: [...texts] }, vectorsSchema)
   }
 
   readonly get = this.#status.get

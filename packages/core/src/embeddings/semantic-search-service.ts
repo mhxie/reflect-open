@@ -49,9 +49,7 @@ export interface SemanticIndexProgress {
  * model downloads from the network, so it is **opt-in**: the
  * `semanticSearchEnabled` setting is the persisted opt-in, and a started
  * service kicks the first download; later launches auto-load from the local
- * cache because the flag is set. Which model loads is the `semanticModel`
- * setting; choosing another one loads it and re-embeds the graph into a
- * vector table of its width. Acceptance: "first semantic use downloads the
+ * cache because the flag is set. Acceptance: "first semantic use downloads the
  * model with progress; later uses are instant."
  *
  * From its creation the service also re-embeds after each requested index
@@ -67,34 +65,33 @@ export interface SemanticSearchService {
   subscribe: (listener: () => void) => Unlisten
   /**
    * How far the running backfill has walked the graph's notes, or `null`
-   * when none runs: the search settings show it, so a model switch, which
-   * re-embeds every note, reads as progress rather than silence.
+   * when none runs: the search settings show it, so a pass that re-embeds
+   * every note (a new model, a rebuilt index) reads as progress rather than
+   * silence.
    */
   getIndexProgress: () => SemanticIndexProgress | null
   /**
    * Keep embeddings in sync with the open graph until the returned function
    * is called. Three jobs:
    *
-   * - load the configured model whenever `semanticSearchEnabled` is on and the
-   *   runtime is untouched or holds another model — at launch for users who
-   *   opted in earlier (the cache makes that instant), the moment the setting
-   *   flips on (the one place the first download starts), and when the model
-   *   setting changes. Deliberately not retried on `failed`: an automatic
-   *   loop would hammer a broken download — recovery rides the explicit
-   *   enable/retry actions instead (see
+   * - load the model whenever `semanticSearchEnabled` is on and the runtime is
+   *   untouched — at launch for users who opted in earlier (the cache makes
+   *   that instant) and the moment the setting flips on (the one place the
+   *   first download starts). Deliberately not retried on `failed`: an
+   *   automatic loop would hammer a broken download — recovery rides the
+   *   explicit enable/retry actions instead (see
    *   {@link SemanticSearchService.retryFailedModel});
-   * - once the configured model is `ready` and the index pass has settled,
-   *   refit the vector table to the model and run one incremental backfill
-   *   per (graph, model) (hash-skip makes this cheap when nothing changed),
+   * - once the model is `ready` and the index pass has settled, run one
+   *   incremental backfill per (graph, model) (hash-skip makes this cheap
+   *   when nothing changed),
    *   publishing its progress and holding the native activity, so a hidden
    *   window's re-embed is not throttled. The backfill reads the note list
    *   once, so a pass starting later tears it down, and the hash-skip makes
    *   the rerun after it cheap;
    * - follow the index: changed notes re-embed, deleted notes drop vectors.
    *
-   * Backfill and follow work need the runtime `ready` with the configured
-   * model *and* the setting on: until a switch lands, the previous model must
-   * not write vectors into the table; disabling semantic search pauses
+   * Backfill and follow work need the runtime `ready` *and* the setting on:
+   * disabling semantic search pauses
    * embedding work immediately (the loaded model just idles for the rest of
    * the session), and re-enabling catches up via the cheap hash-skip backfill.
    * Main window only: a secondary note window loading the model and
@@ -106,16 +103,15 @@ export interface SemanticSearchService {
    */
   start(): Unlisten
   /**
-   * Load (downloading if needed) the configured model. Resolves with the outcome.
+   * Load (downloading if needed) the model. Resolves with the outcome.
    */
   ensureModel(): Promise<EmbedStatus>
   /**
-   * Re-kick a `failed` load of the configured model; a no-op for every other
-   * status. The explicit enable actions (settings button, `semantic.enable`
-   * command) run this so opting back in after a failure retries the download
-   * — a started service itself only loads an `uninitialized` runtime (or one
-   * holding another model), because reacting to `failed` would loop a broken
-   * download forever.
+   * Re-kick a `failed` model load; a no-op for every other status. The
+   * explicit enable actions (settings button, `semantic.enable` command) run
+   * this so opting back in after a failure retries the download — a started
+   * service itself only loads an `uninitialized` runtime, because reacting to
+   * `failed` would loop a broken download forever.
    */
   retryFailedModel(): Promise<void>
   /**
@@ -143,8 +139,8 @@ export interface SemanticSearchServiceDeps {
   readonly logger: LoggerService
 }
 
-function selectSemanticSearchConfig(settings: Settings): string {
-  return `${settings.semanticSearchEnabled} ${settings.semanticModel}`
+function selectSemanticSearchEnabled(settings: Settings): boolean {
+  return settings.semanticSearchEnabled
 }
 
 class SemanticSearchServiceImpl implements SemanticSearchService {
@@ -215,33 +211,24 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
       if (stopped) {
         return
       }
-      const current = settings.get()
-      const enabled = current.semanticSearchEnabled && this.#mainWindow
-      const wanted = current.semanticModel
+      const enabled = settings.get().semanticSearchEnabled && this.#mainWindow
       const status = embeddingRuntime.get()
-      const loadedModel = status.status === 'ready' ? status.model : null
 
-      const nextLoadGate = `${enabled} ${status.status} ${loadedModel ?? ''} ${wanted}`
+      const nextLoadGate = `${enabled} ${status.status}`
       if (nextLoadGate !== loadGate) {
         loadGate = nextLoadGate
-        if (
-          enabled &&
-          (status.status === 'uninitialized' || (loadedModel !== null && loadedModel !== wanted))
-        ) {
+        if (enabled && status.status === 'uninitialized') {
           void this.ensureModel()
         }
       }
 
       // embed_apply/embed_remove are gated on the INDEX session generation, not
       // the file-write generation in GraphInfo — the counters are independent.
-      // Ready means ready with the configured model: until a switch lands,
-      // the previous model must not write vectors into the table.
       const { graph, indexGeneration: generation, session } = graphSession.get()
       const indexing = indexLifecycle.progress.get() === 'reconciling'
-      const loaded = status.status === 'ready' && status.model === wanted ? status : null
       const target =
         enabled &&
-        loaded !== null &&
+        status.status === 'ready' &&
         !indexing &&
         generation !== null &&
         graph !== null &&
@@ -249,8 +236,7 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
           ? {
               generation,
               fileGeneration: graph.generation,
-              modelId: loaded.model,
-              dims: loaded.dims,
+              modelId: status.model,
               root: graph.root,
             }
           : null
@@ -267,14 +253,13 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
                 generation: target.generation,
                 fileGeneration: target.fileGeneration,
                 modelId: target.modelId,
-                dims: target.dims,
                 localOnly: session.localOnly,
                 onProgress: (done, total) => {
                   if (done === total || done % PROGRESS_STEP === 0) {
                     this.#setProgress({ done, total })
                   }
                 },
-                // A switch re-embeds the whole graph, often with the window hidden.
+                // A first pass embeds the whole graph, often with the window hidden.
                 runBackfill: async (backfill): Promise<EmbeddingBackfillResult> => {
                   try {
                     return await nativeActivity.run(BACKFILL_ACTIVITY, backfill)
@@ -287,7 +272,7 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
     }
 
     const unlisteners = [
-      deriveStore(settings, selectSemanticSearchConfig).subscribe(react),
+      deriveStore(settings, selectSemanticSearchEnabled).subscribe(react),
       embeddingRuntime.subscribe(react),
       graphSession.subscribe(react),
       indexLifecycle.progress.subscribe(react),
@@ -309,11 +294,9 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
   }
 
   async ensureModel(): Promise<EmbedStatus> {
-    const { embeddingRuntime, settings } = this.#deps
+    const { embeddingRuntime } = this.#deps
     try {
-      return await embeddingRuntime.awaitTerminalStatus(
-        await embeddingRuntime.ensure(settings.get().semanticModel),
-      )
+      return await embeddingRuntime.awaitTerminalStatus(await embeddingRuntime.ensure())
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
       return { status: 'failed', message }
@@ -321,8 +304,7 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
   }
 
   async retryFailedModel(): Promise<void> {
-    const { embeddingRuntime, settings } = this.#deps
-    await embeddingRuntime.retry(settings.get().semanticModel)
+    await this.#deps.embeddingRuntime.retry()
   }
 
   similarNotes(path: string): Promise<RetrievalHit[]> {

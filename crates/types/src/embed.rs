@@ -1,6 +1,6 @@
 //! The embedding runtime's status.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// Byte counts for an active model download. Absent until the download
 /// starts (cache probing, or a cached model that skips downloading); after
@@ -23,7 +23,7 @@ pub struct EmbedProgress {
 pub enum EmbedStatus {
     /// No model loaded yet; `embed_ensure` will download/load it.
     Uninitialized,
-    /// Download/load in progress (first run downloads ~90MB). The runtime
+    /// Download/load in progress (the first run downloads the model). The runtime
     /// keeps the latest byte counts, so polls and `embed:status` events
     /// report the same progress.
     Loading {
@@ -31,22 +31,11 @@ pub enum EmbedStatus {
         #[cfg_attr(feature = "codegen", specta(type = EmbedProgress))]
         progress: Option<EmbedProgress>,
     },
-    /// `embed_texts` is ready; `model` is recorded per vector (rebuild key).
-    /// `dims` is the width the model's vector table must have.
-    Ready { model: String, dims: usize },
+    /// `embed_query` and `embed_documents` are ready; `model` is recorded per
+    /// vector (rebuild key).
+    Ready { model: String },
     /// Load failed; semantic search is unavailable (lexical still works).
     Failed { message: String },
     /// This platform or CPU has no embedding runtime.
     Unsupported,
-}
-
-/// Whether a text is a search query or a stored passage; the models that were
-/// trained with prefixes embed the two differently.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
-pub enum TextRole {
-    Query,
-    #[default]
-    Passage,
 }

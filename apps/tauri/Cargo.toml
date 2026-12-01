@@ -118,10 +118,9 @@ objc2-app-kit = { workspace = true, features = [
   "NSMenuItem",
   "NSWorkspace",
 ] }
-# On-device audio-memo transcription (`src/local_transcription/`): whisper.cpp
-# on Metal, fed by AudioToolbox's ExtAudioFile (m4a/AAC, WAV), which resamples
-# to the model's 16 kHz in the same pass.
-whisper-rs = { workspace = true, features = ["metal", "tracing_backend"] }
+# On-device audio-memo transcription (`src/local_transcription/`) is fed by
+# AudioToolbox's ExtAudioFile (m4a/AAC, WAV), which resamples to the model's
+# 16 kHz in the same pass.
 objc2-audio-toolbox = { workspace = true, features = [
   "std",
   "AudioFile",
@@ -173,9 +172,9 @@ objc2-core-audio = { workspace = true, features = [
 ] }
 realfft = { workspace = true }
 rtrb = { workspace = true }
-# Qwen3-ASR (`src/local_transcription/qwen.rs`), the second on-device model
-# family: candle on Metal, no Python. Its own Hugging Face loader is left off;
-# downloads go through hf-hub like whisper's.
+# Qwen3-ASR (`src/local_transcription/qwen.rs`), the on-device speech model:
+# candle on Metal, no Python. Its own Hugging Face loader is left off;
+# downloads go through hf-hub.
 qwen3-asr = { workspace = true, features = ["metal"] }
 tauri-plugin-global-shortcut = { workspace = true }
 # WebKit's MediaRecorder writes WebM/Opus, which AudioToolbox can't open:
@@ -187,14 +186,8 @@ symphonia-adapter-libopus = { workspace = true }
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 trash = { workspace = true }
 # hf-hub downloads the on-device transcription models with byte-level
-# progress. They also build on Intel macOS, so it stays outside the embedding
-# runtime's section below.
+# progress.
 hf-hub = { workspace = true, features = ["ureq", "native-tls"] }
-
-# The embedding runtime. Intel macOS has none: ONNX Runtime 1.24+ ships no
-# macOS x86_64 binaries.
-[target.'cfg(all(not(any(target_os = "android", target_os = "ios")), not(all(target_os = "macos", target_arch = "x86_64"))))'.dependencies]
-fastembed = { workspace = true }
 
 [build-dependencies]
 tauri-build = { workspace = true }

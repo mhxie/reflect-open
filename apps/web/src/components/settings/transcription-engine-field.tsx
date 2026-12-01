@@ -20,7 +20,7 @@ const ENGINE_OPTIONS: EngineOption[] = [
   {
     value: 'local',
     label: 'On this Mac',
-    description: 'Whisper, offline',
+    description: 'Qwen3-ASR, offline',
   },
 ]
 

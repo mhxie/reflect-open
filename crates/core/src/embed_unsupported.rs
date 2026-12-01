@@ -3,7 +3,7 @@
 //! the status reports `unsupported` so the frontend can turn semantic search
 //! off. Search stays lexical (FTS5).
 
-use reflect_types::{AppError, AppResult, EmbedStatus, TextRole};
+use reflect_types::{AppError, AppResult, EmbedStatus};
 
 use crate::Core;
 
@@ -17,19 +17,23 @@ impl Core {
         Ok(EmbedStatus::Unsupported)
     }
 
-    pub async fn embed_ensure(&self, _model: Option<String>) -> AppResult<EmbedStatus> {
+    pub async fn embed_ensure(&self) -> AppResult<EmbedStatus> {
         Ok(EmbedStatus::Unsupported)
     }
 
     /// Fails loudly: the frontend never embeds on an `unsupported` runtime.
-    pub async fn embed_texts(
-        &self,
-        _texts: Vec<String>,
-        _role: Option<TextRole>,
-        _model: Option<String>,
-    ) -> AppResult<Vec<Vec<f32>>> {
-        Err(AppError::Unknown {
-            message: "the embedding runtime is not supported on this platform".into(),
-        })
+    pub async fn embed_query(&self, _text: String) -> AppResult<Vec<f32>> {
+        Err(unsupported())
+    }
+
+    /// Fails loudly: the frontend never embeds on an `unsupported` runtime.
+    pub async fn embed_documents(&self, _texts: Vec<String>) -> AppResult<Vec<Vec<f32>>> {
+        Err(unsupported())
+    }
+}
+
+fn unsupported() -> AppError {
+    AppError::Unknown {
+        message: "the embedding runtime is not supported on this platform".into(),
     }
 }

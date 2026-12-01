@@ -526,8 +526,6 @@ pub struct TranscribeRequest {
     /// detection runs per region.
     #[serde(default)]
     languages: Vec<String>,
-    /// The vocabulary hint: the user's prompt plus the meeting's names, if any.
-    prompt: Option<String>,
 }
 
 /// Command: transcribe a finished recording (cached per model).
@@ -571,7 +569,6 @@ pub async fn recorder_transcribe(
     };
     let dir = store.dir(&id).map_err(AppError::io)?;
     let languages = crate::local_transcription::spoken_languages(request.languages);
-    let prompt = request.prompt.filter(|hint| !hint.trim().is_empty());
     let model_id = request.model;
 
     mark_transcribing(&app, &id, true);
@@ -584,7 +581,6 @@ pub async fn recorder_transcribe(
                 model: &model,
                 id: &model_id,
                 languages: &languages,
-                prompt: prompt.as_deref(),
             },
         )
     })

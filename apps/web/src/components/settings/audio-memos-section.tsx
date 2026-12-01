@@ -16,7 +16,7 @@ import { TranscriptionLanguagesField } from './transcription-languages-field.tsx
 
 /**
  * Preferences for recording enrichment after the raw audio is safely stored.
- * The engine choice exists on macOS only, where whisper.cpp runs on Metal.
+ * The engine choice exists on macOS only, where the on-device model runs on Metal.
  */
 export function AudioMemosSection(): ReactElement {
   const transcriptionFormat = useTranscriptionFormat()

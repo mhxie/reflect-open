@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { NO_LOCAL_ONLY_FOLDERS } from '../graph/local-only.ts'
 import { literalSearchQuery } from '../indexing/filter-query.ts'
 import {
+  TEST_EMBED_MODEL,
+  TEST_EMBED_DIMENSIONS,
   createTestDatabaseService,
   createTestEmbeddingIndexService,
   createTestEmbeddingRuntimeService,
@@ -28,15 +30,14 @@ import {
   type RetrievalHit,
 } from './retrieval-service.ts'
 
-const MODEL = 'all-MiniLM-L6-v2'
-const GEMMA = 'embeddinggemma-300m'
-const DIMENSIONS = 384
+/** A model other than the one the test runtime reports. */
+const OTHER_MODEL = 'another-model'
 
 /**
  * A unit vector at `degrees` in the plane of the first two axes.
  */
 function direction(degrees: number): number[] {
-  const vector = Array.from({ length: DIMENSIONS }, () => 0)
+  const vector = Array.from({ length: TEST_EMBED_DIMENSIONS }, () => 0)
   const radians = (degrees * Math.PI) / 180
   vector[0] = Math.cos(radians)
   vector[1] = Math.sin(radians)
@@ -131,7 +132,7 @@ async function setup(options?: {
   graph?: TestOpenGraph | null
 }) {
   const notes = options?.notes ?? NOTES
-  const modelId = options?.modelId ?? MODEL
+  const modelId = options?.modelId ?? TEST_EMBED_MODEL
   const database = createTestDatabaseService()
   await seedIndexed(database, notes)
   const noteFile = createTestNoteFileService({
@@ -144,7 +145,7 @@ async function setup(options?: {
       noteFile,
       embeddingRuntime: createTestEmbeddingRuntimeService({
         vectors: embed,
-        status: { status: 'ready', model: modelId, dims: DIMENSIONS },
+        status: { status: 'ready', model: modelId },
       }),
       storeChunksIn: database,
     })
@@ -280,25 +281,15 @@ describe('retrieve', () => {
     expect(runtime.embedCalls()).toEqual([['the rust language']])
   })
 
-  it('embeds the semantic query as a query, with the model the status named', async () => {
-    const { retrieval, runtime } = await setup()
-
-    await retrieval.retrieve('where did we land on pricing', { mode: 'semantic' })
-
-    expect(runtime.embedRequests()).toEqual([
-      { texts: ['where did we land on pricing'], role: 'query', model: MODEL },
-    ])
-  })
-
-  it('ignores vectors another model wrote, until the table is refitted', async () => {
-    const gemma: EmbedStatus = { status: 'ready', model: GEMMA, dims: DIMENSIONS }
-    const stale = await setup({ status: gemma })
+  it('ignores vectors another model wrote, until their notes are embedded again', async () => {
+    const other: EmbedStatus = { status: 'ready', model: OTHER_MODEL }
+    const stale = await setup({ status: other })
     await expect(
       stale.retrieval.retrieve('the rust language', { mode: 'semantic' }),
     ).resolves.toEqual([])
 
-    const refitted = await setup({ modelId: GEMMA, status: gemma })
-    const hits = await refitted.retrieval.retrieve('the rust language', {
+    const embeddedAgain = await setup({ modelId: OTHER_MODEL, status: other })
+    const hits = await embeddedAgain.retrieval.retrieve('the rust language', {
       mode: 'semantic',
       maxDistance: 2,
     })
@@ -324,7 +315,7 @@ describe('retrieve', () => {
     expect(hits.map((hit) => hit.path)).toEqual(['notes/rust.md'])
   })
 
-  it('an explicit maxDistance replaces the model cutoff', async () => {
+  it('an explicit maxDistance replaces the cutoff', async () => {
     const { retrieval } = await setup()
 
     // Every note but the garden one is past the cutoff from gardening.
@@ -469,7 +460,7 @@ function row(path: string, distance: number, overrides?: Partial<ChunkHitRow>): 
     heading: null,
     text: ` about ${path} `,
     isPrivate: 0,
-    modelId: 'all-MiniLM-L6-v2',
+    modelId: TEST_EMBED_MODEL,
     distance,
     ...overrides,
   }
@@ -504,32 +495,12 @@ describe('bestChunkPerNote', () => {
     expect(hits.map((hit) => hit.path)).toEqual(['notes/a.md'])
   })
 
-  it('an explicit maxDistance replaces the model cutoff', () => {
+  it('an explicit maxDistance replaces the noise cutoff', () => {
     const rows = [row('notes/near.md', 0.3), row('notes/far.md', 0.95)]
     const everything = bestChunkPerNote(rows, 12, { maxDistance: 2 })
     expect(everything.map((hit) => hit.path)).toEqual(['notes/near.md', 'notes/far.md'])
     const strict = bestChunkPerNote(rows, 12, { maxDistance: 0.2 })
     expect(strict).toEqual([])
-  })
-
-  it("cuts each row at its own model's cutoff", () => {
-    const rows = [
-      row('notes/gemma-near.md', 0.6, { modelId: 'embeddinggemma-300m' }),
-      row('notes/gemma-far.md', 0.66, { modelId: 'embeddinggemma-300m' }),
-      row('notes/minilm.md', 0.66),
-    ]
-    expect(bestChunkPerNote(rows, 12).map((hit) => hit.path)).toEqual([
-      'notes/gemma-near.md',
-      'notes/minilm.md',
-    ])
-  })
-
-  it('a chunk from a model no longer offered uses the default model cutoff', () => {
-    const rows = [
-      row('notes/a.md', 0.6, { modelId: 'retired-model' }),
-      row('notes/b.md', 0.75, { modelId: 'retired-model' }),
-    ]
-    expect(bestChunkPerNote(rows, 12).map((hit) => hit.path)).toEqual(['notes/a.md'])
   })
 
   it('trims snippets and converts the private flag', () => {

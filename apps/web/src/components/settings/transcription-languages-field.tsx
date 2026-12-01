@@ -64,7 +64,7 @@ export function TranscriptionLanguagesField(): ReactElement {
       description={
         settings.transcriptionEngine === 'cloud'
           ? 'Transcripts stay in the languages you pick (with several picked, OpenAI still detects any language). Pick none to detect any language.'
-          : 'Transcripts stay in the languages you pick (a Whisper audio memo uses one of them throughout). Pick none to detect any language.'
+          : 'Transcripts stay in the languages you pick. Pick none to detect any language.'
       }
     >
       <div className="mt-3">

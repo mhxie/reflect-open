@@ -29,10 +29,6 @@ export {
   type UpdateState,
 } from './app/update-service.ts'
 export {
-  type LocalModelUpdateService,
-  type PendingLocalModelUpdate,
-} from './app/local-model-update-service.ts'
-export {
   createThemeService,
   THEME_PREFERENCE_CACHE_KEY,
   type ResolvedTheme,

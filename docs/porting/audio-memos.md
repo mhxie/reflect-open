@@ -47,7 +47,7 @@ No audio touches a Reflect server, because there isn't one.
   backlinks both from the daily note under `## [[Audio memos]]`. Pending
   memos retry in the background.
 - **On-device engine (macOS).** Settings → Audio memos can switch the engine
-  to *On this Mac*: whisper.cpp on Metal, or Qwen3-ASR through candle
+  to *On this Mac*: Qwen3-ASR on Metal through candle
   (`apps/desktop/src-tauri/src/local_transcription/`), reads each segment in
   place from the graph, so no provider, key, or size ceiling is involved, and
   its cached result also keeps per-segment timings. Qwen3-ASR returns no

@@ -1,4 +1,3 @@
-import { returnNull } from '@ocavue/utils'
 import { describe, expect, it } from 'vitest'
 import { createTestIpcBridgeService } from '../testing/ipc.ts'
 import { createTestLoggerService } from '../testing/logger.ts'
@@ -7,7 +6,7 @@ import { createLocalTranscriptionService } from './local-transcription-service.t
 const INPUT = {
   path: 'audio-memos/audio-memo-2026-06-11-153022-845.webm',
   generation: 3,
-  model: 'large-v3-turbo',
+  model: 'qwen3-asr-1.7b',
   languages: ['en', 'zh'],
   prompt: 'Names: Ocavue',
 } as const
@@ -21,8 +20,6 @@ function setup(answer: unknown = { outcome: 'transcribed', text: '', segments: [
       local_transcription_status: () => ({ status: 'ready' }),
       local_transcription_download: () => ({ status: 'downloading' }),
       local_transcription_delete: () => ({ status: 'missing' }),
-      local_transcription_check_updates: () => ({ revision: null, generations: ['v4'] }),
-      local_transcription_skip_update: returnNull,
     },
   })
   return { ipc, logger, service: createLocalTranscriptionService({ ipc, logger }) }
@@ -70,27 +67,17 @@ describe('LocalTranscriptionService.transcribe', () => {
 })
 
 describe('LocalTranscriptionService models', () => {
-  it('asks for the status, download, deletion and updates of one model', async () => {
+  it('asks for the status, download and deletion of one model', async () => {
     const { ipc, service } = setup()
 
-    await expect(service.status('large-v3-turbo')).resolves.toEqual({ status: 'ready' })
-    await expect(service.download('large-v3-turbo')).resolves.toEqual({ status: 'downloading' })
-    await expect(service.delete('large-v3-turbo')).resolves.toEqual({ status: 'missing' })
-    await expect(service.checkUpdates('large-v3-turbo', true)).resolves.toEqual({
-      revision: null,
-      generations: ['v4'],
-    })
-    await service.skipUpdate('"etag-1"')
+    await expect(service.status('qwen3-asr-1.7b')).resolves.toEqual({ status: 'ready' })
+    await expect(service.download('qwen3-asr-1.7b')).resolves.toEqual({ status: 'downloading' })
+    await expect(service.delete('qwen3-asr-1.7b')).resolves.toEqual({ status: 'missing' })
 
     expect(ipc.calls()).toEqual([
-      { command: 'local_transcription_status', args: { model: 'large-v3-turbo' } },
-      { command: 'local_transcription_download', args: { model: 'large-v3-turbo' } },
-      { command: 'local_transcription_delete', args: { model: 'large-v3-turbo' } },
-      {
-        command: 'local_transcription_check_updates',
-        args: { model: 'large-v3-turbo', force: true },
-      },
-      { command: 'local_transcription_skip_update', args: { etag: '"etag-1"' } },
+      { command: 'local_transcription_status', args: { model: 'qwen3-asr-1.7b' } },
+      { command: 'local_transcription_download', args: { model: 'qwen3-asr-1.7b' } },
+      { command: 'local_transcription_delete', args: { model: 'qwen3-asr-1.7b' } },
     ])
   })
 
@@ -105,16 +92,16 @@ describe('LocalTranscriptionService models', () => {
     service.onStatus((model, status) => {
       second.push(`${model}:${status.status}`)
     })
-    ipc.emit('local-transcription:status', { model: 'large-v3-turbo', status: { status: 'ready' } })
+    ipc.emit('local-transcription:status', { model: 'qwen3-asr-1.7b', status: { status: 'ready' } })
     stopFirst()
     ipc.emit('local-transcription:status', {
-      model: 'large-v3-turbo',
+      model: 'qwen3-asr-1.7b',
       status: { status: 'missing' },
     })
-    ipc.emit('local-transcription:status', { model: 'large-v3-turbo', status: 'bogus' })
+    ipc.emit('local-transcription:status', { model: 'qwen3-asr-1.7b', status: 'bogus' })
 
-    expect(first).toEqual(['large-v3-turbo:ready'])
-    expect(second).toEqual(['large-v3-turbo:ready', 'large-v3-turbo:missing'])
+    expect(first).toEqual(['qwen3-asr-1.7b:ready'])
+    expect(second).toEqual(['qwen3-asr-1.7b:ready', 'qwen3-asr-1.7b:missing'])
     expect(logger.getErrors()).toHaveLength(1)
   })
 })

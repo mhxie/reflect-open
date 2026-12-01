@@ -56,8 +56,9 @@ macro_rules! commands {
                 link_preview_fetch_html(url: String).await -> LinkPreviewHtml,
                 link_preview_fetch_icon(url: String).await -> String,
                 embed_status() -> EmbedStatus,
-                embed_ensure(model: Option<String>).await -> EmbedStatus,
-                embed_texts(texts: Vec<String>, role: Option<TextRole>, model: Option<String>).await -> Vec<Vec<f32>>,
+                embed_ensure().await -> EmbedStatus,
+                embed_query(text: String).await -> Vec<f32>,
+                embed_documents(texts: Vec<String>).await -> Vec<Vec<f32>>,
                 watch_start() -> (),
                 watch_stop() -> (),
                 index_open() -> u64,
@@ -122,7 +123,6 @@ macro_rules! commands {
                 chat_conversation_delete(id: String, generation: u64) -> (),
                 note_visit_record(path: String, visited_ms: i64, generation: u64) -> (),
                 embed_apply(path: String, chunks: Vec<EmbeddedChunk>, generation: u64) -> (),
-                embed_prepare_index(model: String, dims: usize, generation: u64) -> bool,
                 embed_remove(path: String, generation: u64) -> (),
             }
             index_read {

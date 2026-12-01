@@ -296,7 +296,7 @@ describe('AudioMemoTranscriptionService.reconcile', () => {
     expect(transcribeLocally).toHaveBeenCalledWith({
       path: MEMO.audioPath,
       generation: 3,
-      model: 'large-v3-turbo',
+      model: 'qwen3-asr-1.7b',
       languages: ['en', 'zh'],
       prompt: 'Names: Ocavue',
     })

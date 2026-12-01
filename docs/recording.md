@@ -57,13 +57,10 @@ Raw first, like audio memos: nothing is lost if a later step fails.
    gated); with headphones the channels don't correlate and the microphone
    passes through. Each channel is cut into speech regions by energy
    (`local_transcription/utterances.rs`) and each region goes through the
-   on-device model chosen for audio memos: whisper.cpp, which drops text it
-   probably invented (its own no-speech test and stock sign-offs such as
-   "Thanks for watching" written over music), or Qwen3-ASR, which gets shorter
+   on-device model chosen for audio memos, Qwen3-ASR, which gets short
    regions because their edges are its only timestamps and drops output too
    long for its region. Each region is transcribed in one of the spoken
-   languages chosen there (any, when none is): with several, whisper decodes
-   in the one its own language detection rates likeliest, and Qwen3-ASR
+   languages chosen there (any, when none is): with several, Qwen3-ASR
    transcribes a region it hears as an unlisted language again, in the listed
    one it heard last (at first, the first listed). Short replies are where
    unrestricted detection lands on a third language. The result is cached per
@@ -96,5 +93,5 @@ Raw first, like audio memos: nothing is lost if a later step fails.
   by its title appearing there, so a similar title can suppress the line.
 - To compare models or debug labeling on a real recording, run the ignored
   `transcribes_a_real_recording` test with `REFLECT_RECORDING_TEST_AUDIO` (a
-  capture part or an archived m4a), `REFLECT_WHISPER_TEST_MODEL`, and
+  capture part or an archived m4a), `REFLECT_TRANSCRIPTION_TEST_MODEL`, and
   optionally `REFLECT_RECORDING_TEST_LANGUAGES` (e.g. `en,zh`).

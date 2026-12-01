@@ -34,8 +34,6 @@ export type ForkDesktopCommand =
   | 'local_transcription_download'
   | 'local_transcription_delete'
   | 'local_transcription_transcribe'
-  | 'local_transcription_check_updates'
-  | 'local_transcription_skip_update'
   | 'recorder_status'
   | 'recorder_start'
   | 'recorder_stop'

@@ -255,7 +255,6 @@ export {
   type NewAiProvider,
 } from './ai/ai-provider-config-service.ts'
 export { type EmbedStatus, type EmbedProgress } from './embeddings/embedding-runtime-service.ts'
-export { SEMANTIC_MODELS, semanticModel, type SemanticModelId } from './embeddings/models.ts'
 export {
   type RetrievalHit,
   type RetrievalService,
@@ -462,7 +461,7 @@ export {
 export { smallModelConfig } from './ai/small-model.ts'
 export { type AiProviderCapabilities } from './ai/provider-config.ts'
 // Fork: on-device transcription (docs/fork-features.md, Mac audio).
-export { type LocalModelStatus, type LocalModelUpdateReport } from './ai/local-transcription.ts'
+export { type LocalModelStatus } from './ai/local-transcription.ts'
 export { type LocalTranscriptionService } from './ai/local-transcription-service.ts'
 export {
   LOCAL_TRANSCRIPTION_MODELS,

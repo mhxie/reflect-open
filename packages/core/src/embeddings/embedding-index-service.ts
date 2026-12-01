@@ -1,5 +1,4 @@
 import { sha256Hex } from '@reflect/utils'
-import { z } from 'zod'
 import type { ClockService } from '../ports/clock-service.ts'
 import type { LoggerService } from '../ports/logger-service.ts'
 import type { AssetStoreService } from '../graph/asset-store-service.ts'
@@ -24,7 +23,7 @@ import { noop } from '@ocavue/utils'
  * The incremental embedding pass (Plan 09): chunk a note, diff chunk hashes
  * against the stored rows, embed only what changed, and apply as one
  * generation-pinned write. TS owns this orchestration (Rust supplies
- * `embed_texts` + the table writes), mirroring the indexing pipeline.
+ * `embed_documents` + the table writes), mirroring the indexing pipeline.
  *
  * A note's chunk set also carries its referenced assets' description bodies
  * (Plan 20 → semantic leg), mirroring the FTS fold — so a meaning-level query
@@ -63,7 +62,7 @@ export interface EmbedNoteOptions {
 export const PASSAGE_VERSION = 1
 
 /**
- * Passages per `embedTexts` call: the runtime's own batch size (`MODEL_BATCH_SIZE`).
+ * Passages per `embedDocuments` call.
  */
 const EMBED_CALL_SIZE = 8
 
@@ -133,10 +132,6 @@ export interface EmbeddingFollowOptions {
   fileGeneration: number
   modelId: string
   /**
-   * The width of `modelId`'s vectors: the table is refitted to it before the backfill.
-   */
-  dims: number
-  /**
    * The graph's local-only folders (see {@link EmbedNoteOptions.localOnly}).
    */
   localOnly: LocalOnlyFolders
@@ -169,12 +164,6 @@ export interface EmbeddingIndexService {
    */
   removeNote(path: string, generation: number): Promise<void>
   /**
-   * Fit the vector table to the loaded model before embedding into it:
-   * another model's vectors are dropped and the table recreated at `dims`
-   * (index-generation-pinned). Resolves `true` when it reset anything.
-   */
-  prepareIndex(model: string, dims: number, generation: number): Promise<boolean>
-  /**
    * Backfill every indexed note (initial enable, repair). Serialized; the
    * hash-skip makes re-runs cheap. Reports per-note progress. One note's
    * failure is logged and the pass goes on; the pass never rejects.
@@ -182,8 +171,7 @@ export interface EmbeddingIndexService {
   backfill(options: EmbeddingBackfillOptions): Promise<EmbeddingBackfillResult>
   /**
    * Keep the index at `generation` embedded with `modelId`, reading files at
-   * `fileGeneration`, until the returned function is called: the vector table
-   * refitted to the model (a model switch drops the other model's vectors),
+   * `fileGeneration`, until the returned function is called:
    * one backfill, then every applied index batch (changed notes re-embed,
    * removed notes drop their vectors). The work runs on one serial queue that
    * outlives each call, so passes never interleave; work still queued when the
@@ -322,15 +310,9 @@ class EmbeddingIndexServiceImpl implements EmbeddingIndexService {
     const vectors: number[][] = []
     // One call per few chunks: the model serves one call at a time, so a search
     // typed during a long note's re-embed waits for a batch, not the whole note.
-    // Naming the model makes the runtime refuse if another one loaded since
-    // `modelId` was read.
     for (let at = 0; at < toEmbed.length; at += EMBED_CALL_SIZE) {
       vectors.push(
-        ...(await embeddingRuntime.embedTexts(
-          toEmbed.slice(at, at + EMBED_CALL_SIZE),
-          'passage',
-          modelId,
-        )),
+        ...(await embeddingRuntime.embedDocuments(toEmbed.slice(at, at + EMBED_CALL_SIZE))),
       )
     }
     let vectorAt = 0
@@ -364,44 +346,15 @@ class EmbeddingIndexServiceImpl implements EmbeddingIndexService {
     await this.#deps.ipc.call('embed_remove', { path, generation })
   }
 
-  async prepareIndex(model: string, dims: number, generation: number): Promise<boolean> {
-    return await this.#deps.ipc.call(
-      'embed_prepare_index',
-      { model, dims, generation },
-      z.boolean(),
-    )
-  }
-
-  async backfill(options: EmbeddingBackfillOptions): Promise<EmbeddingBackfillResult> {
-    const { clock, logger } = this.#deps
-    const started = clock.monotonicNow()
-    const counts: BackfillCounts = {
-      notes: 0,
-      done: 0,
-      notesEmbedded: 0,
-      chunksEmbedded: 0,
-      failed: 0,
-    }
-    let outcome: EmbeddingBackfillResult
-    try {
-      outcome = await this.#backfillNotes(options, counts)
-    } catch {
-      outcome = 'failed'
-    }
-    logger.info('embedding backfill finished', {
-      outcome,
-      modelId: options.modelId,
-      generation: options.generation,
-      ...counts,
-      elapsedMs: clock.monotonicNow() - started,
-    })
-    return outcome
+  backfill(options: EmbeddingBackfillOptions): Promise<EmbeddingBackfillResult> {
+    const pass = this.#queue.then(() => this.#runBackfill(options))
+    this.#queue = pass.then(noop)
+    return pass
   }
 
   follow(options: EmbeddingFollowOptions): Unlisten {
     const { indexLifecycle, logger } = this.#deps
-    const { generation, fileGeneration, modelId, dims, localOnly, onProgress, runBackfill } =
-      options
+    const { generation, fileGeneration, modelId, localOnly, onProgress, runBackfill } = options
     const stopped = new AbortController()
 
     this.#queue = this.#queue
@@ -409,13 +362,8 @@ class EmbeddingIndexServiceImpl implements EmbeddingIndexService {
         if (stopped.signal.aborted) {
           return
         }
-        // A model switch first refits the vector table to the new width.
-        await this.prepareIndex(modelId, dims, generation)
-        if (stopped.signal.aborted) {
-          return
-        }
         const backfill = (): Promise<EmbeddingBackfillResult> => {
-          return this.backfill({
+          return this.#runBackfill({
             generation,
             fileGeneration,
             modelId,
@@ -485,11 +433,40 @@ class EmbeddingIndexServiceImpl implements EmbeddingIndexService {
     await this.#deps.ipc.call('embed_apply', { path, chunks, generation })
   }
 
+  /**
+   * One backfill pass. Callers run it on `#queue`.
+   */
+  async #runBackfill(options: EmbeddingBackfillOptions): Promise<EmbeddingBackfillResult> {
+    const { clock, logger } = this.#deps
+    const started = clock.monotonicNow()
+    const counts: BackfillCounts = {
+      notes: 0,
+      done: 0,
+      notesEmbedded: 0,
+      chunksEmbedded: 0,
+      failed: 0,
+    }
+    let outcome: EmbeddingBackfillResult
+    try {
+      outcome = await this.#backfillNotes(options, counts)
+    } catch {
+      outcome = 'failed'
+    }
+    logger.info('embedding backfill finished', {
+      outcome,
+      modelId: options.modelId,
+      generation: options.generation,
+      ...counts,
+      elapsedMs: clock.monotonicNow() - started,
+    })
+    return outcome
+  }
+
   async #backfillNotes(
     options: EmbeddingBackfillOptions,
     counts: BackfillCounts,
   ): Promise<'completed' | 'aborted'> {
-    const { database, logger } = this.#deps
+    const { clock, database, logger } = this.#deps
     const { generation, fileGeneration, modelId, localOnly, onProgress, signal } = options
     const rows = await database.db
       .selectFrom('notes')
@@ -503,6 +480,7 @@ class EmbeddingIndexServiceImpl implements EmbeddingIndexService {
         return 'aborted'
       }
       try {
+        const started = clock.monotonicNow()
         const chunks = await this.embedNote({
           path: row.path,
           generation,
@@ -513,6 +491,12 @@ class EmbeddingIndexServiceImpl implements EmbeddingIndexService {
         if (chunks > 0) {
           counts.notesEmbedded += 1
           counts.chunksEmbedded += chunks
+          // The backfill is background work: rest as long as the note took,
+          // so the embedding runtime is busy at most half the time.
+          const elapsed = clock.monotonicNow() - started
+          if (elapsed > 0) {
+            await clock.sleep(elapsed)
+          }
         }
       } catch (cause) {
         counts.failed += 1

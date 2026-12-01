@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
+import { TEST_EMBED_MODEL } from '../testing/embeddings.ts'
 import { createTestIpcBridgeService } from '../testing/ipc.ts'
 import { createTestLoggerService } from '../testing/logger.ts'
 
 import { createEmbeddingRuntimeService, type EmbedStatus } from './embedding-runtime-service.ts'
 import { noop, sleep } from '@ocavue/utils'
 
-const READY: EmbedStatus = { status: 'ready', model: 'all-MiniLM-L6-v2', dims: 384 }
+const READY: EmbedStatus = { status: 'ready', model: TEST_EMBED_MODEL }
 const LOADING: EmbedStatus = { status: 'loading' }
 
 function setup() {
@@ -20,33 +21,15 @@ describe('createEmbeddingRuntimeService', () => {
     const { ipc, runtime } = setup()
     ipc.onCommand('embed_status', () => ({ status: 'uninitialized' }))
     ipc.onCommand('embed_ensure', () => READY)
-    ipc.onCommand('embed_texts', () => [[0.5, 0.5]])
+    ipc.onCommand('embed_query', () => [0.5, 0.5])
+    ipc.onCommand('embed_documents', () => [[0.5, 0.5]])
 
     await expect(runtime.status()).resolves.toEqual({ status: 'uninitialized' })
     await expect(runtime.ensure()).resolves.toEqual(READY)
-    await expect(runtime.embedTexts(['hello'])).resolves.toEqual([[0.5, 0.5]])
-    expect(ipc.calls().slice(1)).toEqual([
-      { command: 'embed_ensure', args: { model: null } },
-      { command: 'embed_texts', args: { texts: ['hello'], role: 'passage', model: null } },
-    ])
-  })
-
-  it('loads the chosen model and embeds a query for the model the caller expects', async () => {
-    const { ipc, runtime } = setup()
-    const gemma: EmbedStatus = { status: 'ready', model: 'embeddinggemma-300m', dims: 768 }
-    ipc.onCommand('embed_ensure', () => gemma)
-    ipc.onCommand('embed_texts', () => [[1, 0]])
-
-    await expect(runtime.ensure('embeddinggemma-300m')).resolves.toEqual(gemma)
-    await runtime.embedTexts(['what did I plan'], 'query', 'embeddinggemma-300m')
-
-    expect(ipc.calls()).toEqual([
-      { command: 'embed_ensure', args: { model: 'embeddinggemma-300m' } },
-      {
-        command: 'embed_texts',
-        args: { texts: ['what did I plan'], role: 'query', model: 'embeddinggemma-300m' },
-      },
-    ])
+    await expect(runtime.embedQuery('hello')).resolves.toEqual([0.5, 0.5])
+    expect(ipc.calls().at(-1)).toEqual({ command: 'embed_query', args: { text: 'hello' } })
+    await expect(runtime.embedDocuments(['hello'])).resolves.toEqual([[0.5, 0.5]])
+    expect(ipc.calls().at(-1)).toEqual({ command: 'embed_documents', args: { texts: ['hello'] } })
   })
 
   it('remembers the last observed status and notifies subscribers', async () => {
@@ -170,18 +153,6 @@ describe('createEmbeddingRuntimeService', () => {
       ipc.onCommand('embed_ensure', () => READY)
 
       await expect(runtime.retry()).resolves.toEqual(READY)
-    })
-
-    it('re-loads the model it is given', async () => {
-      const { ipc, runtime } = setup()
-      ipc.onCommand('embed_status', () => ({ status: 'failed', message: 'offline' }))
-      ipc.onCommand('embed_ensure', () => READY)
-
-      await runtime.retry('embeddinggemma-300m')
-      expect(ipc.calls()[1]).toEqual({
-        command: 'embed_ensure',
-        args: { model: 'embeddinggemma-300m' },
-      })
     })
 
     it('leaves any other status alone', async () => {

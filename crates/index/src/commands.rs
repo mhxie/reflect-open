@@ -97,16 +97,6 @@ impl<'a> IndexCommands<'a> {
             .unwrap_or(0))
     }
 
-    /// Fits the vector table to the loaded embedding model before a backfill:
-    /// a different model's vectors (and their chunks) are dropped and the
-    /// table is recreated at `dims`. Returns whether it reset anything.
-    fn embed_prepare_index(&self, model: String, dims: usize, generation: u64) -> AppResult<bool> {
-        Ok(self
-            .session
-            .prepare_embeddings(generation, &model, dims)?
-            .unwrap_or(false))
-    }
-
     /// Moves a note's projection rows only.
     fn index_move(
         &self,

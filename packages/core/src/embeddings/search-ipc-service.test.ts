@@ -10,13 +10,14 @@ import {
   createTestPlatformService,
   createTestRetrievalService,
   createTestSettingsService,
+  TEST_EMBED_MODEL,
   type TestOpenGraph,
 } from '../testing/index.ts'
 import type { EmbedStatus } from './embedding-runtime-service.ts'
 import type { RetrievalHit, RetrieveOptions } from './retrieval-service.ts'
 import { createSearchIpcService, type SearchIpcRequest } from './search-ipc-service.ts'
 
-const READY: EmbedStatus = { status: 'ready', model: 'all-MiniLM-L6-v2', dims: 384 }
+const READY: EmbedStatus = { status: 'ready', model: TEST_EMBED_MODEL }
 
 function hit(path: string, overrides?: Partial<RetrievalHit>): RetrievalHit {
   return {

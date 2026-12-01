@@ -14,6 +14,10 @@ chunking, the `retrieve()` API, and ranking live in `@reflect/core` (`actions/em
 **Libraries:** `fastembed` (Rust, local embeddings) + `sqlite-vec` (vectors). See
 [Libraries](libraries.md).
 
+> **Update (2026-11-27):** the runtime is now llama.cpp (`llama-cpp-2`) with
+> EmbeddingGemma 300M, 256-dim. See [TDR 0006](../decisions/0006-llama-cpp-embeddings.md).
+> The `fastembed` and all-MiniLM-L6-v2 notes below are history.
+
 ## Delivery (decided 2026-06-09)
 
 Both halves ship together on one branch, commits sequenced runtime-first so the
@@ -168,22 +172,20 @@ semantic half and almost nothing from lexical body search. The fork changes:
   TS and Rust and locked by the parity corpus); a query run matches as the phrase of
   its pairs, which is a substring match. A sentence-long query that no note matches
   in full is topped up by an any-term bm25 pass.
-- **Models.** The `semanticModel` setting picks from one catalog (`MODELS` in
-  `embed.rs`, `SEMANTIC_MODELS` in `models.ts`): MiniLM, still the default so an
-  existing index keeps its vectors, and EmbeddingGemma for every other language.
-  Each carries its own query/passage prefixes and noise cutoff
-  (`maxCosineDistance`). Switching refits `embedding_vectors` to the new width and
-  re-embeds the graph, with progress in Settings; projection rebuilds keep vectors,
-  so an index format change no longer re-embeds anything.
-- **Model choice.** On a real multilingual graph and 200 link-prediction queries,
-  EmbeddingGemma alone ranked 60.5% of the targets in its top 10 (MiniLM 38.5%),
-  and hybrid search with it 64.5%, against 62.5% for lexical alone, at about 70 ms
-  a query. Multilingual E5 base (45.5%) and BGE-M3 (53.5%, with twice the download
-  and embedding time) were measured and left out; E5 also scores real and
-  gibberish queries alike at 0.8 to 0.9 similarity, so no noise cutoff works for it.
-- **Noise cutoff.** EmbeddingGemma's 0.63 is the tightest distance that keeps every
-  link target it ranks in its top 10 on those queries; 17 of 20 gibberish queries
-  find no neighbor that close.
+- **Model.** Upstream's EmbeddingGemma runtime (llama.cpp, 256 dimensions; see
+  [TDR 0006](../decisions/0006-llama-cpp-embeddings.md)) replaced this fork's own
+  choice between MiniLM and an ONNX EmbeddingGemma. Its query and document prompts
+  and its noise cutoff are upstream's. The vector table changes width only in a
+  migration (0031 here, upstream's 0025), which also empties the stored chunks, so
+  the first run after it re-embeds the graph, with progress in Settings.
+  Projection rebuilds still keep vectors, so an index format change re-embeds
+  nothing.
+- **Why EmbeddingGemma.** On a real multilingual graph and 200 link-prediction
+  queries, this fork's earlier ONNX build of EmbeddingGemma alone ranked 60.5% of
+  the targets in its top 10 (MiniLM 38.5%), and hybrid search with it 64.5%,
+  against 62.5% for lexical alone. Multilingual E5 base (45.5%) and BGE-M3 (53.5%,
+  with twice the download and embedding time) were measured and left out. These
+  figures are for full-width vectors; upstream's record has its own for 256.
 - **Chunks.** Sized in approximate tokens (one per CJK character, four characters
   each otherwise; target 300, ceiling 450), broken at `。！？；` as well as `.!?`,
   and embedded with the note title and heading as context.

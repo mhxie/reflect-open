@@ -109,7 +109,7 @@ describe('AudioMemoTranscriptionService.openSession', () => {
     const transcribeLocally = vi.spyOn(kit.localTranscription, 'transcribe')
     kit.settings.update({
       transcriptionEngine: 'local',
-      localTranscriptionModel: 'large-v3-turbo-q8_0',
+      localTranscriptionModel: 'qwen3-asr-0.6b',
       transcriptionLanguages: ['en', 'zh'],
     })
     kit.addRecording(MEMO.audioPath)
@@ -119,7 +119,7 @@ describe('AudioMemoTranscriptionService.openSession', () => {
     expect(transcribeLocally).toHaveBeenLastCalledWith(
       expect.objectContaining({
         path: MEMO.audioPath,
-        model: 'large-v3-turbo-q8_0',
+        model: 'qwen3-asr-0.6b',
         languages: ['en', 'zh'],
       }),
     )

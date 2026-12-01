@@ -11,6 +11,7 @@ import {
   formatFullDate,
 } from '@reflect/core'
 import {
+  TEST_EMBED_MODEL,
   createTestDatabaseService,
   createTestCoreServices,
   createTestEmbeddingRuntimeService,
@@ -1025,10 +1026,12 @@ describe('SettingsScreen', () => {
 
   it('shows the downloaded model once ready and persists a disable', async () => {
     stored = { semanticSearchEnabled: true }
-    embedRuntime.setStatus({ status: 'ready', model: 'all-MiniLM-L6-v2', dims: 384 })
+    embedRuntime.setStatus({ status: 'ready', model: TEST_EMBED_MODEL })
     await renderScreen()
 
-    await expect.element(page.getByText(/model downloaded \(MiniLM\)/i)).toBeInTheDocument()
+    await expect
+      .element(page.getByText(`Model downloaded (${TEST_EMBED_MODEL})`))
+      .toBeInTheDocument()
 
     await page.getByRole('button', { name: /disable/i }).click()
 
@@ -1081,44 +1084,9 @@ describe('SettingsScreen', () => {
     })
   })
 
-  it('offers the model choice only once semantic search is on', async () => {
-    await renderScreen()
-    await expect
-      .element(page.getByText(/enabling downloads MiniLM \(91 MB\) once/))
-      .toBeInTheDocument()
-    await expect.element(page.getByText('Semantic search model')).not.toBeInTheDocument()
-
-    await page.getByRole('button', { name: /enable semantic search/i }).click()
-
-    await expect.element(page.getByText('Semantic search model')).toBeInTheDocument()
-  })
-
-  it('choosing a semantic model persists it', async () => {
+  it('shows the embedding pass that follows the model load', async () => {
     stored = { semanticSearchEnabled: true }
-    embedRuntime.setStatus({ status: 'ready', model: 'all-MiniLM-L6-v2', dims: 384 })
-    await renderScreen()
-
-    await pickRadio(/EmbeddingGemma/)
-
-    await vi.waitFor(() => {
-      expect(saved().at(-1)).toMatchObject({ semanticModel: 'embeddinggemma-300m' })
-    })
-    await expect.element(radio(/EmbeddingGemma/)).toBeChecked()
-  })
-
-  it('choosing a model after a failed load retries with that model', async () => {
-    stored = { semanticSearchEnabled: true }
-    embedRuntime.setStatus({ status: 'failed', message: 'offline' })
-    await renderScreen()
-
-    await pickRadio(/EmbeddingGemma/)
-
-    await vi.waitFor(() => expect(embedRuntime.ensuredModels()).toEqual(['embeddinggemma-300m']))
-  })
-
-  it('shows the embedding pass that follows a model switch', async () => {
-    stored = { semanticSearchEnabled: true }
-    embedRuntime.setStatus({ status: 'ready', model: 'embeddinggemma-300m', dims: 768 })
+    embedRuntime.setStatus({ status: 'ready', model: TEST_EMBED_MODEL })
     await renderScreen()
     await act(() => core.semanticSearch.setIndexProgress({ done: 1200, total: 6000 }))
 

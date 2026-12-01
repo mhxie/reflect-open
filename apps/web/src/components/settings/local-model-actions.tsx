@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import {
   errorMessage,
   formatModelSize,
@@ -7,8 +7,7 @@ import {
   type LocalTranscriptionModelId,
 } from '@reflect/core'
 import { InlineAlert } from '@/components/inline-alert.tsx'
-import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
-import { useStore } from '@/lib/use-store.ts'
+import { useCoreServices } from '@/services/services-provider.tsx'
 import { ModelDownloadProgress } from './model-download-progress.tsx'
 import { noop } from '@ocavue/utils'
 
@@ -25,20 +24,11 @@ interface LocalModelActionsProps {
 }
 
 /**
- * The selected model's download state and actions: download, progress,
- * delete, and — when a background check found newer weights — update or
- * skip that version. A failed first download reports through `status`; a
- * failed update reports through its operation toast.
+ * The selected model's download state and actions: download, progress and
+ * delete. A failed download reports through `status`.
  */
 export function LocalModelActions({ model, status }: LocalModelActionsProps): ReactElement | null {
   const { localTranscription } = useCoreServices()
-  const { localModelUpdates } = useAppServices()
-  const update = useStore(
-    useMemo(
-      () => ({ get: localModelUpdates.getPending, subscribe: localModelUpdates.subscribe }),
-      [localModelUpdates],
-    ),
-  )
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const download = (): void => {
     // The status events carry progress and the outcome; nothing to add here.
@@ -82,7 +72,6 @@ export function LocalModelActions({ model, status }: LocalModelActionsProps): Re
               type="button"
               onClick={() => {
                 setDeleteError(null)
-                localModelUpdates.clear()
                 void localTranscription
                   .delete(model)
                   .catch((cause: unknown) => setDeleteError(errorMessage(cause)))
@@ -92,29 +81,6 @@ export function LocalModelActions({ model, status }: LocalModelActionsProps): Re
               Delete
             </button>
           </div>
-          {update?.model === model ? (
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-xs text-text-muted">
-                Newer weights are available ({formatModelSize(update.sizeBytes)}).
-              </span>
-              <span className="flex shrink-0 gap-2">
-                <button
-                  type="button"
-                  onClick={() => void localModelUpdates.install()}
-                  className={PRIMARY_BUTTON}
-                >
-                  Update
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void localModelUpdates.skip()}
-                  className={SECONDARY_BUTTON}
-                >
-                  Skip this version
-                </button>
-              </span>
-            </div>
-          ) : null}
           {deleteError !== null ? <InlineAlert tone="error">{deleteError}</InlineAlert> : null}
         </div>
       )

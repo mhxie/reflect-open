@@ -14,7 +14,6 @@ describe('settingsSchema', () => {
       sidebarWidth: 260,
       contextSidebarWidth: 320,
       semanticSearchEnabled: false,
-      semanticModel: 'all-MiniLM-L6-v2',
       describeAssets: true,
       aiSummaries: 'local',
       aiSummariesLocalModel: null,
@@ -29,9 +28,8 @@ describe('settingsSchema', () => {
       transcriptionFormat: true,
       transcriptionPrompt: '',
       transcriptionEngine: 'cloud',
-      localTranscriptionModel: 'large-v3-turbo',
+      localTranscriptionModel: 'qwen3-asr-1.7b',
       transcriptionLanguages: [],
-      localTranscriptionUpdateChecks: true,
       recordingMenuBar: true,
       recordingShortcut: 'Control+Option+Command+M',
       recordingsFolder: '',
@@ -167,13 +165,13 @@ describe('settingsSchema', () => {
       'cloud',
     )
     expect(
-      settingsSchema.parse({ localTranscriptionModel: 'large-v3-q5_0' }).localTranscriptionModel,
-    ).toBe('large-v3-q5_0')
+      settingsSchema.parse({ localTranscriptionModel: 'qwen3-asr-0.6b' }).localTranscriptionModel,
+    ).toBe('qwen3-asr-0.6b')
     expect(
       settingsSchema.parse({ localTranscriptionModel: 'qwen3-asr-1.7b' }).localTranscriptionModel,
     ).toBe('qwen3-asr-1.7b')
     expect(settingsSchema.parse({ localTranscriptionModel: 'tiny' }).localTranscriptionModel).toBe(
-      'large-v3-turbo',
+      'qwen3-asr-1.7b',
     )
     expect(
       settingsSchema.parse({ transcriptionLanguages: ['en', ' ZH ', 'zh', 'Chinese', 7, 'yue'] })
@@ -182,13 +180,6 @@ describe('settingsSchema', () => {
     expect(settingsSchema.parse({ transcriptionLanguages: 'zh' }).transcriptionLanguages).toEqual(
       [],
     )
-    expect(
-      settingsSchema.parse({ localTranscriptionUpdateChecks: false })
-        .localTranscriptionUpdateChecks,
-    ).toBe(false)
-    expect(
-      settingsSchema.parse({ localTranscriptionUpdateChecks: 'no' }).localTranscriptionUpdateChecks,
-    ).toBe(true)
     expect(settingsSchema.parse({ recordingMenuBar: false }).recordingMenuBar).toBe(false)
     expect(settingsSchema.parse({ recordingMenuBar: 'off' }).recordingMenuBar).toBe(true)
     expect(settingsSchema.parse({ recordingShortcut: ' Shift+Command+R ' }).recordingShortcut).toBe(
@@ -354,10 +345,6 @@ describe('settingsSchema', () => {
     expect(settingsSchema.parse({ weekStartDay: 42 }).weekStartDay).toBe('monday')
     expect(settingsSchema.parse({ semanticSearchEnabled: 'yes' }).semanticSearchEnabled).toBe(false)
     expect(settingsSchema.parse({ semanticSearchEnabled: 1 }).semanticSearchEnabled).toBe(false)
-    // A model this build no longer offers reads as the default one.
-    expect(settingsSchema.parse({ semanticModel: 'retired-model' }).semanticModel).toBe(
-      'all-MiniLM-L6-v2',
-    )
     // `.catch(true)` keeps the resilient-degrade pattern: an invalid value falls
     // back to the default rather than failing the whole settings load.
     expect(settingsSchema.parse({ describeAssets: 'yes' }).describeAssets).toBe(true)
@@ -477,7 +464,6 @@ describe('settingsSchema', () => {
       sidebarWidth: 260,
       contextSidebarWidth: 320,
       semanticSearchEnabled: false,
-      semanticModel: 'all-MiniLM-L6-v2',
       describeAssets: true,
       aiSummaries: 'local',
       aiSummariesLocalModel: null,
@@ -492,9 +478,8 @@ describe('settingsSchema', () => {
       transcriptionFormat: true,
       transcriptionPrompt: '',
       transcriptionEngine: 'cloud',
-      localTranscriptionModel: 'large-v3-turbo',
+      localTranscriptionModel: 'qwen3-asr-1.7b',
       transcriptionLanguages: [],
-      localTranscriptionUpdateChecks: true,
       recordingMenuBar: true,
       recordingShortcut: 'Control+Option+Command+M',
       recordingsFolder: '',

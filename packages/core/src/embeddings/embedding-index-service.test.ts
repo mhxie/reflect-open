@@ -2,6 +2,8 @@ import { sha256Hex } from '@reflect/utils'
 import { describe, expect, it } from 'vitest'
 import { createLocalOnlyFolders, NO_LOCAL_ONLY_FOLDERS } from '../graph/local-only.ts'
 import {
+  TEST_EMBED_MODEL,
+  TEST_EMBED_DIMENSIONS,
   createTestDatabaseService,
   createTestEmbeddingIndexService,
   createTestEmbeddingRuntimeService,
@@ -71,13 +73,10 @@ async function setup(options: {
   return {
     index,
     embedded: () => runtime.embedCalls(),
-    requests: () => runtime.embedRequests(),
     applied: () => index.applied(),
     removed: () => index.removed(),
   }
 }
-
-const MODEL = 'all-MiniLM-L6-v2'
 
 describe('embedNote', () => {
   it('pins a private-sidecar snapshot to its source hashes before an asynchronous write', async () => {
@@ -91,7 +90,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(applied()[0]?.chunks.every((chunk) => chunk.isPrivate)).toBe(true)
@@ -112,7 +111,7 @@ describe('embedNote', () => {
       path,
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: createLocalOnlyFolders(['secure']),
     })
     expect(applied()[0]?.chunks.map((chunk) => chunk.isPrivate)).toEqual([true])
@@ -125,7 +124,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(applied()[0]?.chunks[0]).toMatchObject({
@@ -145,7 +144,7 @@ describe('embedNote', () => {
       path: 'templates/journal.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(0)
@@ -167,7 +166,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(0)
@@ -177,7 +176,7 @@ describe('embedNote', () => {
   })
 
   it('embeds everything for a brand-new note', async () => {
-    const { index, embedded, requests, applied } = await setup({
+    const { index, embedded, applied } = await setup({
       content: '# One\n\nAlpha text.\n\n# Two\n\nBeta text.\n',
       storedRows: [],
     })
@@ -185,15 +184,11 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(2)
-    expect(embedded()).toHaveLength(1) // one batched embed_texts call
-    // Passages, and the runtime refuses if another model loaded since `modelId` was read.
-    expect(requests().map(({ role, model }) => ({ role, model }))).toEqual([
-      { role: 'passage', model: MODEL },
-    ])
+    expect(embedded()).toHaveLength(1) // one batched embed_documents call
     expect(applied()[0]!.chunks.every((chunk) => chunk.vector !== null)).toBe(true)
   })
 
@@ -208,7 +203,7 @@ describe('embedNote', () => {
       path: 'notes/long.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(20)
@@ -226,20 +221,20 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     const hash = first.applied()[0]!.chunks[0]!.contentHash
 
     const second = await setup({
       content,
-      storedRows: [{ content_hash: hash, model_id: MODEL }],
+      storedRows: [{ content_hash: hash, model_id: TEST_EMBED_MODEL }],
     })
     const count = await second.index.embedNote({
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(0)
@@ -254,7 +249,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     const hash = first.applied()[0]!.chunks[0]!.contentHash
@@ -267,7 +262,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(1) // same hash, different model → new vector
@@ -284,7 +279,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     const hashes = first.applied()[0]!.chunks.map((chunk) => chunk.contentHash)
@@ -294,13 +289,13 @@ describe('embedNote', () => {
     // other must re-embed (vector present), or apply_chunks errors loudly.
     const second = await setup({
       content: dup,
-      storedRows: [{ content_hash: hashes[0]!, model_id: MODEL }],
+      storedRows: [{ content_hash: hashes[0]!, model_id: TEST_EMBED_MODEL }],
     })
     const count = await second.index.embedNote({
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(1)
@@ -315,7 +310,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(0)
@@ -337,7 +332,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBeGreaterThanOrEqual(2) // note chunk(s) + the asset chunk
@@ -358,14 +353,14 @@ describe('embedNote', () => {
     // chunks, and sidecars are untracked so nothing would restore them.
     const { index, embedded, applied, removed } = await setup({
       content: IMAGE_NOTE,
-      storedRows: [{ content_hash: 'previously-stored', model_id: MODEL }],
+      storedRows: [{ content_hash: 'previously-stored', model_id: TEST_EMBED_MODEL }],
       evictedSidecars: ['assets/pic.png.reflect.md'],
     })
     const count = await index.embedNote({
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(0)
@@ -380,7 +375,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(applied()[0]!.chunks.every((chunk) => chunk.posFrom < IMAGE_NOTE.length)).toBe(true)
@@ -393,12 +388,12 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     const storedRows = first.applied()[0]!.chunks.map((chunk) => ({
       content_hash: chunk.contentHash,
-      model_id: MODEL,
+      model_id: TEST_EMBED_MODEL,
     }))
 
     const second = await setup({ content: IMAGE_NOTE, storedRows, descriptions })
@@ -406,7 +401,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(0)
@@ -423,12 +418,12 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     const storedRows = first.applied()[0]!.chunks.map((chunk) => ({
       content_hash: chunk.contentHash,
-      model_id: MODEL,
+      model_id: TEST_EMBED_MODEL,
     }))
 
     const second = await setup({
@@ -442,7 +437,7 @@ describe('embedNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     expect(count).toBe(1)
@@ -491,7 +486,7 @@ function setupGraph(options?: { unreadable?: string[]; onEmbed?: (text: string) 
       if (unreadable.some((marker) => text.includes(marker))) {
         throw new Error(`cannot embed ${text.trim()}`)
       }
-      return Array.from({ length: 384 }, (_, i) => (i === 0 ? 1 : 0))
+      return Array.from({ length: TEST_EMBED_DIMENSIONS }, (_, i) => (i === 0 ? 1 : 0))
     },
   })
   const noteFile = createTestNoteFileService({
@@ -533,14 +528,14 @@ describe('removeNote', () => {
       path: 'notes/a.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     await index.embedNote({
       path: 'notes/b.md',
       generation: 1,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
 
@@ -559,7 +554,7 @@ describe('backfill', () => {
     const result = await index.backfill({
       generation: 3,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
       onProgress: (done, total) => {
         progress.push([done, total])
@@ -580,11 +575,21 @@ describe('backfill', () => {
 
   it('embeds nothing on a second pass (the hash-skip)', async () => {
     const { index, runtime } = setupGraph()
-    await index.backfill({ generation: 3, fileGeneration: 1, modelId: MODEL, localOnly: NONE })
+    await index.backfill({
+      generation: 3,
+      fileGeneration: 1,
+      modelId: TEST_EMBED_MODEL,
+      localOnly: NONE,
+    })
     const embedded = runtime.embedCalls().length
 
     await expect(
-      index.backfill({ generation: 3, fileGeneration: 1, modelId: MODEL, localOnly: NONE }),
+      index.backfill({
+        generation: 3,
+        fileGeneration: 1,
+        modelId: TEST_EMBED_MODEL,
+        localOnly: NONE,
+      }),
     ).resolves.toBe('completed')
 
     expect(runtime.embedCalls()).toHaveLength(embedded)
@@ -593,15 +598,25 @@ describe('backfill', () => {
   it('logs one summary line per pass', async () => {
     const { index, logger } = setupGraph()
 
-    await index.backfill({ generation: 3, fileGeneration: 1, modelId: MODEL, localOnly: NONE })
-    await index.backfill({ generation: 3, fileGeneration: 1, modelId: MODEL, localOnly: NONE })
+    await index.backfill({
+      generation: 3,
+      fileGeneration: 1,
+      modelId: TEST_EMBED_MODEL,
+      localOnly: NONE,
+    })
+    await index.backfill({
+      generation: 3,
+      fileGeneration: 1,
+      modelId: TEST_EMBED_MODEL,
+      localOnly: NONE,
+    })
 
     expect(logger.getInfos()).toEqual([
       {
         message: 'embedding backfill finished',
         cause: {
           outcome: 'completed',
-          modelId: MODEL,
+          modelId: TEST_EMBED_MODEL,
           generation: 3,
           notes: 2,
           done: 2,
@@ -615,7 +630,7 @@ describe('backfill', () => {
         message: 'embedding backfill finished',
         cause: {
           outcome: 'completed',
-          modelId: MODEL,
+          modelId: TEST_EMBED_MODEL,
           generation: 3,
           notes: 2,
           done: 2,
@@ -635,7 +650,7 @@ describe('backfill', () => {
     const result = await index.backfill({
       generation: 3,
       fileGeneration: 1,
-      modelId: MODEL,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
       onProgress: () => {
         controller.abort()
@@ -654,7 +669,12 @@ describe('backfill', () => {
     const { index, logger } = setupGraph({ unreadable: ['Alpha'] })
 
     await expect(
-      index.backfill({ generation: 3, fileGeneration: 1, modelId: MODEL, localOnly: NONE }),
+      index.backfill({
+        generation: 3,
+        fileGeneration: 1,
+        modelId: TEST_EMBED_MODEL,
+        localOnly: NONE,
+      }),
     ).resolves.toBe('completed')
 
     expect(index.applied().map((apply) => apply.path)).toEqual(['notes/b.md'])
@@ -670,7 +690,12 @@ describe('backfill', () => {
     database.close()
 
     await expect(
-      index.backfill({ generation: 3, fileGeneration: 1, modelId: MODEL, localOnly: NONE }),
+      index.backfill({
+        generation: 3,
+        fileGeneration: 1,
+        modelId: TEST_EMBED_MODEL,
+        localOnly: NONE,
+      }),
     ).resolves.toBe('failed')
     expect(logger.getInfos().map((entry) => entry.cause)).toMatchObject([
       { outcome: 'failed', notes: 0, done: 0 },
@@ -679,37 +704,13 @@ describe('backfill', () => {
 })
 
 describe('follow', () => {
-  it('refits the vector table to the model before the backfill', async () => {
-    const { index } = setupGraph()
-    const preparedBeforeBackfill: number[] = []
-    const stop = index.follow({
-      generation: 7,
-      fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
-      localOnly: NONE,
-      runBackfill: async (backfill) => {
-        preparedBeforeBackfill.push(index.prepares().length)
-        return await backfill()
-      },
-    })
-    await expect
-      .poll(() => index.applied().map((apply) => apply.path))
-      .toEqual(['notes/a.md', 'notes/b.md'])
-
-    expect(index.prepares()).toEqual([{ model: MODEL, dims: 384, generation: 7 }])
-    expect(preparedBeforeBackfill).toEqual([1])
-    stop()
-  })
-
   it('runs the backfill through `runBackfill`, reporting its progress', async () => {
     const { index } = setupGraph()
     const events: string[] = []
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
       onProgress: (done, total) => {
         events.push(`${done}/${total}`)
@@ -734,8 +735,7 @@ describe('follow', () => {
     stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
       onProgress: (done, total) => {
         events.push(`${done}/${total}`)
@@ -746,19 +746,17 @@ describe('follow', () => {
     expect(events).toEqual([])
   })
 
-  it('neither refits nor backfills once stopped before its turn', async () => {
+  it('does not backfill once stopped before its turn', async () => {
     const { index } = setupGraph()
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     stop()
     await queueDrained()
 
-    expect(index.prepares()).toEqual([])
     expect(index.applied()).toEqual([])
   })
 
@@ -767,8 +765,7 @@ describe('follow', () => {
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     await expect
@@ -790,8 +787,7 @@ describe('follow', () => {
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     await queueDrained()
@@ -807,8 +803,7 @@ describe('follow', () => {
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     await expect.poll(() => index.applied()).toHaveLength(2)
@@ -827,8 +822,7 @@ describe('follow', () => {
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     await expect.poll(() => index.applied()).toHaveLength(2)
@@ -848,8 +842,7 @@ describe('follow', () => {
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     await expect.poll(() => index.applied()).toHaveLength(2)
@@ -874,8 +867,7 @@ describe('follow', () => {
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     // Queued behind the backfill, which has not started yet.
@@ -893,8 +885,7 @@ describe('follow', () => {
     const stop = index.follow({
       generation: 7,
       fileGeneration: 1,
-      modelId: MODEL,
-      dims: 384,
+      modelId: TEST_EMBED_MODEL,
       localOnly: NONE,
     })
     await expect.poll(() => index.applied()).toHaveLength(2)

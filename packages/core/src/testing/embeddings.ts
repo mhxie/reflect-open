@@ -19,7 +19,6 @@ import {
   createEmbeddingRuntimeService,
   type EmbeddingRuntimeService,
   type EmbedStatus,
-  type EmbedTextRole,
 } from '../embeddings/embedding-runtime-service.ts'
 import type {
   RetrievalHit,
@@ -49,25 +48,13 @@ import { createTestStorageService } from './storage.ts'
 
 export interface TestEmbeddingRuntimeServiceOptions {
   /**
-   * The runtime status. Defaults to `ready` with model `all-MiniLM-L6-v2` (384 dims).
+   * The runtime status. Defaults to `ready` with model `TEST_EMBED_MODEL`.
    */
   status?: EmbedStatus | undefined
   /**
-   * The vector for one text. Defaults to a 384-dim unit vector.
+   * The vector for one text. Defaults to a unit vector.
    */
   vectors?: (text: string) => number[]
-}
-
-/**
- * One `embedTexts` request as the runtime received it.
- */
-export interface TestEmbedRequest {
-  readonly texts: readonly string[]
-  readonly role: EmbedTextRole
-  /**
-   * The model the caller expects loaded, or `null` for whatever is.
-   */
-  readonly model: string | null
 }
 
 export interface TestEmbeddingRuntimeService extends EmbeddingRuntimeService {
@@ -76,27 +63,28 @@ export interface TestEmbeddingRuntimeService extends EmbeddingRuntimeService {
    */
   setStatus(status: EmbedStatus): void
   /**
-   * The `texts` of every `embedTexts` call, in order.
+   * The texts of every `embedQuery` (one text) and `embedDocuments` call, in
+   * order.
    */
   embedCalls(): readonly (readonly string[])[]
-  /**
-   * Every `embedTexts` call with its role and expected model, in order.
-   */
-  embedRequests(): readonly TestEmbedRequest[]
   /**
    * How many times `ensure` ran.
    */
   ensureCalls(): number
-  /**
-   * The model each `ensure` asked for (`null`: the runtime's default), in order.
-   */
-  ensuredModels(): readonly (string | null)[]
 }
 
-const DIMENSIONS = 384
+/**
+ * The model id of the test embedding runtime.
+ */
+export const TEST_EMBED_MODEL = 'test-model'
+
+/**
+ * The vector width of the index (`EMBEDDING_DIMS` in `reflect-index-schema`).
+ */
+export const TEST_EMBED_DIMENSIONS = 256
 
 function unitVector(): number[] {
-  const vector = Array.from({ length: DIMENSIONS }, () => 0)
+  const vector = Array.from({ length: TEST_EMBED_DIMENSIONS }, () => 0)
   vector[0] = 1
   return vector
 }
@@ -104,40 +92,24 @@ function unitVector(): number[] {
 class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
   readonly #inner: EmbeddingRuntimeService
   readonly #ipc: TestIpcBridgeService
-  readonly #embedded: TestEmbedRequest[] = []
-  readonly #ensured: (string | null)[] = []
+  readonly #embedded: string[][] = []
+  readonly #vectors: (text: string) => number[]
+  #ensures = 0
   #status: EmbedStatus
 
   constructor(options?: TestEmbeddingRuntimeServiceOptions) {
-    this.#status = options?.status ?? {
-      status: 'ready',
-      model: 'all-MiniLM-L6-v2',
-      dims: DIMENSIONS,
-    }
-    const vectors = options?.vectors ?? unitVector
+    this.#status = options?.status ?? { status: 'ready', model: TEST_EMBED_MODEL }
+    this.#vectors = options?.vectors ?? unitVector
     this.#ipc = createTestIpcBridgeService({
       commands: {
         embed_status: () => this.#status,
-        embed_ensure: (args) => {
-          this.#ensured.push(typeof args['model'] === 'string' ? args['model'] : null)
+        embed_ensure: () => {
+          this.#ensures++
           return this.#status
         },
-        embed_texts: (args) => {
-          if (this.#status.status !== 'ready') {
-            throw new AppError('unknown', `embedding model is ${this.#status.status}`)
-          }
-          const model = typeof args['model'] === 'string' ? args['model'] : null
-          if (model !== null && model !== this.#status.model) {
-            // The native runtime refuses another model's vectors under `model`.
-            throw new AppError('invalid', `the loaded embedding model is not ${model}`)
-          }
-          const texts = Array.isArray(args['texts']) ? args['texts'].map(String) : []
-          this.#embedded.push({
-            texts,
-            role: args['role'] === 'query' ? 'query' : 'passage',
-            model,
-          })
-          return texts.map((text) => vectors(text))
+        embed_query: (args) => this.#embed([String(args['text'])])[0],
+        embed_documents: (args) => {
+          return this.#embed(Array.isArray(args['texts']) ? args['texts'].map(String) : [])
         },
       },
     })
@@ -151,20 +123,24 @@ class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
     return this.#inner.status()
   }
 
-  ensure(model?: string): Promise<EmbedStatus> {
-    return this.#inner.ensure(model)
+  ensure(): Promise<EmbedStatus> {
+    return this.#inner.ensure()
   }
 
   awaitTerminalStatus(initial: EmbedStatus): Promise<EmbedStatus> {
     return this.#inner.awaitTerminalStatus(initial)
   }
 
-  retry(model?: string): Promise<EmbedStatus> {
-    return this.#inner.retry(model)
+  retry(): Promise<EmbedStatus> {
+    return this.#inner.retry()
   }
 
-  embedTexts(texts: readonly string[], role?: EmbedTextRole, model?: string): Promise<number[][]> {
-    return this.#inner.embedTexts(texts, role, model)
+  embedQuery(text: string): Promise<number[]> {
+    return this.#inner.embedQuery(text)
+  }
+
+  embedDocuments(texts: readonly string[]): Promise<number[][]> {
+    return this.#inner.embedDocuments(texts)
   }
 
   readonly get = (): EmbedStatus => this.#inner.get()
@@ -177,27 +153,27 @@ class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
   }
 
   embedCalls(): readonly (readonly string[])[] {
-    return this.#embedded.map((request) => [...request.texts])
-  }
-
-  embedRequests(): readonly TestEmbedRequest[] {
-    return [...this.#embedded]
+    return this.#embedded.map((texts) => [...texts])
   }
 
   ensureCalls(): number {
-    return this.#ensured.length
+    return this.#ensures
   }
 
-  ensuredModels(): readonly (string | null)[] {
-    return [...this.#ensured]
+  #embed(texts: string[]): number[][] {
+    if (this.#status.status !== 'ready') {
+      throw new AppError('unknown', `embedding model is ${this.#status.status}`)
+    }
+    this.#embedded.push(texts)
+    return texts.map((text) => this.#vectors(text))
   }
 }
 
 /**
  * The real {@link EmbeddingRuntimeService} over a scripted runtime. `ensure`
  * answers the current status without loading anything: drive loads with
- * `setStatus`. `embedTexts` rejects unless the status is `ready`, like the
- * native runtime.
+ * `setStatus`. `embedQuery` and `embedDocuments` reject unless the status is
+ * `ready`, like the native runtime.
  */
 export function createTestEmbeddingRuntimeService(
   options?: TestEmbeddingRuntimeServiceOptions,
@@ -289,15 +265,6 @@ export interface TestEmbeddingRemove {
 }
 
 /**
- * One recorded `embed_prepare_index`: the vector table fitted to a model.
- */
-export interface TestEmbeddingPrepare {
-  readonly model: string
-  readonly dims: number
-  readonly generation: number
-}
-
-/**
 
  * The services a test embedding index runs on; each defaults to a fresh test double.
 
@@ -329,10 +296,6 @@ export interface TestEmbeddingIndexServiceOptions {
    * rejects the write with it, unrecorded.
    */
   failApply?: (apply: TestEmbeddingApply) => Error | undefined
-  /**
-   * What `embed_prepare_index` answers: whether it reset the table. Defaults to `false`.
-   */
-  prepareResets?: boolean
 }
 
 export interface TestEmbeddingIndexService extends EmbeddingIndexService {
@@ -344,10 +307,6 @@ export interface TestEmbeddingIndexService extends EmbeddingIndexService {
    * Every `embed_remove`, in order, including the one an emptied note causes.
    */
   removed(): readonly TestEmbeddingRemove[]
-  /**
-   * Every `embed_prepare_index`, in order, including the one a `follow` runs.
-   */
-  prepares(): readonly TestEmbeddingPrepare[]
   /**
    * The `generation` and `modelId` of every `backfill` call, in order. The
    * backfill a `follow` starts is not a call.
@@ -364,7 +323,6 @@ class TestEmbeddingIndexServiceImpl implements TestEmbeddingIndexService {
   readonly #backfillOverride: TestEmbeddingIndexServiceOptions['backfill']
   readonly #applyLog: TestEmbeddingApply[] = []
   readonly #removeLog: TestEmbeddingRemove[] = []
-  readonly #prepareLog: TestEmbeddingPrepare[] = []
   readonly #backfillLog: { generation: number; modelId: string }[] = []
   readonly #followLog: { generation: number; modelId: string }[] = []
 
@@ -394,10 +352,6 @@ class TestEmbeddingIndexServiceImpl implements TestEmbeddingIndexService {
           store?.invoke('embed_remove', { path: remove.path, generation: store.generation() })
           return null
         },
-        embed_prepare_index: (args) => {
-          this.#prepareLog.push(args as unknown as TestEmbeddingPrepare)
-          return options?.prepareResets ?? false
-        },
       },
     })
     this.#inner = createEmbeddingIndexService({
@@ -420,10 +374,6 @@ class TestEmbeddingIndexServiceImpl implements TestEmbeddingIndexService {
     return this.#inner.removeNote(path, generation)
   }
 
-  prepareIndex(model: string, dims: number, generation: number): Promise<boolean> {
-    return this.#inner.prepareIndex(model, dims, generation)
-  }
-
   backfill(backfillOptions: EmbeddingBackfillOptions): Promise<EmbeddingBackfillResult> {
     this.#backfillLog.push({
       generation: backfillOptions.generation,
@@ -443,10 +393,6 @@ class TestEmbeddingIndexServiceImpl implements TestEmbeddingIndexService {
 
   removed(): readonly TestEmbeddingRemove[] {
     return [...this.#removeLog]
-  }
-
-  prepares(): readonly TestEmbeddingPrepare[] {
-    return [...this.#prepareLog]
   }
 
   backfills(): readonly { readonly generation: number; readonly modelId: string }[] {

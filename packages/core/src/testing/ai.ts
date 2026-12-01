@@ -1,4 +1,3 @@
-import { returnNull } from '@ocavue/utils'
 import type { MaybePromise } from '@reflect/utils'
 import type { LanguageModel } from '@reflect/modules/ai'
 import { MockLanguageModelV3 } from '@reflect/modules/ai/test'
@@ -44,7 +43,6 @@ import { z } from 'zod'
 import { AppError } from '../errors.ts'
 import type {
   LocalModelStatus,
-  LocalModelUpdateReport,
   LocalTranscript,
   TranscribeLocallyInput,
 } from '../ai/local-transcription.ts'
@@ -579,10 +577,6 @@ export interface TestLocalTranscriptionServiceOptions {
    * transcribes as an empty transcript.
    */
   transcripts?: Readonly<Record<string, LocalTranscript>>
-  /**
-   * What `checkUpdates` answers. Defaults to nothing new.
-   */
-  updates?: LocalModelUpdateReport
 }
 
 export interface TestLocalTranscriptionService extends LocalTranscriptionService {
@@ -606,14 +600,11 @@ class TestLocalTranscriptionServiceImpl implements TestLocalTranscriptionService
   constructor(options?: TestLocalTranscriptionServiceOptions) {
     this.#status = options?.status ?? { status: 'ready' }
     this.#transcripts = options?.transcripts ?? {}
-    const updates = options?.updates ?? { revision: null, generations: [] }
     this.#ipc = createTestIpcBridgeService({
       commands: {
         local_transcription_status: () => this.#status,
         local_transcription_download: () => this.#status,
         local_transcription_delete: () => this.#status,
-        local_transcription_check_updates: () => updates,
-        local_transcription_skip_update: returnNull,
       },
     })
     this.#inner = createLocalTranscriptionService({
@@ -639,14 +630,6 @@ class TestLocalTranscriptionServiceImpl implements TestLocalTranscriptionService
     return Promise.resolve(
       this.#transcripts[input.path] ?? { outcome: 'transcribed', text: '', segments: [] },
     )
-  }
-
-  checkUpdates(model: LocalTranscriptionModelId, force: boolean): Promise<LocalModelUpdateReport> {
-    return this.#inner.checkUpdates(model, force)
-  }
-
-  skipUpdate(etag: string): Promise<void> {
-    return this.#inner.skipUpdate(etag)
   }
 
   onStatus(listener: LocalModelStatusListener): Unlisten {

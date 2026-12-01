@@ -33,13 +33,6 @@ pub struct ChunkPlan {
     pub max_chunk_ms: u32,
 }
 
-/// Whisper decodes 30-second windows and times segments inside them, so long
-/// regions cost nothing extra and keep their own timestamps.
-pub const WHISPER_PLAN: ChunkPlan = ChunkPlan {
-    close_gap_ms: 2_000,
-    max_chunk_ms: 28_000,
-};
-
 /// Qwen3-ASR returns one text per region and no timestamps, so regions stay
 /// short: their edges are the transcript's only timing.
 pub const QWEN_PLAN: ChunkPlan = ChunkPlan {
@@ -145,6 +138,12 @@ fn trim_overlaps(regions: Vec<Range<usize>>) -> Vec<Range<usize>> {
 mod tests {
     use super::*;
 
+    /// Long regions: pauses up to two seconds stay inside one.
+    const LONG_PLAN: ChunkPlan = ChunkPlan {
+        close_gap_ms: 2_000,
+        max_chunk_ms: 28_000,
+    };
+
     fn tone(seconds: f32, amplitude: f32) -> Vec<f32> {
         (0..(seconds * RATE as f32) as usize)
             .map(|index| amplitude * (index as f32 * 0.07).sin())
@@ -165,7 +164,7 @@ mod tests {
     #[test]
     fn finds_speech_between_silences_with_padding() {
         let samples = [silence(3.0), tone(2.0, 0.2), silence(5.0)].concat();
-        let regions = speech_regions(&samples, WHISPER_PLAN);
+        let regions = speech_regions(&samples, LONG_PLAN);
         assert_eq!(regions.len(), 1);
         let (start, end) = seconds(&regions[0]);
         assert!(
@@ -184,7 +183,7 @@ mod tests {
             tone(1.0, 0.2),
         ]
         .concat();
-        let regions = speech_regions(&samples, WHISPER_PLAN);
+        let regions = speech_regions(&samples, LONG_PLAN);
         assert_eq!(regions.len(), 2, "{regions:?}");
     }
 
@@ -196,8 +195,8 @@ mod tests {
             .map(|index| 0.001 * (index as f32).sin())
             .collect();
         samples.extend(hiss);
-        assert!(speech_regions(&samples, WHISPER_PLAN).is_empty());
-        assert!(speech_regions(&[], WHISPER_PLAN).is_empty());
+        assert!(speech_regions(&samples, LONG_PLAN).is_empty());
+        assert!(speech_regions(&[], LONG_PLAN).is_empty());
     }
 
     #[test]

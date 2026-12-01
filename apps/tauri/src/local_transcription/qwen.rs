@@ -1,8 +1,10 @@
-//! Qwen3-ASR on Metal through candle (the `qwen3-asr` crate): a second
-//! on-device model family beside whisper.cpp, reported stronger on Mandarin.
+//! Qwen3-ASR on Metal through candle (the `qwen3-asr` crate): the on-device
+//! speech model. It shares no native library with the embedding runtime:
+//! whisper.cpp, which this fork also offered, brought its own copy of ggml
+//! and could not be linked beside llama.cpp's.
 //!
-//! The weights download from Hugging Face at a pinned revision into the same
-//! hf-hub cache whisper uses, so nothing changes until the catalog moves the
+//! The weights download from Hugging Face at a pinned revision into the
+//! app's hf-hub cache, so nothing changes until the catalog moves the
 //! pin. The repos ship no `tokenizer.json`, so one is assembled from the BPE
 //! vocabulary next to the weights once the files are in.
 //!

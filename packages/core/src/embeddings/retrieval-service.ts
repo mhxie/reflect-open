@@ -10,7 +10,6 @@ import { buildFtsAnyMatch, isSentenceLike } from '../indexing/search-query.ts'
 import type { SearchService } from '../indexing/search-service.ts'
 import { isPrivateNote } from '../privacy/privacy-service.ts'
 import type { EmbeddingRuntimeService } from './embedding-runtime-service.ts'
-import { semanticModel } from './models.ts'
 import type { RetrievalHit } from './retrieval-hit.ts'
 
 /**
@@ -35,8 +34,8 @@ export interface RetrieveOptions {
    */
   excludePrivateContent?: boolean
   /**
-   * Replace the embedding model's noise cutoff (its catalog
-   * `maxCosineDistance`) with this cosine distance; `2` keeps every neighbor.
+   * Replace the embedding model's noise cutoff with this cosine distance;
+   * `2` keeps every neighbor.
    * For calibrating a model, not for everyday callers.
    */
   maxDistance?: number
@@ -48,6 +47,18 @@ export interface RetrieveOptions {
  * pool must run well past the note count a caller asks for.
  */
 const KNN_CANDIDATES = 100
+
+/**
+ * Neighbors farther than this cosine distance are noise, not matches: KNN
+ * always fills the candidate list with the nearest chunks however unrelated
+ * they are (worst in small graphs), so without a cutoff a gibberish query
+ * still "finds" notes. Calibrated for EmbeddingGemma at 256 dimensions on an
+ * English and Chinese notes corpus: almost every correct note's best chunk is
+ * nearer, and almost every unrelated or gibberish query's nearest chunk is
+ * farther. The `embedding_vectors` table's metric is cosine, so vec0
+ * distances threshold directly.
+ */
+const MAX_COSINE_DISTANCE = 0.6
 
 /**
  * Nearest chunks per seed vector in {@link RetrievalService.relatedNotes}, which runs one query per seed.
@@ -65,7 +76,7 @@ export interface ChunkHitRow {
   hasDeviceOnlyContent?: number
   assetTextHash?: string
   /**
-   * The model that embedded the chunk; its catalog entry holds the noise cutoff.
+   * The model that embedded the chunk.
    */
   modelId: string
   distance: number
@@ -77,7 +88,7 @@ export interface BestChunkOptions {
    */
   excludePath?: string
   /**
-   * Overrides each row's model cutoff (see {@link RetrieveOptions.maxDistance}).
+   * Overrides the noise cutoff (see {@link RetrieveOptions.maxDistance}).
    */
   maxDistance?: number
 }
@@ -116,7 +127,7 @@ function retrievalHit(
 
 /**
  * Collapse KNN chunk rows (ordered nearest-first) into one hit per note —
- * the best chunk wins. Rows past their model's `maxCosineDistance` are
+ * the best chunk wins. Rows past the noise cutoff are
  * dropped rather than padded in (the `embedding_vectors` table's metric is
  * cosine, migration 0003, so vec0 distances threshold directly). The score is
  * cosine similarity for callers that want magnitudes.
@@ -128,7 +139,7 @@ export function bestChunkPerNote(
 ): RetrievalHit[] {
   const byNote = new Map<string, RetrievalHit>()
   for (const row of rows) {
-    if (row.distance > (options.maxDistance ?? semanticModel(row.modelId).maxCosineDistance)) {
+    if (row.distance > (options.maxDistance ?? MAX_COSINE_DISTANCE)) {
       continue
     }
     if (row.path === options.excludePath || byNote.has(row.path)) {
@@ -372,7 +383,7 @@ class RetrievalServiceImpl implements RetrievalService {
     if (status.status !== 'ready') {
       throw new AppError('io', 'embedding model is not loaded')
     }
-    const [vector] = await embeddingRuntime.embedTexts([query], 'query', status.model)
+    const vector = await embeddingRuntime.embedQuery(query)
     const result = await sql<ChunkHitRow>`
       SELECT c.note_path AS path, n.title, n.display_title AS displayTitle, n.lang, c.heading, c.text,
              (n.is_private OR c.is_private) AS isPrivate, n.has_device_only_content AS hasDeviceOnlyContent, n.asset_text_hash AS assetTextHash, c.model_id AS modelId, v.distance
@@ -383,9 +394,8 @@ class RetrievalServiceImpl implements RetrievalService {
         AND c.source_hash = n.file_hash AND c.asset_text_hash = n.asset_text_hash
       ORDER BY v.distance
     `.execute(database.db)
-    // Right after a model switch, until the table is refitted, it still holds
-    // the previous model's vectors; at the same width they compare without error
-    // but mean nothing to this query.
+    // After the model changes, a note keeps its earlier vectors until it is
+    // embedded again; they compare without error but mean nothing to this query.
     const sameModel = result.rows.filter((row) => row.modelId === status.model)
     return bestChunkPerNote(sameModel, limit, maxDistance === undefined ? {} : { maxDistance })
   }

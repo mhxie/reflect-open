@@ -5,6 +5,7 @@ import { createTestClockService } from '../testing/clock.ts'
 import {
   createTestEmbeddingRuntimeService,
   createTestRetrievalService,
+  TEST_EMBED_MODEL,
 } from '../testing/embeddings.ts'
 import { createTestIpcBridgeService } from '../testing/ipc.ts'
 import { createNativeActivityService } from './native-activity-service.ts'
@@ -78,7 +79,7 @@ describe('SearchEvalService', () => {
     ])
     expect(finished).toEqual([
       {
-        embed: { status: 'ready', model: 'all-MiniLM-L6-v2', dims: 384 },
+        embed: { status: 'ready', model: TEST_EMBED_MODEL },
         maxDistance: null,
         results: [
           { id: 1, mode: 'lexical', ms: 0, paths: ['notes/lexical.md'], scores: [0.9] },

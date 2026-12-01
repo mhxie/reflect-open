@@ -1867,11 +1867,9 @@ public struct EmbedStatusLoadingData: Codable, Sendable, Equatable {
 
 public struct EmbedStatusReadyData: Codable, Sendable, Equatable {
     public let model: String
-    public let dims: UInt
 
-    public init(model: String, dims: UInt) {
+    public init(model: String) {
         self.model = model
-        self.dims = dims
     }
 }
 
@@ -1904,8 +1902,7 @@ extension EmbedStatus: Codable {
             self = .loading(EmbedStatusLoadingData(progress: progressValue))
         case "ready":
             let modelValue = try container.decode(String.self, forKey: CodingKeys("model"))
-            let dimsValue = try container.decode(UInt.self, forKey: CodingKeys("dims"))
-            self = .ready(EmbedStatusReadyData(model: modelValue, dims: dimsValue))
+            self = .ready(EmbedStatusReadyData(model: modelValue))
         case "failed":
             let messageValue = try container.decode(String.self, forKey: CodingKeys("message"))
             self = .failed(EmbedStatusFailedData(message: messageValue))
@@ -1927,7 +1924,6 @@ extension EmbedStatus: Codable {
         case .ready(let data):
             try container.encode("ready", forKey: CodingKeys("status"))
             try container.encode(data.model, forKey: CodingKeys("model"))
-            try container.encode(data.dims, forKey: CodingKeys("dims"))
         case .failed(let data):
             try container.encode("failed", forKey: CodingKeys("status"))
             try container.encode(data.message, forKey: CodingKeys("message"))
@@ -5550,13 +5546,6 @@ public enum TextCaptureSource: String, Codable, Sendable, Equatable, CaseIterabl
     case deepLink = "deep-link"
     case iosShare = "ios-share"
     case iosIntent = "ios-intent"
-}
-
-/// Whether a text is a search query or a stored passage; the models that were
-/// trained with prefixes embed the two differently.
-public enum TextRole: String, Codable, Sendable, Equatable, CaseIterable {
-    case query = "query"
-    case passage = "passage"
 }
 
 /// The formatting toolbar of the focused editor.

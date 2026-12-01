@@ -75,7 +75,7 @@ const SYNC: CalendarEvent = {
 }
 
 const CHANNELS: RecordingChannels = {
-  model: 'large-v3-turbo',
+  model: 'qwen3-asr-1.7b',
   durationMs: 30_000,
   me: [
     { startMs: 1_000, endMs: 3_000, text: 'Can you send the budget sheet?' },
@@ -94,7 +94,7 @@ function input(overrides: Partial<ReconcileRecordingsInput> = {}): ReconcileReco
   return {
     generation: 4,
     graphRoot: '/Users/someone/Notes',
-    localModel: 'large-v3-turbo',
+    localModel: 'qwen3-asr-1.7b',
     transcriptionLanguages: [],
     transcriptionPrompt: 'Reflect',
     calendarEnabled: true,
@@ -233,7 +233,7 @@ describe('RecordingService.reconcile', () => {
     expect(transcribed).toEqual([
       {
         sessionId: MEETING.id,
-        model: 'large-v3-turbo',
+        model: 'qwen3-asr-1.7b',
         languages: ['en', 'zh'],
         prompt: 'Reflect\nWeekly sync, Ada Lovelace',
       },

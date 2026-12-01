@@ -4,7 +4,6 @@ import {
   DEFAULT_LOCAL_TRANSCRIPTION_MODEL,
   LOCAL_TRANSCRIPTION_MODEL_IDS,
 } from '../ai/local-transcription-models.ts'
-import { DEFAULT_SEMANTIC_MODEL, SEMANTIC_MODEL_IDS } from '../embeddings/models.ts'
 import { NOTE_ATTACHMENT_TYPES } from '../graph/attachment-types.ts'
 import {
   DEFAULT_NOTE_LIST_SORT,
@@ -288,17 +287,10 @@ export type AllNotesFilterAttachments = z.infer<typeof allNotesFilterAttachments
 
 /**
  * Whether semantic search is on. Off by default — turning it on downloads the
- * ~90MB embedding model, and that first network fetch is the user's call
+ * embedding model, and that first network fetch is the user's call
  * (Plan 09). Later launches load the cached model because this flag is set.
  */
 export const semanticSearchEnabledSchema = z.boolean().catch(false)
-
-/**
- * Which embedding model semantic search uses. Switching re-embeds the graph;
- * an unknown id (a model this build no longer offers) falls back to the
- * default rather than leaving semantic search unloadable.
- */
-export const semanticModelSchema = z.enum(SEMANTIC_MODEL_IDS).catch(DEFAULT_SEMANTIC_MODEL)
 
 /**
  * Whether new eligible images/PDFs added under `assets/` are automatically
@@ -408,7 +400,7 @@ export const quickNoteParentSchema = z.string().catch('').transform(normalizeQui
 
 /**
  * Which engine transcribes audio memos: the configured cloud provider (the
- * default) or the on-device Whisper model (macOS only), which keeps the
+ * default) or the on-device model (macOS only), which keeps the
  * recording on this device and downloads its model once from Settings.
  */
 export const transcriptionEngineSchema = z.enum(['cloud', 'local']).catch('cloud')
@@ -443,13 +435,6 @@ export const transcriptionLanguagesSchema = z
   .array(z.unknown())
   .catch([])
   .transform((entries) => normalizeTranscriptionLanguages(entries))
-
-/**
- * Whether the on-device model's upstream is checked (at most daily) for newer
- * weights. Updates are only ever offered: a downloaded model never changes
- * until the user accepts one.
- */
-export const localTranscriptionUpdateChecksSchema = z.boolean().catch(true)
 
 /**
  * Whether the recorder (macOS 14.2+) shows its item in the menu bar,
@@ -867,7 +852,6 @@ const settingsObjectSchema = z.looseObject({
   sidebarWidth: sidebarWidthSchema,
   contextSidebarWidth: contextSidebarWidthSchema,
   semanticSearchEnabled: semanticSearchEnabledSchema,
-  semanticModel: semanticModelSchema,
   describeAssets: describeAssetsSchema,
   aiSummaries: aiSummariesSchema,
   /**
@@ -895,7 +879,6 @@ const settingsObjectSchema = z.looseObject({
   transcriptionEngine: transcriptionEngineSchema,
   localTranscriptionModel: localTranscriptionModelSchema,
   transcriptionLanguages: transcriptionLanguagesSchema,
-  localTranscriptionUpdateChecks: localTranscriptionUpdateChecksSchema,
   recordingMenuBar: recordingMenuBarSchema,
   recordingShortcut: recordingShortcutSchema,
   recordingsFolder: recordingsFolderSchema,

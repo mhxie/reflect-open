@@ -35,10 +35,6 @@ import {
   type UpdaterAdapter,
   type UpdateService,
 } from './app/update-service.ts'
-import {
-  createLocalModelUpdateService,
-  type LocalModelUpdateService,
-} from './app/local-model-update-service.ts'
 import { createThemeService, type ThemeService } from './settings/theme-service.ts'
 import { createKeyboardService, type KeyboardService } from './mobile/keyboard-service.ts'
 import {
@@ -204,10 +200,6 @@ export interface AppServices {
    */
   readonly update: UpdateService
   /**
-   * The offers of newer on-device transcription model weights.
-   */
-  readonly localModelUpdates: LocalModelUpdateService
-  /**
    * The app-wide list of visible background operations.
    */
   readonly operations: OperationsService
@@ -360,10 +352,6 @@ export function createAppServices(core: CoreServices, host: AppHost): AppService
       logger: core.logger,
       platform: core.platform,
       window: host.window,
-    }),
-    localModelUpdates: createLocalModelUpdateService({
-      localTranscription: core.localTranscription,
-      operations: host.operations,
     }),
     operations: host.operations,
     keyboard: createKeyboardService(),

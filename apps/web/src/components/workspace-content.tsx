@@ -7,7 +7,6 @@ import { NoteContextSidebar } from '@/components/context-sidebar/note-context-si
 import type { ContextSidebarTarget } from '@/components/context-sidebar/sidebar-route.ts'
 import { EmbeddingsSync } from '@/components/embeddings-sync.tsx'
 import { SearchIpcResponder } from '@/components/search-ipc-responder.tsx'
-import { LocalModelUpdates } from '@/components/local-model-updates.tsx'
 import { NoteFindBar } from '@/components/note-find-bar.tsx'
 import { NoteStatusBar } from '@/components/note-status-bar.tsx'
 import { PeekPanel } from '@/components/peek/peek-panel.tsx'
@@ -82,7 +81,6 @@ export function WorkspaceContent({ graph }: WorkspaceContentProps): ReactElement
         <TemplateCreateDialog />
         <EmbeddingsSync />
         <SearchIpcResponder />
-        <LocalModelUpdates />
         {import.meta.env.DEV && import.meta.env.VITE_SEARCH_EVAL === '1' ? (
           <SearchEvalRunner />
         ) : null}

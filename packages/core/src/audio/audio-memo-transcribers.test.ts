@@ -73,7 +73,7 @@ describe('localSegmentTranscriber', () => {
       },
     })
     const transcriber = localSegmentTranscriber(localTranscription, {
-      model: 'large-v3-turbo-q8_0',
+      model: 'qwen3-asr-0.6b',
       prompt: '',
       languages: ['en', 'zh'],
       generation: 7,
@@ -88,7 +88,7 @@ describe('localSegmentTranscriber', () => {
       {
         path: MEMO.audioPath,
         generation: 7,
-        model: 'large-v3-turbo-q8_0',
+        model: 'qwen3-asr-0.6b',
         languages: ['en', 'zh'],
         prompt: '',
       },
@@ -100,7 +100,7 @@ describe('localSegmentTranscriber', () => {
       transcripts: { [MEMO.audioPath]: { outcome: 'undecodable', reason: 'not audio' } },
     })
     const transcriber = localSegmentTranscriber(localTranscription, {
-      model: 'large-v3-turbo',
+      model: 'qwen3-asr-1.7b',
       prompt: '',
       languages: [],
       generation: 7,
@@ -116,7 +116,7 @@ describe('localSegmentTranscriber', () => {
     const localTranscription = createTestLocalTranscriptionService()
     vi.spyOn(localTranscription, 'transcribe').mockRejectedValue(failure)
     const transcriber = localSegmentTranscriber(localTranscription, {
-      model: 'large-v3-turbo',
+      model: 'qwen3-asr-1.7b',
       prompt: '',
       languages: [],
       generation: 7,

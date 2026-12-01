@@ -49,7 +49,7 @@ function setup(options: { nativeShell?: boolean } = {}) {
         { id: 'session-0', startedAtMs: 0, endedAtMs: 500, transcribed: true, warnings: [] },
       ],
       recorder_transcribe: () => ({
-        model: 'large-v3-turbo',
+        model: 'qwen3-asr-1.7b',
         durationMs: 500,
         me: [{ startMs: 0, endMs: 400, text: 'hello' }],
         them: [],
@@ -160,7 +160,7 @@ describe('RecorderService', () => {
     })
     const channels = await recorder.transcribe({
       sessionId: 'session-0',
-      model: 'large-v3-turbo',
+      model: 'qwen3-asr-1.7b',
       languages: ['en'],
       prompt: '',
     })
@@ -187,7 +187,7 @@ describe('RecorderService', () => {
         args: {
           request: {
             sessionId: 'session-0',
-            model: 'large-v3-turbo',
+            model: 'qwen3-asr-1.7b',
             languages: ['en'],
             prompt: null,
           },

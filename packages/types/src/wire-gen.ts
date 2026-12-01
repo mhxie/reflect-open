@@ -676,16 +676,18 @@ export type Commands = {
     result: EmbedStatus
   }
   embed_ensure: {
-    args: {
-      model: string | null
-    }
+    args: Record<string, never>
     result: EmbedStatus
   }
-  embed_texts: {
+  embed_query: {
+    args: {
+      text: string
+    }
+    result: number[]
+  }
+  embed_documents: {
     args: {
       texts: string[]
-      role: TextRole | null
-      model: string | null
     }
     result: number[][]
   }
@@ -1123,14 +1125,6 @@ export type Commands = {
       generation: number
     }
     result: null
-  }
-  embed_prepare_index: {
-    args: {
-      model: string
-      dims: number
-      generation: number
-    }
-    result: boolean
   }
   embed_remove: {
     args: {
@@ -1627,16 +1621,16 @@ export type EmbedStatus =
   /**  No model loaded yet; `embed_ensure` will download/load it. */
   | { status: 'uninitialized' }
   /**
-   *  Download/load in progress (first run downloads ~90MB). The runtime
+   *  Download/load in progress (the first run downloads the model). The runtime
    *  keeps the latest byte counts, so polls and `embed:status` events
    *  report the same progress.
    */
   | { status: 'loading'; progress?: EmbedProgress | undefined }
   /**
-   *  `embed_texts` is ready; `model` is recorded per vector (rebuild key).
-   *  `dims` is the width the model's vector table must have.
+   *  `embed_query` and `embed_documents` are ready; `model` is recorded per
+   *  vector (rebuild key).
    */
-  | { status: 'ready'; model: string; dims: number }
+  | { status: 'ready'; model: string }
   /**  Load failed; semantic search is unavailable (lexical still works). */
   | { status: 'failed'; message: string }
   /**  This platform or CPU has no embedding runtime. */
@@ -2894,12 +2888,6 @@ export type TextCaptureKind = 'append' | 'checkbox' | 'task'
 /**  Who produced a text capture. */
 export type TextCaptureSource = 'deep-link' | 'ios-share' | 'ios-intent'
 
-/**
- *  Whether a text is a search query or a stored passage; the models that were
- *  trained with prefixes embed the two differently.
- */
-export type TextRole = 'query' | 'passage'
-
 /**  The formatting toolbar of the focused editor. */
 export type ToolbarState = {
   canIndent: boolean
@@ -3053,7 +3041,6 @@ export type IndexWriteCommand =
   | 'chat_conversation_delete'
   | 'note_visit_record'
   | 'embed_apply'
-  | 'embed_prepare_index'
   | 'embed_remove'
 
 /**

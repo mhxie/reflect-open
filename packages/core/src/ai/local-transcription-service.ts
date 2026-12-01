@@ -4,10 +4,8 @@ import type { LoggerService } from '../ports/logger-service.ts'
 import type { Unlisten } from '../unlisten.ts'
 import {
   localModelStatusSchema,
-  localModelUpdateReportSchema,
   localTranscriptSchema,
   type LocalModelStatus,
-  type LocalModelUpdateReport,
   type LocalTranscript,
   type TranscribeLocallyInput,
 } from './local-transcription.ts'
@@ -44,14 +42,6 @@ export interface LocalTranscriptionService {
    */
   transcribe(input: TranscribeLocallyInput): Promise<LocalTranscript>
   /**
-   * Ask upstream for newer weights; throttled daily in Rust unless `force`.
-   */
-  checkUpdates(model: LocalTranscriptionModelId, force: boolean): Promise<LocalModelUpdateReport>
-  /**
-   * Stop offering the upstream revision `etag`.
-   */
-  skipUpdate(etag: string): Promise<void>
-  /**
    * Live status changes for every model (download progress, completion,
    * failure). Registers synchronously; one native listener serves every
    * subscriber while any is attached.
@@ -60,8 +50,6 @@ export interface LocalTranscriptionService {
 }
 
 const STATUS_EVENT = 'local-transcription:status'
-
-const voidSchema = z.null()
 
 export interface LocalTranscriptionServiceDeps {
   readonly ipc: IpcBridgeService
@@ -115,21 +103,6 @@ class LocalTranscriptionServiceImpl implements LocalTranscriptionService {
       },
       localTranscriptSchema,
     )
-  }
-
-  async checkUpdates(
-    model: LocalTranscriptionModelId,
-    force: boolean,
-  ): Promise<LocalModelUpdateReport> {
-    return await this.#deps.ipc.call(
-      'local_transcription_check_updates',
-      { model, force },
-      localModelUpdateReportSchema,
-    )
-  }
-
-  async skipUpdate(etag: string): Promise<void> {
-    await this.#deps.ipc.call('local_transcription_skip_update', { etag }, voidSchema)
   }
 
   onStatus(listener: LocalModelStatusListener): Unlisten {

@@ -599,24 +599,6 @@ impl IndexSession {
         }))
     }
 
-    /// Fit the vector table to the loaded embedding model before a backfill:
-    /// a different model's vectors (and their chunks) are dropped and the
-    /// table is recreated at `dims`. Returns whether it reset anything;
-    /// `None` when the generation is stale.
-    pub fn prepare_embeddings(
-        &self,
-        generation: u64,
-        model: &str,
-        dims: usize,
-    ) -> AppResult<Option<bool>> {
-        self.write(generation, |conn, _| {
-            let tx = conn.transaction()?;
-            let reset = embed_write::prepare_vectors(&tx, model, dims)?;
-            tx.commit()?;
-            Ok(reset)
-        })
-    }
-
     /// Drop a deleted note's chunks and vectors.
     pub fn remove_embeddings(&self, generation: u64, path: &str) -> AppResult<Applied> {
         Self::applied(self.write(generation, |conn, _| {
