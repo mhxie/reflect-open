@@ -76,7 +76,7 @@ interface NotePaneProps {
    * `IncomingBacklinks` section over the same data layer.
    */
   showBacklinks?: boolean | undefined
-  /** Publish the note’s outline for the sidebar and "Jump to heading…". */
+  /** Publish the note’s outline for the sidebar and "Jump to Heading…". */
   outline?: boolean | undefined
   /**
    * The daily stream's day key for this pane (omitted by non-daily callers).

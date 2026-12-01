@@ -6,7 +6,6 @@ import {
   createTestNoteSession,
   type TestNoteSessionOptions,
   createTestNoteSessionService,
-  createTestLinkedDailyNoteService,
 } from '../testing/documents.ts'
 import {
   createTestNoteFileService,
@@ -15,6 +14,9 @@ import {
   type TestNoteFileServiceOptions,
 } from '../testing/graph.ts'
 import { createTestIndexLifecycleService } from '../testing/index-lifecycle.ts'
+import { createWikiResolverService } from '../indexing/wiki-resolver-service.ts'
+import { createTestDatabaseService } from '../testing/database.ts'
+import { createLinkedDailyNoteService } from './linked-daily-note-service.ts'
 import { createNoteDocumentService } from './note-document-service.ts'
 import { createTestGraphSessionService, type TestOpenGraph } from '../testing/graph-session.ts'
 import { createTestLoggerService } from '../testing/logger.ts'
@@ -57,18 +59,24 @@ function setup(options?: {
   const indexLifecycle = createTestIndexLifecycleService()
   const indexNote = vi.spyOn(indexLifecycle, 'indexNote').mockResolvedValue(12)
   const logger = createTestLoggerService()
+  const graphSession = createTestGraphSessionService({
+    graph: {
+      generation: 3,
+      indexGeneration: options?.indexGeneration === undefined ? 5 : options.indexGeneration,
+      ...options?.graph,
+    },
+  })
   const noteDocuments = createNoteDocumentService({
     noteSessions,
     noteFile: options?.noteFile?.(noteFile) ?? racedNoteFile,
-    graphSession: createTestGraphSessionService({
-      graph: {
-        generation: 3,
-        indexGeneration: options?.indexGeneration === undefined ? 5 : options.indexGeneration,
-        ...options?.graph,
-      },
-    }),
+    graphSession,
     indexLifecycle,
-    linkedDailyNotes: createTestLinkedDailyNoteService(),
+    linkedDailyNotes: createLinkedDailyNoteService({
+      noteFile: racedNoteFile,
+      wikiResolver: createWikiResolverService({ database: createTestDatabaseService() }),
+      graphSession,
+      logger,
+    }),
     logger,
   })
   return { noteDocuments, noteFile, session, noteSessions, externalWrites, indexNote, logger }
@@ -663,6 +671,20 @@ describe('commitSourceEdit', () => {
     expect(nextGraph.getCalls('commitSourceEdit')).toEqual([])
     expect(nextGraph.liveContent()).toBe('other graph\n')
     expect(noteFile.getWrites('notes/a.md')).toEqual(['PRIVATE TEXT\n', 'PRIVATE TEXT\nmore\n'])
+  })
+})
+
+describe('linked daily notes', () => {
+  it('creates the daily note of a day that a source edit links to', async () => {
+    const { noteDocuments, noteFile } = setup({ files: { 'notes/a.md': '# A\n' } })
+    await noteDocuments.commitSourceEdit(
+      'notes/a.md',
+      (source) => `${source}\n- [ ] call [[2026-12-01]]\n`,
+      { generation: 7 },
+    )
+    await vi.waitFor(() => {
+      expect(noteFile.files().get('daily/2026-12-01.md')).toBe('')
+    })
   })
 })
 

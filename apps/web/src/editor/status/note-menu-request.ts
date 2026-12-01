@@ -11,7 +11,7 @@ const listeners = new Set<() => void>()
 
 /**
  * Ask the status bar showing `path` to open its menu — from the palette's
- * "Show note details" or the editor's Private notice, which sit far from the
+ * "Show Note Details" or the editor's Private notice, which sit far from the
  * footer that owns the menu.
  */
 export function requestNoteMenu(path: string): void {

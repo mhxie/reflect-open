@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLocalOnlyFolders } from '../graph/local-only.ts'
 import { createTestClockService, type TestClockService } from '../testing/clock.ts'
+import { createWikiResolverService } from '../indexing/wiki-resolver-service.ts'
 import {
-  createTestLinkedDailyNoteService,
-  createTestNoteDocumentService,
-} from '../testing/documents.ts'
+  createTestDatabaseService,
+  seedNotes,
+  type TestDatabaseService,
+} from '../testing/database.ts'
+import { createTestNoteDocumentService } from '../testing/documents.ts'
+import { createLinkedDailyNoteService } from './linked-daily-note-service.ts'
 import { createTestFileChangeService, type TestFileChangeService } from '../testing/file-change.ts'
 import {
   createTestNoteCreationService,
@@ -27,11 +31,10 @@ const PATH = 'notes/a.md'
 let clock: TestClockService
 let fileChanges: TestFileChangeService
 let noteFile: TestNoteFileService
+let database: TestDatabaseService
+let graphSession: TestGraphSessionService
 let coordinators: Array<{ path: string; log: string[]; origins: string[] }>
 let noteSessions: NoteSessionService
-let graph: TestGraphSessionService<never>
-/** The paths whose saved text was searched for links to days without a note. */
-let linkedFrom: string[]
 
 /**
  * A session service over `files` in the open graph `openGraph` (generation 1
@@ -45,22 +48,22 @@ function setup(files: Record<string, string>, openGraph: TestOpenGraph = {}): vo
       openGraph.localOnlyEditableFolders,
     ),
   })
-  graph = createTestGraphSessionService({ graph: { generation: 1, ...openGraph } })
+  database = createTestDatabaseService()
+  graphSession = createTestGraphSessionService({ graph: { generation: 1, ...openGraph } })
   noteSessions = createNoteSessionService({
     noteFile,
     clock,
     logger: createTestLoggerService(),
     id: createTestIdService(),
-    graphSession: graph,
+    graphSession,
     fileChanges,
     noteCreation: createTestNoteCreationService(),
-    linkedDailyNotes: {
-      ...createTestLinkedDailyNoteService(),
-      ensureDailyNotesLinkedFrom: (path) => {
-        linkedFrom.push(path)
-        return Promise.resolve()
-      },
-    },
+    linkedDailyNotes: createLinkedDailyNoteService({
+      noteFile,
+      wikiResolver: createWikiResolverService({ database }),
+      graphSession,
+      logger: createTestLoggerService(),
+    }),
     createCoordinator: (path): SessionCoordinator => {
       const coordinator = { path, log: [] as string[], origins: [] as string[] }
       coordinators.push(coordinator)
@@ -103,7 +106,6 @@ beforeEach(() => {
   clock = createTestClockService()
   fileChanges = createTestFileChangeService()
   coordinators = []
-  linkedFrom = []
   setup({ [PATH]: '# A\n' })
 })
 
@@ -388,6 +390,41 @@ describe('an observed session', () => {
   })
 })
 
+describe('linked daily notes', () => {
+  const DAY = 'daily/2026-12-01.md'
+  const linker = { path: 'notes/b.md', markdown: '# B\n\n[[2026-12-01]]\n' }
+
+  it('creates the daily note of a day that a saved note links to', async () => {
+    const session = noteSessions.sessionFor(PATH)
+    await observe(session)
+
+    session.editorChanged('# A\n\n[[2026-12-01]]\n')
+    await session.flush()
+    await vi.waitFor(() => {
+      expect(noteFile.files().get(DAY)).toBe('')
+    })
+  })
+
+  it('creates the daily note of an opened day that has no file and that a note links to', async () => {
+    seedNotes(database, [linker])
+    await observe(noteSessions.sessionFor(DAY))
+    await observe(noteSessions.sessionFor('daily/2026-12-02.md'))
+    await vi.waitFor(() => {
+      expect(noteFile.files().get(DAY)).toBe('')
+    })
+    expect(noteFile.files().has('daily/2026-12-02.md')).toBe(false)
+  })
+
+  it('creates no note for a session of a graph that is no longer open', async () => {
+    seedNotes(database, [linker])
+    const session = noteSessions.sessionFor(DAY)
+    graphSession.setGraph({ root: '/other', generation: 1 })
+    await observe(session)
+    expect(session.get().status).toBe('ready')
+    expect(noteFile.files().has(DAY)).toBe(false)
+  })
+})
+
 describe('moveSession', () => {
   it('carries the session and its coordinator to the new path', async () => {
     const session = noteSessions.sessionFor(PATH)
@@ -490,12 +527,12 @@ describe('a lookup by file generation', () => {
     await expect(noteSessions.currentSessionFor(PATH, 2)).resolves.toBeNull()
 
     // Its graph reopened: the session carries over to the new generation.
-    graph.setGraph({ generation: 2 })
+    graphSession.setGraph({ generation: 2 })
     expect(noteSessions.existingSessionFor(PATH, 2)).toBe(session)
     expect(noteSessions.existingSessionFor(PATH, 1)).toBeNull()
 
     // Another graph took its place: a session that lingers is not that graph's note.
-    graph.setGraph({ root: '/graphs/other', generation: 3 })
+    graphSession.setGraph({ root: '/graphs/other', generation: 3 })
     expect(noteSessions.existingSessionFor(PATH, 3)).toBeNull()
     await expect(noteSessions.currentSessionFor(PATH, 3)).resolves.toBeNull()
   })
@@ -510,7 +547,7 @@ describe('a lookup by file generation', () => {
     })
 
     const current = noteSessions.currentSessionFor(PATH, 1)
-    graph.setGraph({ generation: 2 })
+    graphSession.setGraph({ generation: 2 })
     read.resolve()
 
     // The work was issued for the graph session that ended during the read.
@@ -526,11 +563,11 @@ describe('a lookup by file generation', () => {
     const noteDocuments = createTestNoteDocumentService({
       noteSessions,
       noteFile,
-      graphSession: graph,
+      graphSession,
     })
     const commit = vi.spyOn(session, 'commitSourceEdit')
 
-    graph.setGraph({ root: '/graphs/other', generation: 2 })
+    graphSession.setGraph({ root: '/graphs/other', generation: 2 })
     await noteDocuments.commitSourceEdit(PATH, (source) => `${source}\nfor the other graph\n`, {
       generation: 2,
     })
@@ -556,7 +593,7 @@ describe('a lookup by file generation', () => {
     const noteDocuments = createTestNoteDocumentService({
       noteSessions,
       noteFile,
-      graphSession: graph,
+      graphSession,
     })
 
     await noteDocuments.commitSourceEdit(PATH, (source) => `${source}\nappended\n`, {
@@ -656,11 +693,15 @@ describe('local-only folders', () => {
     await Promise.all([observe(local), observe(synced)])
 
     local.editorChanged('# A\n\n[[2026-12-01]]\n')
+    await noteSessions.flushAll()
+    await settled()
+    expect(noteFile.files().get(EDITABLE)).toBe('# A\n\n[[2026-12-01]]\n')
+    expect(noteFile.files().has('daily/2026-12-01.md')).toBe(false)
+
     synced.editorChanged('# A\n\n[[2026-12-01]]\n')
     await noteSessions.flushAll()
-
-    expect(noteFile.files().get(EDITABLE)).toBe('# A\n\n[[2026-12-01]]\n')
-    expect(linkedFrom).toEqual([PATH])
+    await settled()
+    expect(noteFile.files().get('daily/2026-12-01.md')).toBe('')
   })
 
   it('never writes a note in a read-only folder, whatever asks', async () => {

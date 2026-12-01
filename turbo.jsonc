@@ -41,21 +41,26 @@
     },
 
     // TypeScript checks and tests (root scripts, whole repo).
-    "//#lint": {
-      "outputLogs": "new-only",
-      "dependsOn": ["@reflect/index-wasm#build"],
-      "outputs": [".eslintcache"],
-    },
     "//#typecheck": {
       "outputLogs": "new-only",
       "outputs": ["**/*.tsbuildinfo"],
     },
-    "//#test:node": {
+    "//#vitest": {
       "outputLogs": "new-only",
+      "command": ["vitest", "run"],
       "dependsOn": ["@reflect/index-wasm#build"],
+      "env": ["DEBUG", "REFLECT_TEST_BROWSER", "UPDATE_CHROME_FIXTURES", "UPDATE_PARITY"],
+      "passThroughEnv": ["VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB", "__XPC_JSC_useJIT"],
     },
-    "//#test:browser": {
+    "//#vitest:node": {
       "outputLogs": "new-only",
+      "command": ["vitest", "run", "--project", "!*browser*"],
+      "dependsOn": ["@reflect/index-wasm#build"],
+      "env": ["UPDATE_CHROME_FIXTURES", "UPDATE_PARITY"],
+    },
+    "//#vitest:browser": {
+      "outputLogs": "new-only",
+      "command": ["vitest", "run", "--project", "*browser*"],
       "dependsOn": ["@reflect/index-wasm#build"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -66,7 +71,7 @@
         "!crates/**",
         "!scripts/**",
       ],
-      "env": ["REFLECT_TEST_BROWSER"],
+      "env": ["DEBUG", "REFLECT_TEST_BROWSER"],
       "passThroughEnv": ["VITEST_CHROMIUM_GC_DISK_THRESHOLD_GB", "__XPC_JSC_useJIT"],
     },
 

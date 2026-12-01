@@ -3,7 +3,7 @@
 **Goal:** see a long note's structure at a glance and jump to any section. The open
 note's headings are listed in the context sidebar, with the section being read
 highlighted as the note scrolls; clicking one brings that heading to the top of the
-note with the caret on it. "Jump to heading…" in the ⌘K palette does the same from
+note with the caret on it. "Jump to Heading…" in the ⌘K palette does the same from
 the keyboard.
 
 **Depends on:** the context sidebar's section stack (`components/context-sidebar/`),
@@ -20,7 +20,7 @@ for now.
   scale is unreadable) and heading rails in the margin were all considered. A rail
   cannot fit the 2rem gutter of full-width notes, which the block handle already uses
   for hover.
-- **Keyboard-native.** "Jump to heading…" (`outline.jumpToHeading`) opens a cmdk picker
+- **Keyboard-native.** "Jump to Heading…" (`outline.jumpToHeading`) opens a cmdk picker
   over the same outline: filter by heading text, Enter to jump, Escape back to the
   editor. It has no default binding; it is reachable from ⌘K.
 - **Headings come from the live editor, never the index.** The index lags typing, and a

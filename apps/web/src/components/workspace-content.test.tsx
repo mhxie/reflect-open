@@ -30,7 +30,7 @@ const GRAPH: GraphInfo = {
 }
 
 /**
- * Toggles the sidebar the way the "Toggle sidebar" command does.
+ * Toggles the sidebar the way the "Toggle Sidebar" command does.
  */
 function SidebarToggle(): ReactElement {
   const { toggleSidebar } = useSidebar()

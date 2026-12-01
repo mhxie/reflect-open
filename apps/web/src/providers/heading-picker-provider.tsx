@@ -9,7 +9,7 @@ import {
 } from 'react'
 
 /**
- * Open state for the "Jump to heading…" picker, shared by the command, the
+ * Open state for the "Jump to Heading…" picker, shared by the command, the
  * dialog, and the shortcut guard.
  */
 interface HeadingPickerContextValue {
@@ -25,7 +25,7 @@ interface HeadingPickerProviderProps {
 }
 
 /**
- * Holds whether the "Jump to heading…" picker is open for the workspace.
+ * Holds whether the "Jump to Heading…" picker is open for the workspace.
  */
 export function HeadingPickerProvider({ children }: HeadingPickerProviderProps): ReactElement {
   const [open, setOpen] = useState(false)

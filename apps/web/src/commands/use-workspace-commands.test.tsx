@@ -97,7 +97,7 @@ let core: TestCoreServices
 let appLayer: TestAppServices
 let openRecent: MockInstance<GraphSessionService['openRecent']>
 let openRouteInNewWindow: MockInstance<LinkNavigationService['openRouteInNewWindow']>
-let isNativeMenuInstalled: MockInstance<TestAppServices['nativeMenu']['isInstalled']>
+let isAppMenuInstalled: MockInstance<TestAppServices['appMenu']['isInstalled']>
 let getPinnedNotes: MockInstance<TestCoreServices['indexQuery']['getPinnedNotes']>
 
 beforeEach(() => {
@@ -137,7 +137,7 @@ async function shortcutsHook(options?: ShortcutsHookOptions) {
   openRouteInNewWindow = vi
     .spyOn(appLayer.linkNavigation, 'openRouteInNewWindow')
     .mockResolvedValue(true)
-  isNativeMenuInstalled = vi.spyOn(appLayer.nativeMenu, 'isInstalled').mockReturnValue(false)
+  isAppMenuInstalled = vi.spyOn(appLayer.appMenu, 'isInstalled').mockReturnValue(false)
   getPinnedNotes = vi.spyOn(services.indexQuery, 'getPinnedNotes').mockImplementation(() => {
     return Promise.resolve([
       ...(options?.pinned?.[services.graphSession.get().session?.root ?? ''] ?? []),
@@ -866,7 +866,7 @@ describe('workspace commands on macOS', () => {
 
   it(String.raw`leaves ⌘\ to the native macOS menu accelerator`, async () => {
     const { result } = await shortcutsHook()
-    isNativeMenuInstalled.mockReturnValue(true)
+    isAppMenuInstalled.mockReturnValue(true)
     const event = new KeyboardEvent('keydown', {
       key: '\\',
       metaKey: true,
@@ -879,7 +879,7 @@ describe('workspace commands on macOS', () => {
     expect(event.defaultPrevented).toBe(false)
     expect(result.current.sidebar.collapsed).toBe(false)
 
-    await act(() => appLayer.nativeMenu.dispatchCommand('sidebar.toggle'))
+    await act(() => appLayer.appMenu.dispatchCommand('sidebar.toggle'))
     expect(result.current.sidebar.collapsed).toBe(true)
   })
 })

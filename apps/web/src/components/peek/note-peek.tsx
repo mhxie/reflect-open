@@ -44,7 +44,7 @@ export function NotePeek({ target, onClose }: NotePeekProps): ReactElement {
       }
     >
       <div className="min-h-0 flex-1 overflow-auto py-6">
-        {/* Publishes its outline: note commands such as "Jump to heading…"
+        {/* Publishes its outline: note commands such as "Jump to Heading…"
             target the peeked note while it is open. */}
         <NotePane
           path={target.path}

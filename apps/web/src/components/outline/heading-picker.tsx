@@ -26,7 +26,7 @@ interface HeadingItem {
 }
 
 /**
- * "Jump to heading…": the keyboard face of the note outline. Choosing a
+ * "Jump to Heading…": the keyboard face of the note outline. Choosing a
  * heading jumps as its Outline row does; Escape returns focus to the editor.
  */
 export function HeadingPicker(): ReactElement {

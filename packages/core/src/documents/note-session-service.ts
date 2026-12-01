@@ -212,6 +212,7 @@ class NoteSessionServiceImpl implements NoteSessionService {
     }
     const { noteCreation, createCoordinator, graphSession } = this.#deps
     const policy = deferredCreationPolicy(path)
+    const root = this.#deps.graphSession.get().session?.root
     const localOnly = graphSession.get().session?.localOnly ?? NO_LOCAL_ONLY_FOLDERS
     // Opening a missing note inside a local-only folder never creates it.
     const lazyCreatable = policy.lazyCreatable && !isLocalOnlyPath(localOnly, path)
@@ -228,7 +229,7 @@ class NoteSessionServiceImpl implements NoteSessionService {
         lazyCreatable && policy.seedsUntitled ? noteCreation.untitledNoteSeed() : undefined,
       onContent: (content, origin) => {
         coordinator?.content(content, origin)
-        this.#ensureLinkedDailyNotes(session, content, origin)
+        this.#ensureLinkedDailyNotes(session, root, content, origin)
       },
       onObservedChange: (observed) => {
         this.#observedChanged(entry, observed)
@@ -254,19 +255,21 @@ class NoteSessionServiceImpl implements NoteSessionService {
    * Create the daily notes that a saved note links to, and the daily note of
    * a loaded day that has no file and that notes link to.
    */
-  #ensureLinkedDailyNotes(session: NoteSession, content: string, origin: NoteContentOrigin): void {
+  #ensureLinkedDailyNotes(
+    session: NoteSession,
+    root: string | undefined,
+    content: string,
+    origin: NoteContentOrigin,
+  ): void {
     const graph = this.#deps.graphSession.get().session
-    if (graph === null) {
+    // A session of a graph that is no longer open creates no note.
+    if (graph === null || graph.root !== root) {
       return
     }
     const { generation } = graph
     const { linkedDailyNotes } = this.#deps
     if (origin === 'saved') {
-      // A note in a local-only folder never leaves this device, and neither
-      // does a sign of the days it links to: no daily note is made for them.
-      if (!isLocalOnlyPath(graph.localOnly, session.path)) {
-        void linkedDailyNotes.ensureDailyNotesLinkedFrom(session.path, content, generation)
-      }
+      void linkedDailyNotes.ensureDailyNotesLinkedFrom(session.path, content, generation)
     } else if (origin === 'load' && isDaily(session.path) && session.get().missing) {
       void linkedDailyNotes.ensureDailyNoteAt(session.path, generation)
     }

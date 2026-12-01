@@ -57,7 +57,7 @@ export function PodcastSection(): ReactElement {
       </SettingsField>
       <SettingsField
         legend="Keep audio for"
-        description="A note’s audio is deleted this long after it was last played. Notes marked with “Keep or stop keeping note audio” keep theirs."
+        description="A note’s audio is deleted this long after it was last played. Notes marked with “Keep or Stop Keeping Note Audio” keep theirs."
       >
         <PodcastRetentionField
           key={settings.podcastRetentionDays}

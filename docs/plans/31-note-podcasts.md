@@ -190,8 +190,8 @@ does not read; no podcast surface exists there.
   the speed (1×, 1.25×, 1.5×, 2×), toggles `podcast: true` (keep), and offers to
   regenerate when the note changed. The position changes several times a second, so
   it is a separate store that only this component subscribes to.
-- Three palette commands: **Listen to note** (which also pauses whatever is playing,
-  from any screen), **Regenerate note audio**, **Keep or stop keeping note audio**.
+- Three palette commands: **Listen to Note** (which also pauses whatever is playing,
+  from any screen), **Regenerate Note Audio**, **Keep or Stop Keeping Note Audio**.
   Only the macOS desktop app has handlers for them (`useNoteCommands`), and the palette
   lists a command only where it has one.
 - **Settings → Podcast** (macOS): the two model pickers and the keep time. The script

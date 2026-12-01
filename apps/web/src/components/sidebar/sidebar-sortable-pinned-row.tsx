@@ -1,12 +1,12 @@
-import { memo, type CSSProperties, type ReactElement } from 'react'
+import { memo, useCallback, type CSSProperties, type MouseEvent, type ReactElement } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { PinnedNote } from '@reflect/core'
 import { usePeekNavigation } from '@/components/peek/peek-provider.tsx'
 import { useNoteLinkNavigation } from '@/hooks/use-note-link-navigation.ts'
-import { usePinnedNoteMenu } from '@/hooks/use-pinned-note-menu.ts'
 import { routeForPath, routesEqual } from '@reflect/app'
 import { useRouterState } from '@/routing/router.tsx'
+import { useOpenNoteMenu } from '@/lib/notes/use-open-note-menu.ts'
 import { SidebarPinnedRowPreview } from './sidebar-pinned-row-preview.tsx'
 import { isModEvent } from '@meowdown/core'
 import { useNoteLabel } from '@/hooks/use-note-label.ts'
@@ -23,8 +23,8 @@ export const SidebarSortablePinnedRow = memo(function SidebarSortablePinnedRow({
   const { route } = useRouterState()
   const navigateNoteLink = useNoteLinkNavigation()
   const peekNoteLink = usePeekNavigation()
-  const handleContextMenu = usePinnedNoteMenu(note)
   const noteLabel = useNoteLabel()
+  const openNoteMenu = useOpenNoteMenu()
   const target = routeForPath(note.path)
   const active = routesEqual(route, target)
   const label = noteLabel(note)
@@ -35,6 +35,14 @@ export const SidebarSortablePinnedRow = memo(function SidebarSortablePinnedRow({
     transform: CSS.Transform.toString(transform),
     transition,
   }
+  const handleContextMenu = useCallback(
+    (event: MouseEvent<HTMLButtonElement>): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      openNoteMenu({ surface: 'sidebar', notes: [{ path: note.path, isPinned: true }] })
+    },
+    [openNoteMenu, note.path],
+  )
 
   return (
     <li className="-mx-2.5">

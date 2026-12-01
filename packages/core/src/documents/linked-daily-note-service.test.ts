@@ -1,18 +1,10 @@
-import { noop } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 import { createWikiResolverService } from '../indexing/wiki-resolver-service.ts'
-import { createTestClockService } from '../testing/clock.ts'
 import { createTestDatabaseService, seedNotes, type TestNote } from '../testing/database.ts'
-import { createTestNoteSessionService } from '../testing/documents.ts'
-import { createTestFileChangeService } from '../testing/file-change.ts'
-import { createTestNoteCreationService, createTestNoteFileService } from '../testing/graph.ts'
+import { createTestNoteFileService } from '../testing/graph.ts'
 import { createTestGraphSessionService } from '../testing/graph-session.ts'
-import { createTestIdService } from '../testing/id.ts'
-import { createTestIndexLifecycleService } from '../testing/index-lifecycle.ts'
 import { createTestLoggerService } from '../testing/logger.ts'
 import { createLinkedDailyNoteService } from './linked-daily-note-service.ts'
-import { createNoteDocumentService } from './note-document-service.ts'
-import { createNoteSessionService } from './note-session-service.ts'
 
 const GENERATION = 1
 const DAY = 'daily/2026-12-01.md'
@@ -26,43 +18,23 @@ interface Graph {
    * Files on disk.
    */
   readonly files?: Record<string, string>
+  /**
+   * The names of the graph's local-only folders.
+   */
+  readonly localOnlyFolders?: string[]
 }
 
-function setup({ indexed = [], files = {} }: Graph = {}) {
+function setup({ indexed = [], files = {}, localOnlyFolders = [] }: Graph = {}) {
   const database = createTestDatabaseService()
   seedNotes(database, indexed)
   const noteFile = createTestNoteFileService({ files, generation: GENERATION })
   const logger = createTestLoggerService()
-  const clock = createTestClockService()
-  const graphSession = createTestGraphSessionService({ graph: { generation: GENERATION } })
   const linkedDailyNotes = createLinkedDailyNoteService({
     noteFile,
     wikiResolver: createWikiResolverService({ database }),
-    logger,
-  })
-  const noteSessions = createNoteSessionService({
-    noteFile,
-    clock,
-    logger,
-    id: createTestIdService(),
-    graphSession,
-    fileChanges: createTestFileChangeService(),
-    noteCreation: createTestNoteCreationService(),
-    linkedDailyNotes,
-    createCoordinator: () => ({
-      content: noop,
-      settle: noop,
-      settled: noop,
-      retarget: noop,
-      dispose: noop,
+    graphSession: createTestGraphSessionService({
+      graph: { generation: GENERATION, localOnlyFolders },
     }),
-  })
-  const noteDocuments = createNoteDocumentService({
-    noteSessions: createTestNoteSessionService(),
-    noteFile,
-    graphSession,
-    indexLifecycle: createTestIndexLifecycleService(),
-    linkedDailyNotes,
     logger,
   })
   const dailyFiles = (): Record<string, string> => {
@@ -70,7 +42,7 @@ function setup({ indexed = [], files = {} }: Graph = {}) {
       [...noteFile.files()].filter(([path]) => path.startsWith('daily/')).toSorted(),
     )
   }
-  return { linkedDailyNotes, noteSessions, noteDocuments, noteFile, clock, logger, dailyFiles }
+  return { linkedDailyNotes, noteFile, logger, dailyFiles }
 }
 
 describe('ensureDailyNotesLinkedFrom', () => {
@@ -116,6 +88,16 @@ describe('ensureDailyNotesLinkedFrom', () => {
     expect(dailyFiles()).toEqual({})
   })
 
+  it('creates no note for the days a note in a local-only folder links to', async () => {
+    const { linkedDailyNotes, dailyFiles } = setup({ localOnlyFolders: ['secure'] })
+    await linkedDailyNotes.ensureDailyNotesLinkedFrom(
+      'finance/secure/plan.md',
+      '[[2026-12-01]]\n',
+      GENERATION,
+    )
+    expect(dailyFiles()).toEqual({})
+  })
+
   it('logs a failure and resolves', async () => {
     const { linkedDailyNotes, noteFile, logger } = setup()
     vi.spyOn(noteFile, 'create').mockRejectedValue(new Error('disk full'))
@@ -135,6 +117,17 @@ describe('ensureDailyNoteAt', () => {
     expect(dailyFiles()).toEqual({ [DAY]: '' })
   })
 
+  it('creates no note for a day that only notes in a local-only folder link to', async () => {
+    const hidden: TestNote = { path: 'secure/plan.md', markdown: '[[2026-12-01]]\n' }
+    const onlyHidden = setup({ indexed: [hidden], localOnlyFolders: ['secure'] })
+    await onlyHidden.linkedDailyNotes.ensureDailyNoteAt(DAY, GENERATION)
+    expect(onlyHidden.dailyFiles()).toEqual({})
+
+    const both = setup({ indexed: [hidden, linker], localOnlyFolders: ['secure'] })
+    await both.linkedDailyNotes.ensureDailyNoteAt(DAY, GENERATION)
+    expect(both.dailyFiles()).toEqual({ [DAY]: '' })
+  })
+
   it('creates no note for a day without links, or a day that another note claims', async () => {
     const unlinked = setup()
     await unlinked.linkedDailyNotes.ensureDailyNoteAt(DAY, GENERATION)
@@ -145,46 +138,5 @@ describe('ensureDailyNoteAt', () => {
     })
     await claimed.linkedDailyNotes.ensureDailyNoteAt(DAY, GENERATION)
     expect(claimed.dailyFiles()).toEqual({})
-  })
-})
-
-describe('note writes', () => {
-  it('creates the linked day when a session saves', async () => {
-    const { noteSessions, clock, dailyFiles } = setup({ files: { 'notes/a.md': '# A\n' } })
-    const session = noteSessions.sessionFor('notes/a.md')
-    session.subscribe(noop)
-    await clock.advance(50)
-
-    session.editorChanged('# A\n\n[[2026-12-01]]\n')
-    await session.flush()
-    await vi.waitFor(() => {
-      expect(dailyFiles()).toEqual({ [DAY]: '' })
-    })
-  })
-
-  it('creates the linked day when a source edit lands on disk', async () => {
-    const { noteDocuments, dailyFiles } = setup({ files: { 'notes/a.md': '# A\n' } })
-    await noteDocuments.commitSourceEdit(
-      'notes/a.md',
-      (source) => `${source}\n- [ ] call [[2026-12-01]]\n`,
-      { generation: GENERATION },
-    )
-    await vi.waitFor(() => {
-      expect(dailyFiles()).toEqual({ [DAY]: '' })
-    })
-  })
-})
-
-describe('opening a day', () => {
-  it('creates the daily note of a missing day that a note links to', async () => {
-    const { noteSessions, clock, dailyFiles } = setup({
-      indexed: [{ path: 'notes/a.md', markdown: '# A\n\n[[2026-12-01]]\n' }],
-    })
-    noteSessions.sessionFor(DAY).subscribe(noop)
-    noteSessions.sessionFor('daily/2026-12-02.md').subscribe(noop)
-    await clock.advance(50)
-    await vi.waitFor(() => {
-      expect(dailyFiles()).toEqual({ [DAY]: '' })
-    })
   })
 })

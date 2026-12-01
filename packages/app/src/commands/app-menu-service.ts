@@ -42,21 +42,24 @@ export interface AppSubmenuLayout {
   entries: AppMenuEntry[]
 }
 
+interface NativeMenuCommand {
+  kind: 'command'
+  id: string
+  text: string
+  accelerator?: string | undefined
+  action: (id: string) => void
+}
+
+interface NativeMenuPredefined {
+  kind: 'predefined'
+  item: NativeMenuPredefinedItem
+  text?: string | undefined
+}
+
 /**
- * One item of a submenu, as a {@link NativeMenuHost} builds it.
+ * One item of a submenu, as an {@link AppMenuHost} builds it.
  */
-export type NativeMenuItem =
-  | {
-      kind: 'command'
-      id: string
-      text: string
-      accelerator?: string | undefined
-      /**
-       * Invoked with the item id when the item is activated.
-       */
-      action: (id: string) => void
-    }
-  | { kind: 'predefined'; item: NativeMenuPredefinedItem; text?: string | undefined }
+export type NativeMenuItem = NativeMenuCommand | NativeMenuPredefined
 
 export interface NativeSubmenu {
   text: string
@@ -65,7 +68,7 @@ export interface NativeSubmenu {
 }
 
 /**
- * An application menu that a {@link NativeMenuHost} built but has not installed yet.
+ * An application menu that an {@link AppMenuHost} built but has not installed yet.
  */
 export interface NativeAppMenu {
   /**
@@ -79,68 +82,10 @@ export interface NativeAppMenu {
 }
 
 /**
- * A selectable row in a native context menu.
+ * The native operations behind an {@link AppMenuService}.
  */
-export interface NativeContextMenuAction {
-  /**
-   * Visible native menu item label.
-   */
-  readonly text: string
-  /**
-   * Invoked when the native menu item is selected.
-   */
-  readonly action: () => void
-}
-
-/**
- * A divider between groups of native context menu rows.
- */
-export interface NativeContextMenuSeparator {
-  readonly separator: true
-}
-
-export type NativeContextMenuItem = NativeContextMenuAction | NativeContextMenuSeparator
-
-export interface NativeContextMenuOptions {
-  /**
-   * Menu items to render in order.
-   */
-  items: readonly NativeContextMenuItem[]
-}
-
-/**
- * The divider entry, shared so call sites read as a list of rows.
- */
-export const NATIVE_MENU_SEPARATOR: NativeContextMenuSeparator = { separator: true }
-
-/**
- * Whether a context menu entry is a divider rather than a selectable row.
- */
-export function isNativeMenuSeparator(
-  item: NativeContextMenuItem,
-): item is NativeContextMenuSeparator {
-  return 'separator' in item
-}
-
-/**
- * The native menu operations behind a {@link NativeMenuService}.
- */
-export interface NativeMenuHost {
+export interface AppMenuHost {
   buildAppMenu(submenus: readonly NativeSubmenu[]): MaybePromise<NativeAppMenu>
-  /**
-   * Open a context menu at the pointer.
-   */
-  popup(items: readonly NativeContextMenuItem[]): MaybePromise<void>
-}
-
-/**
- * A host without native menus: every operation rejects.
- */
-export function createUnsupportedNativeMenuHost(): NativeMenuHost {
-  const unsupported = async (): Promise<never> => {
-    return await Promise.reject(new Error('native menus are not supported on this host'))
-  }
-  return { buildAppMenu: unsupported, popup: unsupported }
 }
 
 /**
@@ -149,17 +94,16 @@ export function createUnsupportedNativeMenuHost(): NativeMenuHost {
 const MENU_COMMAND_EVENT = 'reflect://menu-command'
 
 /**
- * The native macOS application menu and native context menus. Command items
- * derive from the command registry — id, label, and accelerator come from the
- * one command definition — so the menu cannot drift from the bindings that
- * fire.
+ * The native macOS application menu. Command items derive from the command
+ * registry — id, label, and accelerator come from the one command definition —
+ * so the menu cannot drift from the bindings that fire.
  *
  * The menu is built once at startup, before the UI mounts. An item
  * activation runs its command in the focused webview; a note window hands a
  * command it has no handler for to the main window. A command with no
  * handler anywhere does nothing.
  */
-export interface NativeMenuService {
+export interface AppMenuService {
   /**
    * Build the application menu from `layout` and install it, replacing the
    * host's default. Call once at startup — the menu holds command ids, not
@@ -184,35 +128,30 @@ export interface NativeMenuService {
    * webview at startup.
    */
   connect(): Unlisten
-  /**
-   * Open a native context menu. Outside a native shell, this is a no-op so
-   * browser and test shells can call the same path without platform guards.
-   */
-  openContextMenu(options: NativeContextMenuOptions): Promise<void>
 }
 
-export interface NativeMenuServiceDeps {
+export interface AppMenuServiceDeps {
   readonly commands: CommandService
   readonly window: WindowService
   readonly platform: PlatformFacts
   readonly ipc: IpcBridgeService
   readonly logger: LoggerService
-  readonly host: NativeMenuHost
+  readonly host?: AppMenuHost | undefined
 }
 
-class NativeMenuServiceImpl implements NativeMenuService {
-  readonly #deps: NativeMenuServiceDeps
+class AppMenuServiceImpl implements AppMenuService {
+  readonly #deps: AppMenuServiceDeps
   #installed = false
   readonly #mainWindow: boolean
 
-  constructor(deps: NativeMenuServiceDeps) {
+  constructor(deps: AppMenuServiceDeps) {
     this.#deps = deps
     this.#mainWindow = deps.window.isMainWindow()
   }
 
   async install(layout: readonly AppSubmenuLayout[]): Promise<void> {
     const { platform, ipc, logger, host } = this.#deps
-    if (!platform.isMacosDesktop || !this.#mainWindow) {
+    if (!host || !platform.isMacosDesktop || !this.#mainWindow) {
       return
     }
     const menu = await host.buildAppMenu(
@@ -271,17 +210,10 @@ class NativeMenuServiceImpl implements NativeMenuService {
         this.#deps.commands.trigger(id)
         return
       }
-      // App-wide commands (New note, Settings, ...) have their handlers in the
+      // App-wide commands (New Note, Settings, ...) have their handlers in the
       // main window only.
       void this.#handOffToMainWindow(id)
     })
-  }
-
-  async openContextMenu(options: NativeContextMenuOptions): Promise<void> {
-    if (!this.#deps.platform.isNativeShell) {
-      return
-    }
-    await this.#deps.host.popup(options.items)
   }
 
   async #dispatchToFocusedWindow(commandId: AppCommandId): Promise<void> {
@@ -353,6 +285,6 @@ class NativeMenuServiceImpl implements NativeMenuService {
   }
 }
 
-export function createNativeMenuService(deps: NativeMenuServiceDeps): NativeMenuService {
-  return new NativeMenuServiceImpl(deps)
+export function createAppMenuService(deps: AppMenuServiceDeps): AppMenuService {
+  return new AppMenuServiceImpl(deps)
 }

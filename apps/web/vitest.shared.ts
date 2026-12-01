@@ -41,6 +41,8 @@ export function defineDesktopProject(project: {
         'react-dom/client',
         'react-error-boundary',
         'virtua',
+        '@icons-pack/react-simple-icons/icons/SiDiscord',
+        '@icons-pack/react-simple-icons/icons/SiGithub',
       ],
     },
     test: {

@@ -77,7 +77,7 @@ export function NoteStatusBar({
     recovery.path === path &&
     recovery.open
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
-  // The palette's "Show note details" and the editor's Private notice open
+  // The palette's "Show Note Details" and the editor's Private notice open
   // this menu from afar: each new request for this note opens it once, and a
   // request made before this note was shown is not replayed.
   const requested = useNoteMenuRequest(path)

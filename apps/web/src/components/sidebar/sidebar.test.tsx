@@ -13,9 +13,7 @@ import {
 } from '@reflect/core'
 import {
   type GraphBootService,
-  type NativeContextMenuItem,
   type AppCommandId,
-  type NativeContextMenuOptions,
   deepLinkForRoute,
   type Route,
 } from '@reflect/app'
@@ -24,6 +22,7 @@ import {
   createTestWindowService,
   type TestClipboardService,
   type TestOpenerService,
+  type TestAppServices,
   type TestOperationsService,
   createTestAppServices,
 } from '@reflect/app/testing'
@@ -39,35 +38,6 @@ import { UpdateProvider } from '@/providers/update-provider.tsx'
 import { expectLocatorToHaveCount } from '@/test-utils/expect.ts'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { Sidebar } from './sidebar.tsx'
-
-/**
- * The native menu row the mocked menu "selects" when it opens.
- */
-const menuChoice = { text: 'Unpin Note' }
-const openNativeContextMenu = vi.fn((options: NativeContextMenuOptions) => {
-  return Promise.try(() => {
-    for (const item of options.items) {
-      if (isMenuAction(item) && item.text === menuChoice.text) {
-        item.action()
-      }
-    }
-  })
-})
-
-function isMenuAction(item: NativeContextMenuItem): item is NativeContextMenuItem & {
-  text: string
-  action: () => void
-} {
-  return 'text' in item
-}
-
-/**
- * The menu's rows as labels, with separators as `null`.
- */
-function menuLabels(): (string | null)[] {
-  const items = openNativeContextMenu.mock.calls[0]?.[0].items ?? []
-  return items.map((item) => (isMenuAction(item) ? item.text : null))
-}
 
 const GRAPH = {
   root: '/notes',
@@ -108,6 +78,14 @@ let operations: TestOperationsService
 /**
  * A fresh untitled placeholder path, as the new-note route has it.
  */
+/**
+ * The rows of the latest context menu as titles, with separators as `null`.
+ */
+function menuTitles(contextMenu: TestAppServices['contextMenu']): (string | null)[] {
+  const items = contextMenu.popups().at(-1) ?? []
+  return items.map((item) => (item.type === 'separator' ? null : item.title))
+}
+
 function untitledNotePath(): string {
   return createTestCoreServices({
     database: createTestDatabaseService(),
@@ -125,8 +103,6 @@ beforeEach(() => {
   commitNoteFrontmatter.mockReset().mockResolvedValue(undefined)
   openNoteWindow.mockReset().mockResolvedValue(true)
   aiProviders = [OPENAI]
-  openNativeContextMenu.mockClear()
-  menuChoice.text = 'Unpin Note'
 })
 
 const SIDEBAR_COMMANDS: readonly AppCommandId[] = [
@@ -176,7 +152,6 @@ async function renderSidebar(initialRoute?: Route, { peek = false }: { peek?: bo
   }
   vi.spyOn(core.indexQuery, 'getPinnedNotes').mockImplementation(getPinnedNotes)
   vi.spyOn(core.wiki, 'hasEntries').mockImplementation(hasWikiEntries)
-  vi.spyOn(appLayer.nativeMenu, 'openContextMenu').mockImplementation(openNativeContextMenu)
   openRecent = vi.spyOn(core.graphSession, 'openRecent').mockResolvedValue(true)
   pickAndOpen = vi.spyOn(appLayer.graphBoot, 'pickAndOpen').mockResolvedValue()
   chooseGraph = vi.spyOn(appLayer.graphBoot, 'chooseGraph').mockResolvedValue()
@@ -221,7 +196,7 @@ async function renderSidebar(initialRoute?: Route, { peek = false }: { peek?: bo
       </div>
     ),
   })
-  return { view, ran, core, navigation: appLayer.navigation }
+  return { view, ran, core, navigation: appLayer.navigation, contextMenu: appLayer.contextMenu }
 }
 
 describe('Sidebar', () => {
@@ -460,53 +435,49 @@ describe('Sidebar', () => {
     getPinnedNotes.mockResolvedValue([
       { path: 'notes/rust.md', title: 'Rust', dailyDate: null, pinnedOrder: null },
     ])
-    const { view } = await renderSidebar()
+    const { view, contextMenu } = await renderSidebar()
     const rust = view.getByRole('button', { name: 'Rust' })
 
     await rust.click({ button: 'right' })
 
-    await vi.waitFor(() => expect(openNativeContextMenu).toHaveBeenCalledOnce())
-    expect(menuLabels().at(-1)).toBe('Unpin Note')
+    await vi.waitFor(() => expect(contextMenu.popups()).toHaveLength(1))
+    contextMenu.select('unpin')
     await expectLocatorToHaveCount(view.getByRole('button', { name: 'Rust' }), 0)
     expect(commitNoteFrontmatter).toHaveBeenCalledWith('notes/rust.md', { pinned: false }, 1)
   })
 
-  it('the pinned row menu groups opening, outward links, and Unpin', async () => {
+  it('the pinned row menu leads with Open in Peek where the window has a peek panel', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar(undefined, { peek: true })
-    menuChoice.text = ''
+    const { view, contextMenu } = await renderSidebar(undefined, { peek: true })
 
     await view.getByRole('button', { name: 'Rust' }).click({ button: 'right' })
 
-    await vi.waitFor(() => expect(openNativeContextMenu).toHaveBeenCalledOnce())
-    expect(menuLabels()).toEqual([
+    await vi.waitFor(() => expect(contextMenu.popups()).toHaveLength(1))
+    expect(menuTitles(contextMenu).slice(0, 3)).toEqual([
       'Open in Peek',
       'Open in New Window',
       null,
-      'Copy Deep Link',
-      'Reveal in Finder',
-      null,
-      'Unpin Note',
     ])
+    expect(menuTitles(contextMenu).at(-1)).toBe('Reveal in Finder')
   })
 
   it('leaves Open in Peek out of the menu where the window has no peek panel', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar()
-    menuChoice.text = ''
+    const { view, contextMenu } = await renderSidebar()
 
     await view.getByRole('button', { name: 'Rust' }).click({ button: 'right' })
 
-    await vi.waitFor(() => expect(openNativeContextMenu).toHaveBeenCalledOnce())
-    expect(menuLabels()).not.toContain('Open in Peek')
+    await vi.waitFor(() => expect(contextMenu.popups()).toHaveLength(1))
+    expect(menuTitles(contextMenu)).not.toContain('Open in Peek')
   })
 
   it('Open in Peek floats the pinned note over the editor without navigating', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar(undefined, { peek: true })
-    menuChoice.text = 'Open in Peek'
+    const { view, contextMenu } = await renderSidebar(undefined, { peek: true })
 
     await view.getByRole('button', { name: 'Rust' }).click({ button: 'right' })
+    await vi.waitFor(() => expect(contextMenu.popups()).toHaveLength(1))
+    contextMenu.select('open-in-peek')
 
     await expect
       .element(view.getByRole('status', { name: 'Peeked note' }))
@@ -532,10 +503,11 @@ describe('Sidebar', () => {
 
   it('Open in New Window opens the pinned note in its own window', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar()
-    menuChoice.text = 'Open in New Window'
+    const { view, contextMenu } = await renderSidebar()
 
     await view.getByRole('button', { name: 'Rust' }).click({ button: 'right' })
+    await vi.waitFor(() => expect(contextMenu.popups()).toHaveLength(1))
+    contextMenu.select('open-in-new-window')
 
     await vi.waitFor(() => {
       expect(openNoteWindow).toHaveBeenCalledWith(
@@ -544,12 +516,13 @@ describe('Sidebar', () => {
     })
   })
 
-  it('Copy Deep Link copies the pinned note address', async () => {
+  it('Copy Link copies the pinned note address', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar()
-    menuChoice.text = 'Copy Deep Link'
+    const { view, contextMenu } = await renderSidebar()
 
     await view.getByRole('button', { name: 'Rust' }).click({ button: 'right' })
+    await vi.waitFor(() => expect(contextMenu.popups()).toHaveLength(1))
+    contextMenu.select('copy-deep-link')
 
     await vi.waitFor(() => expect(clipboard.writes()).toHaveLength(1))
     expect(clipboard.writes()[0]).toMatch(/^reflect:\/\//)
@@ -557,10 +530,11 @@ describe('Sidebar', () => {
 
   it('Reveal in Finder shows the pinned note file in the system file manager', async () => {
     getPinnedNotes.mockResolvedValue([RUST_PIN])
-    const { view } = await renderSidebar()
-    menuChoice.text = 'Reveal in Finder'
+    const { view, contextMenu } = await renderSidebar()
 
     await view.getByRole('button', { name: 'Rust' }).click({ button: 'right' })
+    await vi.waitFor(() => expect(contextMenu.popups()).toHaveLength(1))
+    contextMenu.select('reveal')
 
     await vi.waitFor(() => expect(opener.revealedPaths()).toEqual(['/notes/notes/rust.md']))
   })
@@ -570,10 +544,12 @@ describe('Sidebar', () => {
     getPinnedNotes.mockResolvedValue([
       { path: 'notes/rust.md', title: 'Rust', dailyDate: null, pinnedOrder: null },
     ])
-    const { view } = await renderSidebar()
+    const { view, contextMenu } = await renderSidebar()
     const rust = view.getByRole('button', { name: 'Rust' })
 
     await rust.click({ button: 'right' })
+    await vi.waitFor(() => expect(contextMenu.popups()).toHaveLength(1))
+    contextMenu.select('unpin')
 
     await vi.waitFor(() => {
       expect(commitNoteFrontmatter).toHaveBeenCalledWith('notes/rust.md', { pinned: false }, 1)
@@ -637,7 +613,7 @@ describe('Sidebar', () => {
     const { view } = await renderSidebar()
 
     await view.getByRole('button', { name: /Notes/ }).click()
-    await page.getByRole('menuitem', { name: 'Get Reflect apps…' }).click()
+    await page.getByRole('menuitem', { name: 'Get Reflect Apps…' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Take Reflect with you' })
     await expect.element(dialog).toBeVisible()
@@ -660,8 +636,8 @@ describe('Sidebar', () => {
     const graphTrigger = view.getByRole('button', { name: /Notes/ })
     graphTrigger.element().focus()
     await userEvent.keyboard('{Enter}')
-    await userEvent.keyboard('Get Reflect apps')
-    await expect.element(page.getByRole('menuitem', { name: 'Get Reflect apps…' })).toHaveFocus()
+    await userEvent.keyboard('Get Reflect Apps')
+    await expect.element(page.getByRole('menuitem', { name: 'Get Reflect Apps…' })).toHaveFocus()
     await userEvent.keyboard('{Enter}')
 
     const dialog = page.getByRole('dialog', { name: 'Take Reflect with you' })
@@ -673,14 +649,14 @@ describe('Sidebar', () => {
     await expect.element(graphTrigger).toHaveFocus()
 
     await userEvent.keyboard('{Enter}')
-    await expect.element(page.getByRole('menuitem', { name: 'Get Reflect apps…' })).toBeVisible()
+    await expect.element(page.getByRole('menuitem', { name: 'Get Reflect Apps…' })).toBeVisible()
   })
 
   it('the graph footer opens the current graph in the system file manager', async () => {
     const { view } = await renderSidebar()
 
     await view.getByRole('button', { name: /Notes/ }).click()
-    await page.getByRole('menuitem', { name: /reveal graph in finder/i }).click()
+    await page.getByRole('menuitem', { name: 'Reveal Graph in Finder' }).click()
 
     await vi.waitFor(() => expect(opener.revealedPaths()).toEqual(['/notes']))
   })

@@ -98,7 +98,7 @@ describe('Peek', () => {
     await expect.element(dialog()).toBeVisible()
     await expect.element(dialog().getByText(`pane:${PAST}`)).toBeVisible()
     await expect.element(page.getByTestId('route')).toHaveTextContent('{"kind":"today"}')
-    // Its outline is published, so "Jump to heading…" works on the peeked note.
+    // Its outline is published, so "Jump to Heading…" works on the peeked note.
     await expect.element(dialog().getByText(`pane:${PAST}`)).toHaveAttribute('data-outline', 'true')
   })
 

@@ -166,14 +166,44 @@ jobs:
       - name: Typecheck
         run: pnpm turbo run typecheck --filter=//
 
-      - name: Lint
-        run: pnpm turbo run lint --filter=//
+      - name: Lint (oxfmt)
+        run: pnpm lint:oxfmt
+
+      - name: Lint (oxlint)
+        run: pnpm lint:oxlint
+
+      - name: Pick the ESLint cache key
+        id: eslint-cache
+        env:
+          HASH: ${{ hashFiles('pnpm-lock.yaml', 'eslint.config.*') }}
+        run: echo "prefix=eslint-$HASH-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the ESLint cache
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .eslintcache
+          key: ${{ steps.eslint-cache.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.eslint-cache.outputs.prefix }}
+
+      - name: Lint (ESLint)
+        run: pnpm lint:eslint
+
+      - name: Save the ESLint cache
+        if: ${{ !cancelled() && hashFiles('.eslintcache') != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .eslintcache
+          key: ${{ steps.eslint-cache.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Lint (knip)
+        run: pnpm lint:knip
 
       - name: Build
         run: pnpm run build
 
       - name: Test
-        run: pnpm turbo run test:node
+        run: pnpm test:node
 
   test-chromium:
     needs: [classify]
@@ -213,9 +243,8 @@ jobs:
       - name: Build the index wasm
         run: pnpm build:index-wasm
 
-      # `--only` passes `--shard` to the test task alone, not to the wasm build.
       - name: Test
-        run: pnpm turbo run test:browser --only -- --shard=${{ matrix.shard }}/3
+        run: pnpm test:browser --shard=${{ matrix.shard }}/3
 
   test-webkit:
     needs: [classify, test-chromium]
@@ -247,16 +276,15 @@ jobs:
         run: pnpm build:index-wasm
 
       # WebKit keeps the memory of every finished test file, so each shard
-      # runs in its own Vitest process to restart the browser. `--only` passes
-      # `--shard` to the test task alone, not to the wasm build.
+      # runs in its own Vitest process to restart the browser.
       - name: Test browser (shard 1/3)
-        run: pnpm turbo run test:browser --only -- --shard=1/3
+        run: pnpm test:browser --shard=1/3
 
       - name: Test browser (shard 2/3)
-        run: pnpm turbo run test:browser --only -- --shard=2/3
+        run: pnpm test:browser --shard=2/3
 
       - name: Test browser (shard 3/3)
-        run: pnpm turbo run test:browser --only -- --shard=3/3
+        run: pnpm test:browser --shard=3/3
 
   test-swift:
     needs: classify
@@ -275,7 +303,7 @@ jobs:
       - uses: ./.github/actions/setup-node
 
       - name: Test apple/
-        run: pnpm turbo run test:swift --filter=@reflect/apple
+        run: pnpm test:swift
 
       - name: Build apple/ for the iOS Simulator
         run: pnpm turbo run build:ios-simulator --filter=@reflect/apple
@@ -417,10 +445,10 @@ jobs:
       - test-node
       - test-chromium
       - test-swift
-      - test-rust
       # Not part of `all-green`
       # - test-webkit
       # - test-ios
+      # - test-rust
 
     steps:
       # A skipped job counts as passed: classify skips jobs on purpose.

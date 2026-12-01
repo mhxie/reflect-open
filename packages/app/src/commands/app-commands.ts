@@ -103,98 +103,98 @@ const pinnedNoteKeywords = ['pinned', 'note', 'open', 'sidebar'] as const
  */
 export const APP_COMMANDS = {
   'graph.switch1': {
-    title: 'Switch to graph 1',
+    title: 'Switch to Graph 1',
     keywords: graphSwitchKeywords,
   },
   'graph.switch2': {
-    title: 'Switch to graph 2',
+    title: 'Switch to Graph 2',
     keywords: graphSwitchKeywords,
   },
   'graph.switch3': {
-    title: 'Switch to graph 3',
+    title: 'Switch to Graph 3',
     keywords: graphSwitchKeywords,
   },
   'graph.switch4': {
-    title: 'Switch to graph 4',
+    title: 'Switch to Graph 4',
     keywords: graphSwitchKeywords,
   },
   'graph.switch5': {
-    title: 'Switch to graph 5',
+    title: 'Switch to Graph 5',
     keywords: graphSwitchKeywords,
   },
   'graph.switch6': {
-    title: 'Switch to graph 6',
+    title: 'Switch to Graph 6',
     keywords: graphSwitchKeywords,
   },
   'graph.switch7': {
-    title: 'Switch to graph 7',
+    title: 'Switch to Graph 7',
     keywords: graphSwitchKeywords,
   },
   'graph.switch8': {
-    title: 'Switch to graph 8',
+    title: 'Switch to Graph 8',
     keywords: graphSwitchKeywords,
   },
   'graph.switch9': {
-    title: 'Switch to graph 9',
+    title: 'Switch to Graph 9',
     keywords: graphSwitchKeywords,
   },
   'pinned.open1': {
-    title: 'Open pinned note 1',
+    title: 'Open Pinned Note 1',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-1',
   },
   'pinned.open2': {
-    title: 'Open pinned note 2',
+    title: 'Open Pinned Note 2',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-2',
   },
   'pinned.open3': {
-    title: 'Open pinned note 3',
+    title: 'Open Pinned Note 3',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-3',
   },
   'pinned.open4': {
-    title: 'Open pinned note 4',
+    title: 'Open Pinned Note 4',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-4',
   },
   'pinned.open5': {
-    title: 'Open pinned note 5',
+    title: 'Open Pinned Note 5',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-5',
   },
   'pinned.open6': {
-    title: 'Open pinned note 6',
+    title: 'Open Pinned Note 6',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-6',
   },
   'pinned.open7': {
-    title: 'Open pinned note 7',
+    title: 'Open Pinned Note 7',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-7',
   },
   'pinned.open8': {
-    title: 'Open pinned note 8',
+    title: 'Open Pinned Note 8',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-8',
   },
   'pinned.open9': {
-    title: 'Open pinned note 9',
+    title: 'Open Pinned Note 9',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-9',
   },
   'pinned.open10': {
-    title: 'Open pinned note 10',
+    title: 'Open Pinned Note 10',
     keywords: pinnedNoteKeywords,
     keybinding: 'Mod-0',
   },
   'nav.today': {
-    title: 'Go to today',
+    title: 'Go to Today',
     keywords: ['daily', 'now'],
     keybinding: 'Mod-d',
   },
   'nav.allNotes': {
-    title: 'All notes',
+    title: 'All Notes',
     keywords: ['notes', 'list', 'browse', 'library'],
     keybinding: 'Mod-Shift-a',
   },
@@ -206,15 +206,15 @@ export const APP_COMMANDS = {
   // The sort-by commands set an absolute order (repeatable), unlike a header
   // click, which toggles.
   'allNotes.sortByTitle': {
-    title: 'Sort notes by title',
+    title: 'Sort Notes by Title',
     keywords: ['all notes', 'order', 'alphabetical', 'name', 'subject'],
   },
   'allNotes.sortByUpdated': {
-    title: 'Sort notes by last updated',
+    title: 'Sort Notes by Last Updated',
     keywords: ['all notes', 'order', 'recent', 'modified', 'newest'],
   },
   'allNotes.reverseOrder': {
-    title: 'Reverse note order',
+    title: 'Reverse Note Order',
     keywords: ['all notes', 'sort', 'ascending', 'descending', 'oldest'],
   },
   'nav.wiki': {
@@ -225,7 +225,7 @@ export const APP_COMMANDS = {
   // No default keybinding: the palette and the note sidebar's language
   // switch keep it reachable.
   'wiki.switchLanguage': {
-    title: 'Switch wiki language',
+    title: 'Switch Wiki Language',
     keywords: ['wiki', 'translation', 'language', 'english', 'chinese', '中文'],
   },
   'nav.tasks': {
@@ -234,27 +234,27 @@ export const APP_COMMANDS = {
     keybinding: 'Mod-t',
   },
   'note.new': {
-    title: 'New note',
+    title: 'New Note',
     keywords: ['create'],
     keybinding: 'Mod-n',
   },
   'note.openInNewWindow': {
-    title: 'Open note in new window',
+    title: 'Open Note in New Window',
     keywords: ['window', 'duplicate', 'pop out'],
     keybinding: 'Mod-Shift-o',
   },
   'note.find': {
-    title: 'Find in note…',
+    title: 'Find in Note…',
     keywords: ['search', 'text', 'page'],
     keybinding: 'Mod-f',
   },
   'note.findNext': {
-    title: 'Find next',
+    title: 'Find Next',
     keywords: ['search', 'match', 'forward'],
     keybinding: 'Mod-g',
   },
   'note.findPrevious': {
-    title: 'Find previous',
+    title: 'Find Previous',
     keywords: ['search', 'match', 'backward'],
     keybinding: 'Mod-Shift-g',
   },
@@ -264,7 +264,7 @@ export const APP_COMMANDS = {
     keybinding: 'Mod-j',
   },
   'chat.new': {
-    title: 'New chat',
+    title: 'New Chat',
     keywords: ['ai', 'assistant', 'copilot', 'conversation'],
     keybinding: 'Mod-Shift-n',
   },
@@ -282,7 +282,7 @@ export const APP_COMMANDS = {
     keybinding: 'Mod-k',
   },
   'note.togglePin': {
-    title: 'Pin or unpin note',
+    title: 'Pin or Unpin Note',
     keywords: ['pinned', 'favorite', 'bookmark', 'sidebar'],
     // The original app's pin shortcut.
     keybinding: 'Mod-o',
@@ -290,76 +290,76 @@ export const APP_COMMANDS = {
   // No default keybinding for the next three: the palette keeps them
   // keyboard-reachable without spending a shortcut.
   'note.togglePrivate': {
-    title: 'Mark or un-mark note as private',
+    title: 'Mark or Unmark Note as Private',
     keywords: ['privacy', 'lock', 'secret', 'hide', 'ai'],
   },
   // Opens the status bar's menu for the note, so its privacy, edit state and
   // backup are reachable without the mouse.
   'note.showDetails': {
-    title: 'Show note details',
+    title: 'Show Note Details',
     keywords: ['status', 'privacy', 'private', 'read-only', 'backup', 'version', 'info'],
   },
   'note.publishGist': {
-    title: 'Share with private link',
+    title: 'Share with Private Link',
     keywords: ['gist', 'github', 'share', 'publish', 'private link', 'export'],
   },
   'note.attachFile': {
-    title: 'Attach file…',
+    title: 'Attach File…',
     keywords: ['upload', 'attachment', 'import', 'pdf', 'document', 'insert'],
   },
   'note.copyDeepLink': {
-    title: 'Copy deep link',
+    title: 'Copy Deep Link',
     keywords: ['url', 'share', 'clipboard', 'reflect://', 'address'],
     // The original app's copy-link shortcut.
     keybinding: 'Alt-Mod-l',
   },
   'note.copyPath': {
-    title: 'Copy note path',
+    title: 'Copy Note Path',
     keywords: ['file', 'absolute', 'filesystem', 'clipboard', 'location'],
     // Finder's Copy-as-Pathname chord.
     keybinding: 'Alt-Mod-c',
   },
   'note.print': {
-    title: 'Print note…',
+    title: 'Print Note…',
     keywords: ['printer', 'paper', 'pdf', 'export'],
     keybinding: 'Mod-p',
   },
   'note.random': {
-    title: 'Open random note',
+    title: 'Open Random Note',
     keywords: ['shuffle', 'serendipity'],
   },
   'template.insert': {
-    title: 'Insert template…',
+    title: 'Insert Template…',
     keywords: ['snippet', 'boilerplate', 'stamp'],
   },
   // Only the note route's editor publishes an outline.
   'outline.jumpToHeading': {
-    title: 'Jump to heading…',
+    title: 'Jump to Heading…',
     keywords: ['outline', 'section', 'table of contents', 'toc', 'go to'],
   },
   'template.new': {
-    title: 'New template',
+    title: 'New Template',
     keywords: ['template', 'snippet', 'boilerplate', 'create'],
   },
   // The note as a two-host conversation, made on this Mac by the models
   // chosen in Settings → Podcast. Only the macOS desktop app handles these
   // three, so no other platform lists them.
   'note.listen': {
-    title: 'Listen to note',
+    title: 'Listen to Note',
     keywords: ['podcast', 'audio', 'play', 'pause', 'speak', 'read aloud', 'voice', 'hosts'],
   },
   'note.regenerateAudio': {
-    title: 'Regenerate note audio',
+    title: 'Regenerate Note Audio',
     keywords: ['podcast', 'audio', 'again', 'refresh', 'remake', 'redo'],
   },
   // Flips the `podcast` frontmatter flag, which exempts the note's audio
   // from expiry on every Mac the note syncs to.
   'note.toggleKeepAudio': {
-    title: 'Keep or stop keeping note audio',
+    title: 'Keep or Stop Keeping Note Audio',
     keywords: ['podcast', 'audio', 'save', 'expire', 'retain', 'pin'],
   },
   'audioMemo.toggle': {
-    title: 'Record audio',
+    title: 'Record Audio',
     keywords: [
       'voice',
       'mic',
@@ -374,16 +374,16 @@ export const APP_COMMANDS = {
     keybinding: 'Mod-Shift-r',
   },
   'theme.toggle': {
-    title: 'Toggle theme',
+    title: 'Toggle Theme',
     keywords: ['dark', 'light', 'appearance'],
   },
   'sidebar.toggle': {
-    title: 'Toggle sidebar',
+    title: 'Toggle Sidebar',
     keywords: ['collapse', 'expand', 'navigation', 'focus'],
     keybinding: 'Mod-\\',
   },
   'settings.open': {
-    title: 'Open settings',
+    title: 'Open Settings',
     keywords: ['preferences', 'config', 'options'],
     keybinding: 'Mod-,',
   },
@@ -392,20 +392,20 @@ export const APP_COMMANDS = {
     keywords: ['changelog', 'release notes', 'update', 'version'],
   },
   'shortcuts.show': {
-    title: 'Keyboard shortcuts',
+    title: 'Keyboard Shortcuts',
     keywords: ['cheat', 'sheet', 'keys', 'bindings', 'hotkeys', 'help'],
     keybinding: 'Mod-/',
   },
   'semantic.enable': {
-    title: 'Enable semantic search',
+    title: 'Enable Semantic Search',
     keywords: ['embeddings', 'ai', 'similar', 'model'],
   },
   'index.rebuild': {
-    title: 'Rebuild search index',
+    title: 'Rebuild Search Index',
     keywords: ['reindex', 'refresh'],
   },
   'dev.toggleDevtools': {
-    title: 'Developer tools',
+    title: 'Developer Tools',
     keywords: ['devtools', 'inspector', 'debug', 'console', 'inspect', 'web inspector'],
     keybinding: 'Mod-Shift-i',
   },

@@ -48,6 +48,7 @@ export function ListRow({
   return (
     <div
       data-row-index={index}
+      data-note-path={path}
       onClick={(event) => {
         // Shift-click selects a range; stop the browser turning that into a text
         // selection across the rows.

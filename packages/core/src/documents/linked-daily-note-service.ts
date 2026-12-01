@@ -1,4 +1,6 @@
 import { isIsoDate } from '@reflect/utils'
+import type { GraphSessionSource } from '../graph/graph-session.ts'
+import { isLocalOnlyPath } from '../graph/local-only.ts'
 import type { WritableNoteFileService } from '../graph/note-file-service.ts'
 import { wikiNoteReference } from '../graph/note-reference.ts'
 import { dailyPath, dateFromDailyPath, isTemplatePath } from '../graph/paths.ts'
@@ -10,7 +12,9 @@ const DATE_LINK_HINT = /\[\[\s*\d{4}/
 
 /**
  * Creates the empty daily note of a day that notes link to while no note
- * claims that day, so the day's backlinks resolve.
+ * claims that day, so the day's backlinks resolve. A note in a local-only
+ * folder never leaves this device, and neither does a sign of the days it
+ * links to: its links create no daily note.
  */
 export interface LinkedDailyNoteService {
   /**
@@ -28,6 +32,7 @@ export interface LinkedDailyNoteService {
 export interface LinkedDailyNoteServiceDeps {
   readonly noteFile: WritableNoteFileService
   readonly wikiResolver: WikiResolverService
+  readonly graphSession: GraphSessionSource
   readonly logger: LoggerService
 }
 
@@ -43,7 +48,7 @@ class LinkedDailyNoteServiceImpl implements LinkedDailyNoteService {
     source: string,
     generation: number,
   ): Promise<void> {
-    if (isTemplatePath(path) || !DATE_LINK_HINT.test(source)) {
+    if (isTemplatePath(path) || this.#isLocalOnly(path) || !DATE_LINK_HINT.test(source)) {
       return
     }
     try {
@@ -62,12 +67,20 @@ class LinkedDailyNoteServiceImpl implements LinkedDailyNoteService {
     }
     try {
       const sources = await this.#deps.wikiResolver.getLinkSources(date)
-      if (sources.length > 0) {
+      if (sources.some((source) => !this.#isLocalOnly(source))) {
         await this.#createUnclaimed(date, generation)
       }
     } catch (error: unknown) {
       this.#deps.logger.error('failed to create a linked daily note:', error)
     }
+  }
+
+  /**
+   * Whether `path` is inside a local-only folder of the open graph.
+   */
+  #isLocalOnly(path: string): boolean {
+    const graph = this.#deps.graphSession.get().session
+    return graph !== null && isLocalOnlyPath(graph.localOnly, path)
   }
 
   /**
