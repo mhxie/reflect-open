@@ -7,7 +7,7 @@ import { MOBILE_CONTENT_GUTTER } from '@/mobile/mobile-content-gutter.ts'
 import { ChromeTopBar } from '@/mobile/chrome/chrome-top-bar.tsx'
 import { useNoteActions } from '@/mobile/note-actions-menu.tsx'
 import { cn } from '@/lib/utils.ts'
-import { useRouterState, useRouterActions } from '@/routing/router.tsx'
+import { useScreenEntry, useRouterActions } from '@/routing/router.tsx'
 
 /**
  * One note, opened from a wiki link, the new-note action, or (later) search
@@ -21,7 +21,7 @@ import { useRouterState, useRouterActions } from '@/routing/router.tsx'
  * lands on today instead.
  */
 export function MobileNote({ path }: { path: string }): ReactElement {
-  const { canBack } = useRouterState()
+  const { canBack } = useScreenEntry()
   const { back, navigate } = useRouterActions()
   const untitled = isUntitledNotePath(path)
   const close = (): void => (canBack ? back() : navigate({ kind: 'today' }))
@@ -32,8 +32,9 @@ export function MobileNote({ path }: { path: string }): ReactElement {
       <main
         // Keyboard avoidance is the shell root's job (it ends at the
         // keyboard's top); `pb-safe` only clears the home indicator when the
-        // keyboard is down.
-        className="min-h-0 flex-1 overflow-y-auto pb-safe"
+        // keyboard is down. The note status row clears it instead when it
+        // follows.
+        className="min-h-0 flex-1 overflow-y-auto pb-safe has-[+[role=status]]:pb-0"
       >
         {/* A column at least as tall as the scroll area, with the editor
             taking the slack: the backlinks sit right below the note's own
@@ -81,7 +82,6 @@ function MobileNoteHeader({
   const actions = useNoteActions(path, close)
   return (
     <ChromeTopBar
-      align="center"
       back={close}
       trailing={[
         { id: 'note-actions', title: 'Note actions', icon: 'ellipsis', menu: actions.items },

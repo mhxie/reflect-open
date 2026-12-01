@@ -25,7 +25,7 @@ import type { NoteReveal } from '@/lib/note-reveal.ts'
 import { useLinkIntentGuard } from '@/lib/windows/use-link-intent-guard.ts'
 import { useGraphInfo } from '@/providers/graph-provider.tsx'
 import { BacklinksPanel } from '@/components/backlinks-panel.tsx'
-import { NoteLoading } from '@/components/note-loading.tsx'
+import { Loading } from '@/components/loading-screen.tsx'
 import { NoteOpenError } from '@/components/note-open-error.tsx'
 import { ProtectedNoteView } from '@/components/protected-note-view.tsx'
 import { SessionEditorView } from '@/components/session-editor-view.tsx'
@@ -235,7 +235,7 @@ export function NotePaneComponent({
   )
 
   if (snapshot.status === 'loading' || awaitingFirstFrame) {
-    return <NoteLoading className={cn(gutterClassName, editorClassName, className)} />
+    return <Loading className={cn('px-1 py-2', gutterClassName, editorClassName, className)} />
   }
 
   if (snapshot.status === 'error') {

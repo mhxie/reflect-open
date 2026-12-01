@@ -96,6 +96,17 @@ pub struct NoteFileFacts {
     pub mtime: i64,
 }
 
+/// One note that gets embeddings, with the state a backfill compares.
+#[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "codegen", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct EmbeddableNote {
+    pub path: String,
+    pub file_hash: String,
+    /// Whether the note has embedding chunks.
+    pub embedded: bool,
+}
+
 /// The frontmatter `id` of one indexed note.
 #[derive(Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "codegen", derive(specta::Type))]
@@ -106,9 +117,7 @@ pub struct NoteId {
 }
 
 /// The content hash and model of one stored embedding chunk.
-#[derive(Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, PartialEq)]
 pub struct ChunkHash {
     pub content_hash: String,
     pub model_id: String,

@@ -33,8 +33,8 @@ reflect-graph-paths = { workspace = true }
 # Note reads normalize line endings only where that keeps the frontmatter
 # privacy verdict.
 reflect-frontmatter = { workspace = true }
-reflect-types = { workspace = true, features = ["git2"] }
-reflect-utils = { workspace = true }
+reflect-types = { workspace = true, features = ["git2", "reqwest"] }
+reflect-utils = { workspace = true, features = ["http"] }
 reflect-index-schema = { workspace = true }
 
 # Directory-fd IO that never follows a symlink (`beneath.rs`): rustix for the

@@ -20,6 +20,19 @@ pub(crate) fn vector_json(vector: &[f32]) -> String {
     out
 }
 
+/// One stored `embedding_chunks` row of a note.
+struct StoredChunk {
+    id: i64,
+    content_hash: String,
+    heading: Option<String>,
+    pos_from: i64,
+    pos_to: i64,
+    model_id: String,
+    is_private: bool,
+    source_hash: String,
+    asset_text_hash: String,
+}
+
 /// Apply `chunks` as the note's complete new chunk set: rows whose hash isn't
 /// in the set are dropped (vectors included), kept rows get fresh metadata,
 /// and chunks carrying a vector are inserted. A "new" chunk without a vector
@@ -53,11 +66,25 @@ pub(super) fn apply_chunks(
 
     // Existing rows by content hash (a note rarely has duplicate-hash chunks;
     // if it does, rows pair up by position order — both forms are identical).
-    let mut existing: Vec<(i64, String)> = conn
+    let mut existing: Vec<StoredChunk> = conn
         .prepare_cached(
-            "SELECT id, content_hash FROM embedding_chunks WHERE note_path = ?1 ORDER BY pos_from",
+            "SELECT id, content_hash, heading, pos_from, pos_to, model_id,
+                    is_private, source_hash, asset_text_hash
+             FROM embedding_chunks WHERE note_path = ?1 ORDER BY pos_from",
         )?
-        .query_map(params![note_path], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map(params![note_path], |row| {
+            Ok(StoredChunk {
+                id: row.get(0)?,
+                content_hash: row.get(1)?,
+                heading: row.get(2)?,
+                pos_from: row.get(3)?,
+                pos_to: row.get(4)?,
+                model_id: row.get(5)?,
+                is_private: row.get(6)?,
+                source_hash: row.get(7)?,
+                asset_text_hash: row.get(8)?,
+            })
+        })?
         .collect::<Result<_, _>>()?;
 
     let mut kept: Vec<i64> = Vec::new();
@@ -66,21 +93,34 @@ pub(super) fn apply_chunks(
             None => {
                 let at = existing
                     .iter()
-                    .position(|(_, hash)| *hash == chunk.content_hash)
+                    .position(|row| row.content_hash == chunk.content_hash)
                     .ok_or_else(|| {
                         AppError::parse(format!(
                             "unchanged chunk has no stored row (hash {})",
                             chunk.content_hash
                         ))
                     })?;
-                let (id, _) = existing.remove(at);
+                let row = existing.remove(at);
+                kept.push(row.id);
+                // An unchanged row stays untouched, so a pass over an embedded
+                // note writes no page.
+                if row.heading.as_deref() == chunk.heading.as_deref()
+                    && row.pos_from == chunk.pos_from
+                    && row.pos_to == chunk.pos_to
+                    && row.model_id == chunk.model_id
+                    && row.is_private == chunk.is_private
+                    && row.source_hash == chunk.source_hash
+                    && row.asset_text_hash == chunk.asset_text_hash
+                {
+                    continue;
+                }
                 conn.prepare_cached(
                     "UPDATE embedding_chunks
                      SET heading = ?2, pos_from = ?3, pos_to = ?4, model_id = ?5, is_private = ?6, source_hash = ?7, asset_text_hash = ?8
                      WHERE id = ?1",
                 )?
                 .execute(params![
-                    id,
+                    row.id,
                     chunk.heading,
                     chunk.pos_from,
                     chunk.pos_to,
@@ -89,7 +129,6 @@ pub(super) fn apply_chunks(
                     chunk.source_hash,
                     chunk.asset_text_hash
                 ])?;
-                kept.push(id);
             }
             Some(vector) => {
                 conn.prepare_cached(
@@ -120,7 +159,7 @@ pub(super) fn apply_chunks(
     }
 
     // Whatever wasn't kept is stale: drop vector + row.
-    for (id, _) in existing {
+    for StoredChunk { id, .. } in existing {
         conn.prepare_cached("DELETE FROM embedding_vectors WHERE rowid = ?1")?
             .execute(params![id])?;
         conn.prepare_cached("DELETE FROM embedding_chunks WHERE id = ?1")?

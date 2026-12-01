@@ -5,16 +5,20 @@ import type { GitSyncState, Settings } from '@reflect/core'
 import {
   createTestDatabaseService,
   createTestAppStoreService,
+  createTestEmbeddingRuntimeService,
   createTestClassicAccessService,
   createTestCoreServices,
   createTestGitSyncService,
   createTestGitHostConnector,
+  createTestNetworkService,
   createTestPlatformService,
   createTestSubscriptionService,
   seedNotes,
   type TestClassicAccessService,
+  type TestEmbeddingRuntimeService,
   type TestSubscriptionService,
 } from '@reflect/core/testing'
+import { createTestDialogService, type TestDialogService } from '@reflect/app/testing'
 import '@/test-utils/locator.ts'
 import { TERMS_OF_USE_URL } from '@/mobile/legal-urls.ts'
 import { MOBILE_PLATFORM, renderInApp } from '@/test-utils/render-in-app.tsx'
@@ -69,6 +73,15 @@ interface MountOptions {
    * The Reflect Classic grant; none by default.
    */
   classicAccess?: TestClassicAccessService
+  /**
+   * The embedding runtime; `unsupported` by default.
+   */
+  embeddingRuntime?: TestEmbeddingRuntimeService
+  /**
+   * Whether the connection is expensive; free by default.
+   */
+  expensive?: boolean
+  dialog?: TestDialogService
 }
 
 /**
@@ -93,6 +106,10 @@ async function mount(options?: MountOptions) {
     }),
     ...(options?.subscription === undefined ? {} : { subscription: options.subscription }),
     ...(options?.classicAccess === undefined ? {} : { classicAccess: options.classicAccess }),
+    embeddingRuntime:
+      options?.embeddingRuntime ??
+      createTestEmbeddingRuntimeService({ status: { status: 'unsupported' } }),
+    network: createTestNetworkService({ expensive: options?.expensive ?? false }),
   })
   if (options?.githubSignedIn !== false) {
     await core.githubAuth.save({ kind: 'pat', token: 'ghp_test' })
@@ -109,6 +126,7 @@ async function mount(options?: MountOptions) {
     mobile: { kind: options?.storageKind ?? 'icloud' },
     route: { kind: 'settings', page: 'main' },
     settings: options?.settings,
+    ...(options?.dialog === undefined ? {} : { appServices: { dialog: options.dialog } }),
   })
   return Object.assign(view, { gitSync, gitHostConnector, updateSettings, appStore })
 }
@@ -220,6 +238,59 @@ describe('MobileSettings', () => {
 
     await user.click(page.getByRole('switch', { name: 'Bullet after a heading' }))
     await expectSettings(view, { editorBulletAfterHeading: false })
+  })
+
+  it('turns semantic search on and shows the model download', async () => {
+    const embeddingRuntime = createTestEmbeddingRuntimeService({
+      status: { status: 'uninitialized' },
+    })
+    const view = await mount({ embeddingRuntime })
+
+    await userEvent.click(page.getByRole('switch', { name: 'Semantic search' }))
+    await expectSettings(view, { semanticSearchEnabled: true })
+
+    await act(() => {
+      embeddingRuntime.setStatus({
+        status: 'loading',
+        progress: { downloaded: 100_000_000, total: 400_000_000 },
+      })
+    })
+    await expect.element(page.getByText('Downloading 25%')).toBeVisible()
+  })
+
+  it('asks before it downloads the model over cellular', async () => {
+    const embeddingRuntime = createTestEmbeddingRuntimeService({
+      status: { status: 'uninitialized' },
+      downloaded: false,
+    })
+    const dialog = createTestDialogService({ confirmed: false })
+    const view = await mount({ embeddingRuntime, expensive: true, dialog })
+
+    await userEvent.click(page.getByRole('switch', { name: 'Semantic search' }))
+    await vi.waitFor(() => expect(dialog.calls().map((call) => call.kind)).toEqual(['confirm']))
+    expect(view.core.settings.get().semanticSearchEnabled).toBe(false)
+
+    dialog.setConfirm(true)
+    await userEvent.click(page.getByRole('switch', { name: 'Semantic search' }))
+    await expectSettings(view, { semanticSearchEnabled: true })
+  })
+
+  it('offers to load the model again after a failed load', async () => {
+    const embeddingRuntime = createTestEmbeddingRuntimeService({
+      status: { status: 'failed', message: 'offline' },
+    })
+    await mount({ embeddingRuntime, settings: { semanticSearchEnabled: true } })
+
+    await expect.element(page.getByText('Couldn’t load the model: offline')).toBeVisible()
+    const ensures = embeddingRuntime.ensureCalls()
+    await userEvent.click(page.getByRole('button', { name: 'Try again' }))
+    await vi.waitFor(() => expect(embeddingRuntime.ensureCalls()).toBe(ensures + 1))
+  })
+
+  it('hides semantic search where the runtime is unsupported', async () => {
+    await mount()
+
+    await expect.element(page.getByText('Semantic search')).not.toBeInTheDocument()
   })
 
   it('toggles audio transcription formatting', async () => {

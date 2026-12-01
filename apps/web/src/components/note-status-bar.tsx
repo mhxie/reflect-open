@@ -124,6 +124,8 @@ export function NoteStatusBar({
       className={cn(
         'pointer-events-none flex h-6 min-w-0 shrink-0 items-center justify-between gap-3 border-t border-border/50 bg-surface/50 px-4 text-2xs whitespace-nowrap tabular-nums text-text-muted backdrop-blur-[2px] @container/note-status',
         placement === 'overlay' && 'absolute inset-x-0 bottom-0 z-10',
+        // The mobile shell's bars float over the page: the row sits above them.
+        placement === 'inline' && 'mb-chrome-safe-unless-keyboard',
         placement === 'overlay' && peekedPath !== null && 'z-30',
       )}
     >

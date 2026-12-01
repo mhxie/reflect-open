@@ -3,7 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-11-27
 - **Scope:** The semantic-search embedding runtime in `reflect-core`
-  (`crates/core/src/embed/`) and the vector table in the index. It replaces the
+  (`crates/core/src/embed/`), the model and its llama.cpp runtime in
+  `reflect-embed` (`crates/embed/`), and the vector table in the index. It replaces the
   `fastembed` and all-MiniLM-L6-v2 runtime from [Plan 09](../plans/09-semantic-search-and-embeddings.md).
   Chunking, retrieval and the `embed_*` status flow do not change.
 - **Decision driver:** One runtime that builds for every desktop target and for
@@ -27,8 +28,18 @@ vector table and re-embeds every note once.
 ### Runtime
 
 - `llama-cpp-2` without default features (no OpenMP, no `common` library).
-  ggml builds Metal for every Apple target. Apple Silicon Macs run on Metal;
-  Windows and Linux run on the CPU.
+  ggml builds Metal for every Apple target. Apple Silicon Macs and iOS run on
+  Metal; Windows and Linux run on the CPU.
+- iOS does not let a background app use the GPU. While the app is hidden,
+  `SemanticSearchService` stops embedding and calls `embed_unload`, which
+  drops the context. It loads the model again when the app is visible.
+- The model download waits on an expensive connection (cellular, a personal
+  hotspot, or Low Data Mode) until the connection is free or the user allows
+  it. `embed_model_downloaded` tells whether the file is on disk, and the iOS
+  shell reports the connection cost through `plugin:network`.
+- The iOS app links Accelerate, Metal and Foundation itself
+  (`apps/ios/Config/App.xcconfig`), because the Rust core is a static library.
+  The models directory is excluded from iCloud backups.
 - Intel Macs keep the stand-in runtime until the llama.cpp runtime is tested
   on them. Their build includes Metal too, so a CPU-only run would need
   `with_n_gpu_layers(0)` and `with_op_offload(false)`.
@@ -39,32 +50,35 @@ vector table and re-embeds every note once.
 - llama.cpp warnings and errors go to the app log. Other levels are dropped.
 - The macOS app sets `GGML_METAL_NO_RESIDENCY` before any thread starts. The
   model lives until the process exits, and ggml aborts at exit while a Metal
-  buffer is still in a residency set. An iOS host must do the same.
+  buffer is still in a residency set. The iOS app does the same at launch.
 - `llama-cpp-sys-2` turns on ggml CPU features only from the Rust target
   features, which leaves x86_64 on SSE. `.cargo/config.toml` sets
   `GGML_AVX2`, `GGML_FMA` and `GGML_F16C`, which affect only ggml. AVX2
   implies AVX.
-  `cpu_supported()` reports `unsupported` on a CPU without them.
+  `reflect_embed::supported()` reports `unsupported` on a CPU without them.
 - Windows ARM64 builds llama.cpp with the ClangCL toolset
   (`scripts/cmake/clangcl.cmake`), because MSVC on ARM needs `GGML_NATIVE`.
 
 ### Model
 
-- `ggml-org/embeddinggemma-300M-GGUF`, `Q8_0`, pinned to one revision
-  (`MODEL` in `crates/core/src/embed/mod.rs`). The model id is
+- `ggml-org/embeddinggemma-300M-GGUF`, `Q8_0`, pinned to one revision, size and
+  SHA-256 (`MODEL` in `crates/embed/src/lib.rs`). The model id is
   `embeddinggemma-300m-q8_0-d256`.
-- `hf-hub` downloads the file into its cache in the models directory and
-  resumes a partial download. `HF_ENDPOINT` replaces the Hugging Face host.
-  hf-hub 1.0 is not used: it always builds the Xet storage client.
+- The download resumes a partial file with an HTTP `Range` request and checks
+  the SHA-256 before the file gets its final name. `HF_ENDPOINT` replaces the
+  Hugging Face host.
 - Queries and documents use the model's own prompts, so the runtime has two
-  commands: `embed_query` and `embed_documents`.
+  commands: `embed_query` and `embed_note_chunks`. `embed_note_chunks`
+  writes a note's chunk set to the index, so vectors do not pass through JS.
+  A chunk whose hash is stored under the same model keeps its vector; the
+  runtime embeds the rest. An empty set drops the note's chunks.
 - The output is truncated to 256 dimensions (Matryoshka) and normalized.
-- After a load, the runtime deletes the caches of the two models the old
-  runtime could load (MiniLM, and the EmbeddingGemma ONNX build this fork
-  offered) from the models directory. Upstream deletes every other entry; in
-  this fork the on-device transcription models are cached there too, so
-  nothing else is touched. Older revisions of the same repo stay in its
-  hf-hub cache.
+- After a load, the runtime deletes what earlier embedding models left in the
+  models directory: the hf-hub caches of MiniLM, of the EmbeddingGemma ONNX
+  build this fork offered and of the GGUF model while it came through hf-hub,
+  and the model files of older revisions. Upstream deletes every other file;
+  in this fork the on-device transcription models are cached there too, so
+  nothing else is touched.
 
 ### Why not EmbeddingGemma 2
 
@@ -141,7 +155,6 @@ Look again when a newer EmbeddingGemma scores higher on English retrieval.
 - CI runs build scripts without the mbx replay
   (`MBX_BUILD_SCRIPT_EXECUTION=0`), because the CMake build directory in
   OUT_DIR holds absolute paths. Each job compiles llama.cpp again.
-- The same runtime builds for iOS. Turning semantic search on there is a
-  separate change.
+- The same runtime runs on iOS. The mobile settings have the opt-in.
 - An older app that opens a migrated index embeds every note on each backfill
   and fails each write. It keeps working, but spends CPU until it is updated.

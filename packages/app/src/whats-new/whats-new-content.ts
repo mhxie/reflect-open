@@ -24,6 +24,26 @@ const MENUS_BODY =
  * marketing version's list, and each update shows only the items not seen yet.
  */
 export const WHATS_NEW: Readonly<Record<string, readonly WhatsNewItem[]>> = {
+  '0.21.0': [
+    {
+      id: 'mobile-semantic-search',
+      title: 'Semantic search on iPhone and iPad',
+      body: 'Turn on Semantic search in Settings, and search in All Notes finds notes by meaning, not only by exact words.',
+      platforms: ['ios'],
+    },
+    {
+      id: 'note-podcasts',
+      title: 'Listen to a note',
+      body: 'Turn a note into a two-host conversation with Ollama models on your Mac, and play it from the sidebar.',
+      platforms: ['darwin'],
+    },
+    {
+      id: 'on-device-transcription-qwen',
+      title: 'On-device transcription uses Qwen3-ASR',
+      body: 'Whisper models are no longer offered for transcription on this Mac. Download a Qwen3-ASR model in Settings → Audio memos.',
+      platforms: ['darwin'],
+    },
+  ],
   '0.20.0': [
     {
       id: 'recently-opened-notes-macos',
@@ -81,12 +101,6 @@ export const WHATS_NEW: Readonly<Record<string, readonly WhatsNewItem[]>> = {
     },
   ],
   '0.19.0': [
-    {
-      id: 'note-podcasts',
-      title: 'Listen to a note',
-      body: 'Turn a note into a two-host conversation with Ollama models on your Mac, and play it from the sidebar.',
-      platforms: ['darwin'],
-    },
     {
       id: 'claude-fable-5-2',
       title: 'New AI models',

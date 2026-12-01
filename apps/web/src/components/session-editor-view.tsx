@@ -158,6 +158,8 @@ export function SessionEditorView({
   // The status bar counts the text the editor opened on until the session
   // adopts a newer one from the file; typing reports itself.
   const statusContent = adoptedContent === opened.adopted ? initialContent : adoptedContent
+  const [seedRevision] = useState(() => session.editorRevision())
+  const editorRevisionRef = useRef(seedRevision)
   const dateFormat = useDateFormat()
   const timeFormat = useTimeFormat()
   const editorMarkdownSyntax = useEditorMarkdownSyntax()
@@ -287,7 +289,7 @@ export function SessionEditorView({
 
   const handleRef = useCallback(
     (handle: NoteEditorHandle) => {
-      const detachEditor = session.attachEditor(handle)
+      const detachEditor = session.attachEditor(handle, editorRevisionRef.current)
       editorRef.current = handle
       registerNoteEditorHandle(path, handle, generation)
       if (dailyDate !== undefined) {
@@ -307,6 +309,7 @@ export function SessionEditorView({
         // Runs while the handle is still live, so the session can still read
         // the editor's last input.
         detachEditor()
+        editorRevisionRef.current = session.editorRevision()
         editorRef.current = null
         unregisterNoteEditorHandle(path, handle)
         if (dailyDate !== undefined) {
@@ -346,13 +349,14 @@ export function SessionEditorView({
     }),
     { selection: { pane: paneRef, getSelectedText }, protection },
   )
-  const onChange = useCallback(
-    (markdown: string) => {
-      session.editorChanged(markdown)
-      publishStatus(markdown)
-    },
-    [session, publishStatus],
-  )
+  const onDocChange = useCallback(() => {
+    const handle = editorRef.current
+    if (handle !== null) {
+      session.editorChanged(handle)
+      // Read once the count settles, not on every keystroke.
+      publishStatus(() => editorRef.current?.getMarkdown() ?? null)
+    }
+  }, [session, publishStatus])
 
   const handleExitBoundary: ExitBoundaryHandler | undefined = useMemo(() => {
     if (!dailyDate || !onExitBoundary) {
@@ -404,7 +408,7 @@ export function SessionEditorView({
         initialContent={editorSeed}
         privateNote={isPrivate}
         readOnly={saveBlocked}
-        onChange={onChange}
+        onDocChange={onDocChange}
         markMode={markModeFromSyntax(editorMarkdownSyntax)}
         spellCheck={editorSpellCheck}
         searchQuery={searchQuery}

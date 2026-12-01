@@ -21,6 +21,7 @@ export type { Unlisten } from './unlisten.ts'
 export { combineStores, deriveStore, type Store, WritableStore } from './store.ts'
 
 export { type HapticsService } from './ipc/haptics-service.ts'
+export { type NetworkService } from './ipc/network-service.ts'
 export { type AudioRecorderFinalSegment } from './audio/audio-recorder-service.ts'
 export { type IcloudStatus } from './ipc/icloud-native-service.ts'
 export {
@@ -262,7 +263,7 @@ export {
 } from './embeddings/retrieval-service.ts'
 export { type SearchIpcAnswer, type SearchIpcRequest } from './embeddings/search-ipc-service.ts'
 export {
-  type SemanticIndexProgress,
+  type EmbeddingProgress,
   type SemanticSearchService,
 } from './embeddings/semantic-search-service.ts'
 export { errorMessage, isAppError, toAppError, AppError, type AppErrorKind } from './errors.ts'

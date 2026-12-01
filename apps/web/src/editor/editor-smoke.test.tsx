@@ -10,12 +10,12 @@ const pmRoot = page.locate('.ProseMirror')
 describe('NoteEditor smoke', () => {
   it('mounts the real editor and serializes typed text', async () => {
     const handleRef = createRef<NoteEditorHandle>()
-    const onChange = vi.fn()
+    const onDocChange = vi.fn()
     await renderInApp(
       <NoteEditor
         privateNote={false}
         initialContent="Hello"
-        onChange={onChange}
+        onDocChange={onDocChange}
         handleRef={handleRef}
       />,
     )
@@ -25,7 +25,7 @@ describe('NoteEditor smoke', () => {
     await pmRoot.click()
     await userEvent.keyboard('{End} world')
     await vi.waitFor(() => {
-      expect(onChange).toHaveBeenCalled()
+      expect(onDocChange).toHaveBeenCalled()
     })
     expect(handleRef.current?.getMarkdown()).toBe('Hello world\n')
   })

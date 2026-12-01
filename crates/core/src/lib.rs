@@ -8,9 +8,11 @@ pub mod contacts;
 mod db;
 pub mod dev_harness;
 pub mod editor_link_preview;
+pub mod embed;
 pub mod fs;
 mod git;
 pub mod icloud;
+mod json_store;
 mod link_preview;
 pub mod logging;
 pub mod recents;
@@ -18,22 +20,8 @@ mod secrets;
 pub mod settings;
 pub mod web_fetch;
 
-// The watcher and the embedding runtime are desktop capabilities: other
-// platforms swap in stand-ins with the same `Core` methods. Intel macOS has the
-// stand-in too: the llama.cpp runtime is not tested on Intel Macs yet.
-#[cfg(not(any(
-    target_os = "android",
-    target_os = "ios",
-    all(target_os = "macos", target_arch = "x86_64")
-)))]
-pub mod embed;
-#[cfg(any(
-    target_os = "android",
-    target_os = "ios",
-    all(target_os = "macos", target_arch = "x86_64")
-))]
-#[path = "embed_unsupported.rs"]
-pub mod embed;
+// The watcher is a desktop capability: mobile swaps in a stand-in with the
+// same `Core` methods.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod watcher;
 #[cfg(any(target_os = "android", target_os = "ios"))]

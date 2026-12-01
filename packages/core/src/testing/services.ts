@@ -87,6 +87,8 @@ import {
   createTestAppStoreService,
   createTestHapticsService,
   createTestIapService,
+  createTestNetworkService,
+  createTestScreenService,
   createTestWebAuthService,
 } from './plugins.ts'
 import { createTestSecretStoreService } from './secrets.ts'
@@ -227,6 +229,8 @@ function createTestServiceFactories(overrides: TestCoreServiceOverrides) {
     githubAuth: (deps) => createTestGithubAuthService(deps),
     icloudNative: () => createTestICloudNativeService(),
     embeddingRuntime: () => createTestEmbeddingRuntimeService(),
+    network: () => createTestNetworkService(),
+    screen: () => createTestScreenService(),
     retrieval: () => createTestRetrievalService(),
     embeddingIndex: (deps) => createTestEmbeddingIndexService(deps),
     transcription: () => createTestTranscriptionService(),

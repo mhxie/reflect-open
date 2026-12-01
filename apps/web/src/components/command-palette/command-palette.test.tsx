@@ -16,11 +16,13 @@ import {
   createTestCoreServices,
   createTestEmbeddingRuntimeService,
   createTestNoteFileService,
+  createTestPlatformService,
   createTestRetrievalService,
 } from '@reflect/core/testing'
 import { PeekProvider, usePeek } from '@/components/peek/peek-provider.tsx'
 import { useRouterState } from '@/routing/router.tsx'
 import { expectLocatorToHaveCount } from '@/test-utils/expect.ts'
+import { MOD_KEY } from '@/test-utils/mod-key.ts'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { CommandPalette } from './command-palette.tsx'
 import { PaletteProvider, usePalette } from './palette-provider.tsx'
@@ -101,6 +103,7 @@ function PeekProbe(): ReactNode {
 async function renderPalette(query: string, handlers?: Partial<Record<AppCommandId, () => void>>) {
   const core = createTestCoreServices({
     database: createTestDatabaseService(),
+    platform: createTestPlatformService({ isApplePlatform: MOD_KEY.metaKey }),
     suggestions: {
       suggestWikiTargets,
       suggestWikiLinkTargets: () => ({
@@ -209,12 +212,26 @@ describe('CommandPalette', () => {
     expect(view.getByText('Note B').query()).toBeNull()
   })
 
-  it('ends a typed query with an Ask row that leads to Settings with no AI provider', async () => {
+  it('pins an Ask row under a typed query that leads to Settings with no AI provider', async () => {
     suggestWikiTargets.mockResolvedValue([])
     searchWithFilters.mockResolvedValue([])
     const { view } = await renderPalette('pricing plans')
     await expect.element(view.getByText('No results')).toBeInTheDocument()
     await view.getByText('Ask “pricing plans”').click()
+    await expect
+      .element(view.getByTestId('route'))
+      .toMatchTextContent(JSON.stringify({ kind: 'settings', page: 'main' }))
+    expect(view.getByTestId('palette-overlay').query()).toBeNull()
+  })
+
+  it('the Chat shortcut activates the Ask row while a note is highlighted', async () => {
+    suggestWikiTargets.mockResolvedValue([])
+    searchWithFilters.mockResolvedValue([
+      hit({ path: 'notes/rust.md', title: 'Rust Notes', snippet: null, dailyDate: null }),
+    ])
+    const { view } = await renderPalette('rust')
+    await expect.element(view.getByText('Rust Notes')).toBeInTheDocument()
+    await userEvent.keyboard('{ControlOrMeta>}j{/ControlOrMeta}')
     await expect
       .element(view.getByTestId('route'))
       .toMatchTextContent(JSON.stringify({ kind: 'settings', page: 'main' }))
@@ -395,6 +412,40 @@ describe('CommandPalette', () => {
 
     await userEvent.keyboard('{Enter}')
     await expect.element(view.getByTestId('route')).toMatchTextContent('2026-06-08')
+  })
+
+  it('keeps the previous rows while the next query is in flight', async () => {
+    suggestWikiTargets.mockResolvedValue([])
+    searchWithFilters.mockResolvedValue([
+      hit({ path: 'notes/rust.md', title: 'Rust Notes', snippet: null, dailyDate: null }),
+    ])
+    const { view } = await renderPalette('rust')
+    await expect.element(view.getByText('Rust Notes')).toBeInTheDocument()
+
+    const pending = Promise.withResolvers<never[]>()
+    searchWithFilters.mockImplementation(() => pending.promise)
+    await userEvent.keyboard('y')
+    await vi.waitFor(() => {
+      expect(searchWithFilters.mock.calls.at(-1)?.[0]).toMatchObject({ text: 'rusty' })
+    })
+    expect(view.getByText('Rust Notes').query()).not.toBeNull()
+  })
+
+  it('hides the filtered rows while the search for an unfiltered edit is in flight', async () => {
+    suggestWikiTargets.mockResolvedValue([])
+    searchWithFilters.mockResolvedValue([
+      hit({ path: 'notes/w.md', title: 'Work log', dailyDate: null, snippet: null }),
+    ])
+    const { view } = await renderPalette('is:daily')
+    await expect.element(view.getByText('Work log')).toBeInTheDocument()
+
+    const pending = Promise.withResolvers<never[]>()
+    searchWithFilters.mockImplementation(() => pending.promise)
+    await userEvent.keyboard('{Backspace}')
+    await vi.waitFor(() => {
+      expect(searchWithFilters.mock.calls.at(-1)?.[0]).toMatchObject({ filtered: false })
+    })
+    expect(view.getByText('Work log').query()).toBeNull()
   })
 
   it('stays lexical when the model is ready but semantic search is disabled', async () => {

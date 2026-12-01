@@ -13,6 +13,7 @@ import {
   type TestDatabaseService,
   type TestLoggerService,
   type TestNoteFileService,
+  typeIntoSession,
 } from '@reflect/core/testing'
 import { renderHookInApp } from '@/test-utils/render-in-app.tsx'
 import type { NoteEditorHandle } from './note-editor.tsx'
@@ -173,7 +174,7 @@ describe('useNoteSession', () => {
     await act(() => clock.advance(0))
     expect(hook.result.current.snapshot.status).toBe('ready')
 
-    await act(() => hook.result.current.session.editorChanged('# Hello edited\n'))
+    await act(() => typeIntoSession(hook.result.current.session, '# Hello edited\n'))
     expect(hook.result.current.snapshot.dirty).toBe(true)
     expect(writes()).toEqual([])
 
@@ -187,7 +188,7 @@ describe('useNoteSession', () => {
     await act(() => clock.advance(0))
     expect(hook.result.current.snapshot.status).toBe('ready')
 
-    await act(() => hook.result.current.session.editorChanged('# Hello\n\nQuitting\n'))
+    await act(() => typeIntoSession(hook.result.current.session, '# Hello\n\nQuitting\n'))
     expect(writes()).toEqual([]) // still inside the 800ms debounce window
 
     // The quit path: the registry flush settles only once the write has
@@ -201,12 +202,15 @@ describe('useNoteSession', () => {
     const hook = await readyHook()
     const editor = fakeEditor()
     const getMarkdown = vi.fn(() => {
-      hook.result.current.session.editorChanged('# Hello\n\n🧠 Business ideas\n')
+      hook.result.current.session.editorChanged(editor)
       return '# Hello\n\n🧠 Business ideas\n'
     })
     editor.getMarkdown = getMarkdown
 
-    const detachEditor = hook.result.current.session.attachEditor(editor)
+    const detachEditor = hook.result.current.session.attachEditor(
+      editor,
+      hook.result.current.session.editorRevision(),
+    )
     await act(() => detachEditor())
     await act(() => core.noteSessions.flushAll())
 
@@ -218,7 +222,7 @@ describe('useNoteSession', () => {
   it('unmounting flushes the edit and keeps the session for the next mount', async () => {
     const hook = await readyHook()
     const { session } = hook.result.current
-    await act(() => session.editorChanged('# Hello\n\nEdited\n'))
+    await act(() => typeIntoSession(session, '# Hello\n\nEdited\n'))
     await hook.unmount()
     await act(async () => {})
     expect(writes()).toEqual(['# Hello\n\nEdited\n'])
@@ -231,6 +235,21 @@ describe('useNoteSession', () => {
     expect(again.result.current.session.editorSeed()).toBe('# Hello\n\nEdited\n')
     await act(() => clock.advance(1000))
     expect(again.result.current.snapshot.dirty).toBe(false)
+  })
+
+  it('takes a new session when the service closed the one it holds', async () => {
+    const hook = await readyHook()
+    const first = hook.result.current.session
+
+    await act(() => core.noteSessions.releaseAll())
+    const second = hook.result.current.session
+    expect(second).not.toBe(first)
+    await vi.waitFor(() => expect(hook.result.current.snapshot.status).toBe('ready'))
+
+    await act(() => core.noteSessions.releaseAll())
+    expect(hook.result.current.session).not.toBe(second)
+    await vi.waitFor(() => expect(hook.result.current.snapshot.status).toBe('ready'))
+    await hook.unmount()
   })
 
   it('a settled title change rewrites inbound links and records the alias (Plan 07b)', async () => {
@@ -246,7 +265,7 @@ describe('useNoteSession', () => {
     await act(() => clock.advance(0))
     expect(hook.result.current.snapshot.status).toBe('ready')
 
-    await act(() => hook.result.current.session.editorChanged('# New Title\n'))
+    await act(() => typeIntoSession(hook.result.current.session, '# New Title\n'))
     await act(() => clock.advance(1000)) // the rename save lands
 
     // A settle point (window blur): the rewrite fires without waiting out the
@@ -275,7 +294,7 @@ describe('useNoteSession', () => {
     expect(hook.result.current.snapshot.status).toBe('ready')
     const sessionBefore = hook.result.current.session
 
-    await act(() => hook.result.current.session.editorChanged('# New Title\n'))
+    await act(() => typeIntoSession(hook.result.current.session, '# New Title\n'))
     await act(() => clock.advance(1000)) // save lands
     await act(() => runAllTimers()) // quiet period → rename + move
 
@@ -297,7 +316,7 @@ describe('useNoteSession', () => {
     expect(hook.result.current.snapshot.path).toBe('notes/new-title.md')
 
     // Subsequent edits land on the new path only — nothing resurrects a.md.
-    await act(() => hook.result.current.session.editorChanged('# New Title\n\nmore\n'))
+    await act(() => typeIntoSession(hook.result.current.session, '# New Title\n\nmore\n'))
     await act(() => clock.advance(1000))
     expect(file('notes/new-title.md')).toContain('# New Title\n\nmore\n')
     expect(file('notes/a.md')).toBeUndefined()
@@ -361,7 +380,7 @@ describe('useNoteSession', () => {
   it('reloads a clean buffer on a real external change', async () => {
     const { result } = await readyHook()
     const editor = fakeEditor()
-    result.current.session.attachEditor(editor)
+    result.current.session.attachEditor(editor, result.current.session.editorRevision())
 
     noteFile.set('notes/a.md', '# Changed outside\n')
     await act(() => emitChange([{ path: 'notes/a.md', kind: 'upsert' }]))
@@ -382,7 +401,7 @@ describe('useNoteSession', () => {
 
     // Dirty edit, then switch notes before the debounce fires: the unmount
     // flush must persist the OLD note's buffer to the OLD path.
-    await act(() => hook.result.current.session.editorChanged('# Unsaved on A\n'))
+    await act(() => typeIntoSession(hook.result.current.session, '# Unsaved on A\n'))
     await hook.rerender({ path: 'notes/b.md' })
     await act(() => clock.advance(2000))
 
@@ -442,7 +461,7 @@ describe('useNoteSession', () => {
     // pane. The dirty buffer must survive (no dispose/reload-from-disk) and
     // the pending save must carry the NEW generation — a stale one would be
     // rejected by Rust and the edit silently lost.
-    await act(() => hook.result.current.session.editorChanged('# Unsaved\n'))
+    await act(() => typeIntoSession(hook.result.current.session, '# Unsaved\n'))
     await act(() => core.graphSession.setGraph({ generation: 2 }))
     expect(hook.result.current.snapshot.dirty).toBe(true)
 

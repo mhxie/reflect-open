@@ -196,11 +196,14 @@ function mount(
   })
 }
 
-/** Stands in for a wiki-link tap: navigation arriving from inside a screen. */
+/**
+ * Stands in for a wiki-link tap: navigation arriving from inside a screen. It
+ * floats at the middle of the trailing edge, clear of the floating bars.
+ */
 function NavProbe({ to }: { to: Route }): ReactElement {
   const { navigate } = useRouterActions()
   return (
-    <button type="button" onClick={() => navigate(to)}>
+    <button type="button" className="fixed top-1/2 right-0 z-50" onClick={() => navigate(to)}>
       probe-navigate
     </button>
   )
@@ -309,6 +312,8 @@ describe('MobileShell', () => {
     const main = visibleLayer(view).querySelector('main')
     expect(main).not.toBeNull()
     expect(getComputedStyle(footerElement).position).toBe('static')
+    // The row clears the floating bars, so the scroller above it reserves nothing.
+    expect(main === null ? null : getComputedStyle(main).paddingBottom).toBe('0px')
     expect(main?.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       footerElement.getBoundingClientRect().top,
     )
@@ -1060,6 +1065,116 @@ describe('MobileShell', () => {
     await user.click(view.getByRole('button', { name: 'All' }))
 
     await waitFor(() => expect(list().scrollTop).toBe(300))
+  })
+
+  it('keeps a visited tab root mounted and hidden while another tab shows', async () => {
+    const user = userEvent
+    const today = getIsoToday()
+    core.noteFile.set(`daily/${today}.md`, 'captured on the go')
+    const view = await mount({ kind: 'today' })
+    await expect.element(view.getByText('captured on the go')).toBeVisible()
+    const editor = view.getByText('captured on the go').element()
+    // A tab that was never shown has no screen.
+    expect(view.container.querySelector('input[aria-label="Search notes"]')).toBeNull()
+
+    await user.click(view.getByRole('button', { name: 'All' }))
+    await expect.element(view.getByRole('searchbox', { name: 'Search notes' })).toBeVisible()
+    expect(editor.isConnected).toBe(true)
+    expect(editor.checkVisibility()).toBe(false)
+    expect(view.getByRole('button', { name: dayCellLabel(today) }).query()).toBeNull()
+
+    await user.click(view.getByRole('button', { name: 'Daily', exact: true }))
+    await waitFor(() => expect(editor.checkVisibility()).toBe(true))
+    expect(view.getByText('captured on the go').element()).toBe(editor)
+  })
+
+  it('keeps the day scroll position when switching tabs and back', async () => {
+    const user = userEvent
+    core.noteFile.set(`daily/${getIsoToday()}.md`, 'long day '.repeat(2000))
+    const view = await mount({ kind: 'today' })
+    const slide = (): HTMLElement => {
+      return view
+        .getByText(/^long day/)
+        .element()
+        .closest<HTMLElement>('.overflow-y-auto')!
+    }
+    await waitFor(() => expect(slide().scrollHeight).toBeGreaterThan(slide().clientHeight + 300))
+    await scrollElement({ element: slide(), top: 300 })
+
+    await user.click(view.getByRole('button', { name: 'Tasks' }))
+    await expect.element(view.getByRole('searchbox', { name: 'Search tasks' })).toBeVisible()
+    await user.click(view.getByRole('button', { name: 'Daily', exact: true }))
+
+    await waitFor(() => expect(slide().checkVisibility()).toBe(true))
+    await act(noop)
+    expect(slide().scrollTop).toBe(300)
+  })
+
+  it('keeps the tab roots mounted under a note that opens from a note', async () => {
+    const user = userEvent
+    core.noteFile.set(`daily/${getIsoToday()}.md`, 'captured on the go')
+    core.noteFile.set('notes/source.md', 'see [[Target Note]]')
+    const view = await mount({ kind: 'today' }, { kind: 'note', path: 'notes/source.md' })
+    await expect.element(view.getByText('captured on the go')).toBeVisible()
+    const editor = view.getByText('captured on the go').element()
+
+    await user.click(view.getByRole('button', { name: 'probe-navigate' }))
+    await user.click(view.getByRole('button', { name: 'fake-wikilink' }))
+    await waitFor(() => {
+      expect(view.getByRole('heading').element().textContent).not.toContain('source')
+    })
+
+    await waitFor(() => expect(editor.checkVisibility()).toBe(false))
+    expect(editor.isConnected).toBe(true)
+  })
+
+  /**
+   * Mounts today on a long daily note that is scrolled down, with a probe that
+   * opens a note.
+   */
+  async function mountScrolledDay() {
+    core.noteFile.set(`daily/${getIsoToday()}.md`, 'long day '.repeat(2000))
+    core.noteFile.set('notes/source.md', 'a source note')
+    const view = await mount({ kind: 'today' }, { kind: 'note', path: 'notes/source.md' })
+    const slide = (): HTMLElement => {
+      return view
+        .getByText(/^long day/)
+        .element()
+        .closest<HTMLElement>('.overflow-y-auto')!
+    }
+    await waitFor(() => expect(slide().scrollHeight).toBeGreaterThan(slide().clientHeight + 300))
+    await scrollElement({ element: slide(), top: 300 })
+    return { view, slide }
+  }
+
+  it('keeps the day scroll under a pushed note and after back', async () => {
+    const user = userEvent
+    const { view, slide } = await mountScrolledDay()
+
+    await user.click(view.getByRole('button', { name: 'probe-navigate' }))
+    await waitFor(() => expect(stackLayers(view)).toHaveLength(2))
+    await sleep(800)
+    await act(noop)
+    const under = slide().scrollTop
+
+    await user.click(page.elementLocator(visibleLayer(view)).getByRole('button', { name: 'Back' }))
+    await waitFor(() => expect(stackLayers(view)).toHaveLength(1))
+    await sleep(800)
+    await act(noop)
+    expect([under, slide().scrollTop]).toEqual([300, 300])
+  })
+
+  it('keeps the day scroll when the Daily tab closes a pushed note', async () => {
+    const user = userEvent
+    const { view, slide } = await mountScrolledDay()
+
+    await user.click(view.getByRole('button', { name: 'probe-navigate' }))
+    await waitFor(() => expect(stackLayers(view)).toHaveLength(2))
+    await user.click(view.getByRole('button', { name: 'Daily', exact: true }))
+    await waitFor(() => expect(stackLayers(view)).toHaveLength(1))
+    await sleep(800)
+    await act(noop)
+    expect(slide().scrollTop).toBe(300)
   })
 
   it('back from a cold note entry lands on today', async () => {

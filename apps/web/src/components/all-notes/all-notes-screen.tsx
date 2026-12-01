@@ -24,6 +24,7 @@ import { queryKeys } from '@/lib/query-client.ts'
 import { useOpenNoteMenu } from '@/lib/notes/use-open-note-menu.ts'
 import { createAllNotesQueryOptions } from '@/lib/query-options.ts'
 import { useListSelection } from '@/lib/selection/use-list-selection.ts'
+import { useFrozen } from '@/lib/use-frozen.ts'
 import { useScrollRestoration } from '@/lib/use-scroll-restoration.ts'
 import { useScrollToIndexBridge } from '@/lib/use-scroll-to-index-bridge.ts'
 import { useGraphInfo } from '@/providers/graph-provider.tsx'
@@ -84,7 +85,9 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
   })
   // Unfiltered (and for the level filter, which reads every note before it
   // narrows them), the list holds every note that can be trashed.
-  const notes = useNoteRows(indexedNotes, { complete: filter === null || filter.kind === 'level' })
+  const liveNotes = useNoteRows(indexedNotes, {
+    complete: filter === null || filter.kind === 'level',
+  })
   const { data: facets } = useQuery({
     queryKey: queryKeys.index.allNotesTags(graph?.root),
     queryFn: () => noteList.listNoteTags(),
@@ -93,18 +96,18 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
 
   // The index read is newest first; another order re-sorts the cached rows, so
   // switching order is instant and shares the filter's query.
-  const sortedNotes = useMemo(() => {
-    if (notes === undefined) return
-    if (filter?.kind !== 'level') return sortNoteListRows(notes, sort)
+  const liveSortedNotes = useMemo(() => {
+    if (liveNotes === undefined) return
+    if (filter?.kind !== 'level') return sortNoteListRows(liveNotes, sort)
     if (knowledgeLevels === undefined) return
     if (knowledgeLevels.kind !== 'ready') return []
     return sortNoteListRows(
-      notes.filter(
+      liveNotes.filter(
         (note) => classifyKnowledgePath(note.path, knowledgeLevels.config)?.level === filter.level,
       ),
       sort,
     )
-  }, [notes, sort, filter, knowledgeLevels])
+  }, [liveNotes, sort, filter, knowledgeLevels])
   const levels = useMemo(() => {
     return knowledgeLevels?.kind === 'ready'
       ? knowledgeLevels.config.levels.map(({ level }) => level).sort((left, right) => left - right)
@@ -121,7 +124,10 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
     [settingsService],
   )
 
-  const ready = sortedNotes !== undefined
+  const ready = liveSortedNotes !== undefined
+  // The last loaded list while a filter switch loads the next, so the table
+  // doesn't flash empty. The scroll restore still waits for the live list.
+  const sortedNotes = useFrozen(!ready, liveSortedNotes)
   const { onScroll } = useScrollRestoration(scrollRef, ready)
 
   // The flat, render-order paths the selection and its shortcuts act on.
@@ -184,7 +190,7 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
     (event: MouseEvent<HTMLDivElement>) => {
       const path = (event.target as Element).closest<HTMLElement>('[data-note-path]')?.dataset
         .notePath
-      const rows = notes ?? []
+      const rows = sortedNotes ?? []
       const note = rows.find((candidate) => candidate.path === path)
       if (note === undefined) {
         return
@@ -198,7 +204,7 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
         onTrash: (paths) => requestTrash(paths, inSelection),
       })
     },
-    [notes, getSelected, openNoteMenu, requestTrash],
+    [sortedNotes, getSelected, openNoteMenu, requestTrash],
   )
 
   // The table owns the virtualizer; the bridge lets the keyboard nav pull an

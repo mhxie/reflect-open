@@ -21,6 +21,8 @@ final class AppHost {
   private let webAuth: WebAuthCapability
   private let store: StoreCapability
   private let recording: RecordingCapability
+  private let network: NetworkCapability
+  private let screen: ScreenCapability
   private var eventPump: Task<Void, Never>?
 
   init() throws {
@@ -42,13 +44,19 @@ final class AppHost {
     self.store = store
     // Apple asks an app to listen for transactions from its launch.
     store.start()
-    let recording = RecordingCapability(emit: emit)
+    let screen = ScreenCapability()
+    self.screen = screen
+    let recording = RecordingCapability(emit: emit, screen: screen)
     self.recording = recording
+    let network = NetworkCapability(emit: emit)
+    self.network = network
+    let dialog = DialogCapability { presenter?.window?.rootViewController }
 
     var shellCommands: [ShellCommandName: ShellCommand] = [:]
     for commands in [
       HostCommands.all { url in await UIApplication.shared.open(url) },
       HapticsCapability.commands, webAuth.commands, store.commands, recording.commands,
+      network.commands, dialog.commands, screen.commands,
     ] {
       shellCommands.merge(commands) { _, _ in
         preconditionFailure("two capabilities answer the same command")
@@ -70,7 +78,11 @@ final class AppHost {
     }
     // The page's chrome messages share the `reflectHost` handler.
     bridge.onMessage = { [chrome] body in chrome.receive(body: body) }
-    bridge.onDocumentStart = { [chrome] in chrome.documentDidStart() }
+    bridge.onDocumentStart = { [chrome, screen] in
+      chrome.documentDidStart()
+      // A new document starts with no holds; one that needs the screen on asks again.
+      screen.setKeepAwake(false, for: .frontend)
+    }
     // An intent never waits in the queue: one sent while a new document
     // loads would reach that document.
     chrome.send = { [bridge] intent in
@@ -153,12 +165,18 @@ final class AppHost {
 extension CoreStartConfig {
   /// The config of this app: the Documents directory, `Application Support/<bundle id>`
   /// (created when missing) and `Reflect/<version>`, the same values as the Tauri shell.
+  /// The embedding model's `models` directory in it is excluded from backups,
+  /// because the core downloads the model again.
   static func current(
     _ directories: AppDirectories, fileManager: FileManager = .default, bundle: Bundle = .main
   ) throws -> CoreStartConfig {
     let data = directories.applicationSupport
       .appendingPathComponent(bundle.bundleIdentifier ?? "app.reflect.ios")
-    try fileManager.createDirectory(at: data, withIntermediateDirectories: true)
+    var models = data.appendingPathComponent("models", isDirectory: true)
+    try fileManager.createDirectory(at: models, withIntermediateDirectories: true)
+    var excluded = URLResourceValues()
+    excluded.isExcludedFromBackup = true
+    try models.setResourceValues(excluded)
     let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     return CoreStartConfig(
       appDataDir: data.path, documentDir: directories.documents.path,

@@ -16,7 +16,7 @@ import {
   createTestClockService,
 } from '@reflect/core/testing'
 import { FocusedDailyProvider, useFocusedDailyDate } from '@/providers/focused-daily-provider.tsx'
-import { useRouterState, useRouterHandlers, useRouterActions } from '@/routing/router.tsx'
+import { useRouterState, useScreenScroll, useRouterActions } from '@/routing/router.tsx'
 import { getIsoToday } from '@reflect/utils'
 import { createSystemClock, type ClockService, formatDayLabel } from '@reflect/core'
 import { createDayWindow, dateAtIndex, indexOfDate } from '@reflect/app'
@@ -75,7 +75,7 @@ function fixedClock(): ReturnType<typeof createTestClockService> {
  * Records `position` on the current history entry, as the stream's scroll would.
  */
 function SaveScrollProbe({ position }: { position: ItemScrollPosition }): ReactElement | null {
-  const { saveScrollState } = useRouterHandlers()
+  const { saveScrollState } = useScreenScroll()
   useEffect(() => {
     saveScrollState(position)
   }, [saveScrollState, position])
@@ -358,12 +358,9 @@ describe('DailyStream', () => {
     const view = await renderStream(<DailyStream target={{ kind: 'today' }} />)
 
     await vi.waitFor(() => {
-      expect(document.querySelectorAll('.reflect-note-loading').length).toBeGreaterThan(0)
+      expect(document.querySelectorAll('.reflect-loading').length).toBeGreaterThan(0)
     })
-    const placeholders = document.querySelectorAll('.reflect-note-loading')
-    expect(placeholders.length).toBeGreaterThan(0)
-    for (const placeholder of placeholders) {
-      expect(placeholder.className).toContain('reflect-note-loading')
+    for (const placeholder of document.querySelectorAll('.reflect-loading')) {
       expect(placeholder.className).toMatch(/min-h-/)
     }
     await view.unmount()

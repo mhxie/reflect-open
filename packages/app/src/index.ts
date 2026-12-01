@@ -94,7 +94,6 @@ export {
   showsDayEvents,
   type CalendarEventsService,
 } from './calendar/calendar-events-service.ts'
-export { dailyArrivalIntent } from './daily/daily-arrivals.ts'
 export {
   createDayWindow,
   dateAtIndex,
@@ -168,10 +167,19 @@ export {
 export {
   type NavigateOptions,
   type NavigationService,
+  type NavigationEntry,
   type NavigationState,
   type ItemScrollPosition,
   type ScrollPosition,
 } from './navigation/navigation-service.ts'
+export {
+  advanceScreenStack,
+  popScreenStackByGesture,
+  settleScreenStack,
+  startScreenStack,
+  type StackLayerRole,
+  type StackTransition,
+} from './navigation/screen-stack.ts'
 export {
   allNotesFilterTag,
   allNotesRoute,
@@ -202,6 +210,7 @@ export {
   type WindowService,
 } from './app/window-service.ts'
 export {
+  type ConfirmOptions,
   type DialogFilter,
   type DialogService,
   type PickFilesOptions,

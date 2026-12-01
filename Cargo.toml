@@ -6,6 +6,7 @@ members = [
   "apps/native-host",
   "crates/frontmatter",
   "crates/core",
+  "crates/embed",
   "crates/ffi",
   "crates/graph-io",
   "crates/git",
@@ -36,6 +37,7 @@ publish = false
 # Workspace crates
 reflect-frontmatter = { path = "crates/frontmatter" }
 reflect-core = { path = "crates/core" }
+reflect-embed = { path = "crates/embed" }
 reflect-graph-io = { path = "crates/graph-io" }
 reflect-graph-paths = { path = "crates/graph-paths" }
 reflect-git = { path = "crates/git" }
@@ -69,14 +71,15 @@ git2 = { version = "0.21.0", default-features = false, features = [
   "vendored-libgit2",
   "vendored-openssl",
 ] }
+# hf-hub 1.0 always pulls in the Xet storage client, which builds aws-lc-sys
+# (CMake, and NASM on Windows). The transcription models need only plain HTTP;
+# the app picks the blocking client.
+hf-hub = { version = "0.5.0", default-features = false }
 http-range-header = "1.0.0"
 ignore = "0.4.34"
 image = { version = "0.25.10", default-features = false }
 infer = "0.22.0"
 js-sys = "0.3.103"
-# hf-hub 1.0 always pulls in the Xet storage client, which builds aws-lc-sys
-# (CMake, and NASM on Windows). The model repo needs only plain HTTP.
-hf-hub = { version = "0.5.0", default-features = false, features = ["tokio", "rustls-tls"] }
 jiff = { version = "1.0.0", default-features = false, features = ["std"] }
 keyring-core = "1.0.1"
 libc = "0.2.189"
@@ -106,12 +109,16 @@ qwen3-asr = { version = "0.2.2", default-features = false }
 realfft = "3.5.0"
 reconcile-text = "0.14.3"
 regex = "1.13.1"
-# reqwest 0.12 rides the exact version tauri-plugin-http already compiles.
-reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.13.5", default-features = false, features = [
+  "http2",
+  "rustls-no-provider",
+  "system-proxy",
+] }
 rtrb = "0.4.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 rusqlite_migration = "2.9.0"
 rustix = "1.1.4"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 saphyr = "0.4.0"
 saphyr-parser = "0.4.0"
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-sqlite", "derive"] }

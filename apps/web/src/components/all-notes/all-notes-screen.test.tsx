@@ -428,7 +428,8 @@ describe('AllNotesScreen', () => {
       filter: { kind: 'attachment', type: 'pdf' },
     })
     await expect.element(view.getByText('Tokyo Gâteau')).toBeInTheDocument()
-    expect(view.getByText('Health Stacked').query()).toBeNull()
+    // The last list stays while the filtered one loads.
+    await expect.element(view.getByText('Health Stacked')).not.toBeInTheDocument()
     await expect
       .element(view.getByRole('button', { name: 'PDF' }))
       .toHaveAttribute('aria-pressed', 'true')
@@ -461,7 +462,8 @@ describe('AllNotesScreen', () => {
       .toHaveAttribute('aria-pressed', 'true')
     expect(probedRoute(view)).toEqual({ kind: 'allNotes', filter: { kind: 'level', level: 4 } })
     await expect.element(view.getByText('Tokyo Gâteau')).toBeVisible()
-    expect(view.getByText('Health Stacked').query()).toBeNull()
+    // The last list stays while the level filter loads.
+    await expect.element(view.getByText('Health Stacked')).not.toBeInTheDocument()
     expect(view.container.querySelector('[data-knowledge-level="4"]')?.textContent).toBe('L4')
 
     await view.getByRole('button', { name: 'Tokyo Gâteau', exact: true }).click()
@@ -1237,6 +1239,35 @@ describe('AllNotesScreen — selection and bulk trash', () => {
     await userEvent.keyboard('{Enter}')
     expect(probedRoute(view)).toEqual({ kind: 'note', path: 'notes/health.md' })
     expect(openedNoteWindows(view)).toEqual([])
+    await view.unmount()
+  })
+
+  it('keeps the keyboard-selected row in full view below the sticky header', async () => {
+    const view = await renderScreen({ notes: manyNoteRows })
+    await expect.element(view.getByText('Note 0', { exact: true })).toBeInTheDocument()
+    const scroller = view.getByTestId('all-notes-scroll').element()
+    const header = view.getByText('Subject', { exact: true }).element().parentElement!
+    // Whether the selected row shows whole, between the header and the scroller bottom.
+    const isSelectedRowInView = (): boolean => {
+      const row = scroller.querySelector('[aria-pressed="true"]')?.closest('[data-note-path]')
+      if (row == null) {
+        return false
+      }
+      const { top, bottom } = row.getBoundingClientRect()
+      return (
+        top >= header.getBoundingClientRect().bottom - 1 &&
+        bottom <= scroller.getBoundingClientRect().bottom + 1
+      )
+    }
+
+    for (let step = 0; step < 30; step++) {
+      await userEvent.keyboard('{ArrowDown}')
+      await expect.poll(isSelectedRowInView).toBe(true)
+    }
+    for (let step = 0; step < 29; step++) {
+      await userEvent.keyboard('{ArrowUp}')
+      await expect.poll(isSelectedRowInView).toBe(true)
+    }
     await view.unmount()
   })
 

@@ -1,8 +1,8 @@
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { createTestNativeChromeHost } from '@reflect/app/testing'
 import { describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import { ChromeLayerContext } from '@/mobile/chrome/chrome-renderer.ts'
+import { ScreenProvider, useScreenEntry } from '@/routing/router.tsx'
 import { ChromeTopBar } from '@/mobile/chrome/chrome-top-bar.tsx'
 import type { NativeBarButton } from '@/mobile/chrome/native/protocol.ts'
 import { lastChromeState, nativeChromeOptions } from '@/test-utils/native-chrome.tsx'
@@ -11,7 +11,6 @@ import { renderInApp } from '@/test-utils/render-in-app.tsx'
 function bar(handlers: { back?: () => void; onAction?: (id: string) => void } = {}): ReactElement {
   return (
     <ChromeTopBar
-      align="center"
       back={handlers.back ?? vi.fn()}
       trailing={[{ id: 'more', title: 'More actions', icon: 'ellipsis' }]}
       onAction={handlers.onAction ?? vi.fn()}
@@ -56,6 +55,15 @@ describe('ChromeTopBar with the web renderer', () => {
   })
 })
 
+function BelowScreen({ children }: { children: ReactNode }): ReactElement {
+  const entry = useScreenEntry()
+  return (
+    <ScreenProvider entry={entry} focused={false}>
+      {children}
+    </ScreenProvider>
+  )
+}
+
 describe('ChromeTopBar', () => {
   it('draws the corner buttons with the web renderer', async () => {
     const back = vi.fn()
@@ -87,7 +95,7 @@ describe('ChromeTopBar', () => {
 
     expect(view.getByRole('button', { name: 'Gone' }).query()).toBeNull()
     await view.getByRole('button', { name: 'Sort' }).click()
-    await expect.element(view.getByRole('button', { name: 'Newest' })).toBeVisible()
+    await expect.element(view.getByRole('menuitem', { name: 'Newest' })).toBeVisible()
   })
 
   it('draws the search field and the month title with the web renderer', async () => {
@@ -146,7 +154,7 @@ describe('ChromeTopBar', () => {
       <>
         {withOlder && header('older')}
         {header('top')}
-        <ChromeLayerContext value={false}>{header('below')}</ChromeLayerContext>
+        <BelowScreen>{header('below')}</BelowScreen>
       </>
     )
     const view = await renderInApp(screens(true), nativeChromeOptions(host))

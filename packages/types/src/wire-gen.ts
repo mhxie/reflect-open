@@ -430,12 +430,6 @@ export type ChromeTitle =
    */
   | { kind: 'month'; text: string; month: string }
 
-/**  The content hash and model of one stored embedding chunk. */
-export type ChunkHash = {
-  contentHash: string
-  modelId: string
-}
-
 /**  One embedding chunk near a query vector. */
 export type ChunkHit = {
   /**  The path of the note that holds the chunk. */
@@ -446,6 +440,29 @@ export type ChunkHit = {
   isPrivate: boolean
   /**  The cosine distance to the query vector; 0 is identical. */
   distance: number
+}
+
+/**
+ *  One chunk of a note for `embed_note_chunks`, built in TS (`@reflect/core`
+ *  chunker). A chunk whose hash already has a row under the runtime's model
+ *  keeps its vector and refreshes its metadata. The runtime embeds every other
+ *  chunk.
+ */
+export type ChunkToEmbed = {
+  heading: string | null
+  posFrom: number
+  posTo: number
+  text: string
+  contentHash: string
+  /**
+   *  The chunk belongs to a private note: its row is stored private
+   *  whatever the session's folders say.
+   */
+  isPrivate: boolean
+  /**  The hash of the note body the chunk was cut from. */
+  sourceHash: string
+  /**  The hash of the asset text folded into the chunk, empty with none. */
+  assetTextHash: string
 }
 
 /**
@@ -679,17 +696,27 @@ export type Commands = {
     args: Record<string, never>
     result: EmbedStatus
   }
+  embed_unload: {
+    args: Record<string, never>
+    result: null
+  }
+  embed_model_downloaded: {
+    args: Record<string, never>
+    result: boolean
+  }
   embed_query: {
     args: {
       text: string
     }
     result: number[]
   }
-  embed_documents: {
+  embed_note_chunks: {
     args: {
-      texts: string[]
+      path: string
+      chunks: ChunkToEmbed[]
+      generation: number
     }
-    result: number[][]
+    result: number
   }
   watch_start: {
     args: Record<string, never>
@@ -1118,21 +1145,6 @@ export type Commands = {
     }
     result: null
   }
-  embed_apply: {
-    args: {
-      path: string
-      chunks: EmbeddedChunk[]
-      generation: number
-    }
-    result: null
-  }
-  embed_remove: {
-    args: {
-      path: string
-      generation: number
-    }
-    result: null
-  }
   db_query: {
     args: {
       sql: string
@@ -1209,15 +1221,9 @@ export type Commands = {
     }
     result: string[]
   }
-  index_embeddable_paths: {
+  index_embeddable_notes: {
     args: Record<string, never>
-    result: string[]
-  }
-  embed_chunk_hashes: {
-    args: {
-      path: string
-    }
-    result: ChunkHash[]
+    result: EmbeddableNote[]
   }
   index_list_notes: {
     args: {
@@ -1416,6 +1422,10 @@ export type Commands = {
     args: Record<string, never>
     result: null
   }
+  reveal_main_window: {
+    args: Record<string, never>
+    result: null
+  }
   toggle_devtools: {
     args: Record<string, never>
     result: null
@@ -1478,6 +1488,18 @@ export type Commands = {
   }
   'plugin:mobile-haptics|impact_light': {
     args: NoArgs
+    result: null
+  }
+  'plugin:network|status': {
+    args: NoArgs
+    result: NetworkStatus
+  }
+  'plugin:mobile-dialog|confirm': {
+    args: DialogConfirmArgs
+    result: boolean
+  }
+  'plugin:screen|keep_awake': {
+    args: ScreenKeepAwakeArgs
     result: null
   }
   'plugin:app-store|get_environment': {
@@ -1583,6 +1605,19 @@ export type DailyNoteRow = {
   isPrivate: boolean
 }
 
+/**
+ *  `plugin:mobile-dialog|confirm` arguments: an alert with a title, a
+ *  message, and two buttons. The result is whether the user chose `confirm`.
+ */
+export type DialogConfirmArgs = {
+  title: string
+  message: string
+  /**  The label of the default button. */
+  confirm: string
+  /**  The label of the cancel button. */
+  cancel: string
+}
+
 /**  One of this device's entries a pull moved out of a path it wrote. */
 export type DisplacedFile = {
   /**
@@ -1627,7 +1662,7 @@ export type EmbedStatus =
    */
   | { status: 'loading'; progress?: EmbedProgress | undefined }
   /**
-   *  `embed_query` and `embed_documents` are ready; `model` is recorded per
+   *  `embed_query` and `embed_note_chunks` are ready; `model` is recorded per
    *  vector (rebuild key).
    */
   | { status: 'ready'; model: string }
@@ -1636,29 +1671,12 @@ export type EmbedStatus =
   /**  This platform or CPU has no embedding runtime. */
   | { status: 'unsupported' }
 
-/**
- *  One chunk of a note, built in TS (`@reflect/core` chunker). `vector` is
- *  present only for new/changed chunks — `None` means "this chunk's hash
- *  already has a row; keep its vector, refresh its metadata" (positions and
- *  headings shift when text moves above an unchanged chunk).
- */
-export type EmbeddedChunk = {
-  heading: string | null
-  posFrom: number
-  posTo: number
-  text: string
-  contentHash: string
-  modelId: string
-  vector: number[] | null
-  /**
-   *  The chunk belongs to a private note: its row is stored private
-   *  whatever the session's folders say.
-   */
-  isPrivate: boolean
-  /**  The hash of the note body the chunk was cut from. */
-  sourceHash: string
-  /**  The hash of the asset text folded into the chunk, empty with none. */
-  assetTextHash: string
+/**  One note that gets embeddings, with the state a backfill compares. */
+export type EmbeddableNote = {
+  path: string
+  fileHash: string
+  /**  Whether the note has embedding chunks. */
+  embedded: boolean
 }
 
 /**
@@ -2279,6 +2297,15 @@ export type MovedNoteAddress = {
   dailyDate: string | null
 }
 
+/**  `plugin:network|status` result, and the `plugin:network:changed` payload. */
+export type NetworkStatus = {
+  /**
+   *  The connection costs the user money or data: cellular, a personal
+   *  hotspot, or Low Data Mode.
+   */
+  expensive: boolean
+}
+
 /**  The arguments of a command that takes none. */
 export type NoArgs = Record<string, never>
 
@@ -2649,6 +2676,14 @@ export type ScanOrphan = {
   path: string
   storedMtime: number
   storedHash: string
+}
+
+/**
+ *  `plugin:screen|keep_awake` arguments: whether the web app needs the screen
+ *  to stay on.
+ */
+export type ScreenKeepAwakeArgs = {
+  keepAwake: boolean
 }
 
 /**  One search hit, before the frontend derives its display fields. */
@@ -3040,8 +3075,6 @@ export type IndexWriteCommand =
   | 'chat_message_save'
   | 'chat_conversation_delete'
   | 'note_visit_record'
-  | 'embed_apply'
-  | 'embed_remove'
 
 /**
  * The name of every command that reads the index.
@@ -3060,8 +3093,7 @@ export type IndexReadCommand =
   | 'index_path_taken'
   | 'index_asset_owners'
   | 'index_person_owners'
-  | 'index_embeddable_paths'
-  | 'embed_chunk_hashes'
+  | 'index_embeddable_notes'
   | 'index_list_notes'
   | 'index_recent_notes'
   | 'index_note_tags'

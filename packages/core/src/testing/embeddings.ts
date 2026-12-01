@@ -1,12 +1,16 @@
-import type { EmbeddedChunk } from '@reflect/types'
+import type { ChunkToEmbed } from '@reflect/types'
 import type { MaybePromise } from '@reflect/utils'
+import type { ActivityPort } from '../ports/activity-port.ts'
+import type { NetworkService } from '../ipc/network-service.ts'
+import type { ScreenService } from '../ipc/screen-service.ts'
+import { createTestNetworkService, createTestScreenService } from './plugins.ts'
 import type { ClockService } from '../ports/clock-service.ts'
+import type { NativeActivityService } from '../app/native-activity-service.ts'
+import type { AssetStoreService } from '../graph/asset-store-service.ts'
 import type { LoggerService } from '../ports/logger-service.ts'
 import type { SettingsService } from '../settings/settings-service.ts'
 import type { StorageService } from '../ports/storage-service.ts'
-import type { NativeActivityService } from '../app/native-activity-service.ts'
 import type { GraphRole } from '../graph/graph-session.ts'
-import type { AssetStoreService } from '../graph/asset-store-service.ts'
 import {
   createEmbeddingIndexService,
   type EmbedNoteOptions,
@@ -27,21 +31,27 @@ import type {
 } from '../embeddings/retrieval-service.ts'
 import {
   createSemanticSearchService,
-  type SemanticIndexProgress,
+  type EmbeddingProgress,
   type SemanticSearchGraphSource,
   type SemanticSearchService,
 } from '../embeddings/semantic-search-service.ts'
 import { AppError } from '../errors.ts'
+import type { Store } from '../store.ts'
 import type { Unlisten } from '../unlisten.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
 import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
 import type { DatabaseService } from '../indexing/database-service.ts'
-import { createTestDatabaseService, type TestDatabaseService } from './database.ts'
+import {
+  createTestDatabaseService,
+  type TestDatabaseService,
+  type TestEmbeddedChunk,
+} from './database.ts'
 import { createTestAssetStoreService, createTestNoteFileService } from './graph.ts'
 import { createTestGraphSessionService } from './graph-session.ts'
 import { createTestIndexLifecycleService } from './index-lifecycle.ts'
 import { createTestIpcBridgeService, type TestIpcBridgeService } from './ipc.ts'
 import { createTestClockService } from './clock.ts'
+import { createTestActivityPort } from './shell.ts'
 import { createTestLoggerService } from './logger.ts'
 import { createTestSettingsService } from './settings.ts'
 import { createTestStorageService } from './storage.ts'
@@ -55,6 +65,10 @@ export interface TestEmbeddingRuntimeServiceOptions {
    * The vector for one text. Defaults to a unit vector.
    */
   vectors?: (text: string) => number[]
+  /**
+   * Whether the model file is on disk. Defaults to `true`.
+   */
+  downloaded?: boolean | undefined
 }
 
 export interface TestEmbeddingRuntimeService extends EmbeddingRuntimeService {
@@ -63,7 +77,12 @@ export interface TestEmbeddingRuntimeService extends EmbeddingRuntimeService {
    */
   setStatus(status: EmbedStatus): void
   /**
-   * The texts of every `embedQuery` (one text) and `embedDocuments` call, in
+   * Gives each chunk a vector and the model id. Throws unless the status is
+   * `ready` or there are no chunks.
+   */
+  embedChunks(chunks: readonly ChunkToEmbed[]): TestEmbeddedChunk[]
+  /**
+   * The texts of every `embedQuery` (one text) and `embedChunks` call, in
    * order.
    */
   embedCalls(): readonly (readonly string[])[]
@@ -71,6 +90,14 @@ export interface TestEmbeddingRuntimeService extends EmbeddingRuntimeService {
    * How many times `ensure` ran.
    */
   ensureCalls(): number
+  /**
+   * How many times `unload` ran.
+   */
+  unloadCalls(): number
+  /**
+   * Set whether the model file is on disk.
+   */
+  setDownloaded(downloaded: boolean): void
 }
 
 /**
@@ -94,12 +121,15 @@ class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
   readonly #ipc: TestIpcBridgeService
   readonly #embedded: string[][] = []
   readonly #vectors: (text: string) => number[]
-  #ensures = 0
   #status: EmbedStatus
+  #ensures = 0
+  #unloads = 0
+  #downloaded: boolean
 
   constructor(options?: TestEmbeddingRuntimeServiceOptions) {
     this.#status = options?.status ?? { status: 'ready', model: TEST_EMBED_MODEL }
     this.#vectors = options?.vectors ?? unitVector
+    this.#downloaded = options?.downloaded ?? true
     this.#ipc = createTestIpcBridgeService({
       commands: {
         embed_status: () => this.#status,
@@ -107,9 +137,14 @@ class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
           this.#ensures++
           return this.#status
         },
+        embed_model_downloaded: () => this.#downloaded,
         embed_query: (args) => this.#embed([String(args['text'])])[0],
-        embed_documents: (args) => {
-          return this.#embed(Array.isArray(args['texts']) ? args['texts'].map(String) : [])
+        embed_unload: () => {
+          this.#unloads++
+          if (this.#status.status === 'ready') {
+            this.setStatus({ status: 'uninitialized' })
+          }
+          return null
         },
       },
     })
@@ -127,6 +162,10 @@ class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
     return this.#inner.ensure()
   }
 
+  modelDownloaded(): Promise<boolean> {
+    return this.#inner.modelDownloaded()
+  }
+
   awaitTerminalStatus(initial: EmbedStatus): Promise<EmbedStatus> {
     return this.#inner.awaitTerminalStatus(initial)
   }
@@ -139,8 +178,17 @@ class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
     return this.#inner.embedQuery(text)
   }
 
-  embedDocuments(texts: readonly string[]): Promise<number[][]> {
-    return this.#inner.embedDocuments(texts)
+  unload(): Promise<void> {
+    return this.#inner.unload()
+  }
+
+  embedChunks(chunks: readonly ChunkToEmbed[]): TestEmbeddedChunk[] {
+    if (chunks.length === 0) {
+      return []
+    }
+    const vectors = this.#embed(chunks.map((chunk) => chunk.text))
+    const modelId = this.#status.status === 'ready' ? this.#status.model : ''
+    return chunks.map((chunk, i) => ({ ...chunk, modelId, vector: vectors[i]! }))
   }
 
   readonly get = (): EmbedStatus => this.#inner.get()
@@ -160,11 +208,21 @@ class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
     return this.#ensures
   }
 
+  unloadCalls(): number {
+    return this.#unloads
+  }
+
+  setDownloaded(downloaded: boolean): void {
+    this.#downloaded = downloaded
+  }
+
   #embed(texts: string[]): number[][] {
     if (this.#status.status !== 'ready') {
       throw new AppError('unknown', `embedding model is ${this.#status.status}`)
     }
-    this.#embedded.push(texts)
+    if (texts.length > 0) {
+      this.#embedded.push(texts)
+    }
     return texts.map((text) => this.#vectors(text))
   }
 }
@@ -172,8 +230,8 @@ class TestEmbeddingRuntimeServiceImpl implements TestEmbeddingRuntimeService {
 /**
  * The real {@link EmbeddingRuntimeService} over a scripted runtime. `ensure`
  * answers the current status without loading anything: drive loads with
- * `setStatus`. `embedQuery` and `embedDocuments` reject unless the status is
- * `ready`, like the native runtime.
+ * `setStatus`. `embedQuery` rejects and `embedChunks` throws unless the status
+ * is `ready`, like the native runtime.
  */
 export function createTestEmbeddingRuntimeService(
   options?: TestEmbeddingRuntimeServiceOptions,
@@ -245,18 +303,18 @@ export function createTestRetrievalService(
 
 /**
 
- * One recorded `embed_apply`: the complete new chunk set of a note.
+ * One recorded `embed_note_chunks`: the complete new chunk set of a note.
 
  */
 export interface TestEmbeddingApply {
   readonly path: string
-  readonly chunks: readonly EmbeddedChunk[]
+  readonly chunks: readonly ChunkToEmbed[]
   readonly generation: number
 }
 
 /**
 
- * One recorded `embed_remove`.
+ * One recorded `embed_note_chunks` with an empty chunk set.
 
  */
 export interface TestEmbeddingRemove {
@@ -270,7 +328,10 @@ export interface TestEmbeddingRemove {
 
  */
 export interface TestEmbeddingIndexServiceOptions {
-  embeddingRuntime?: EmbeddingRuntimeService
+  /**
+   * Embeds the chunks of `embed_note_chunks`.
+   */
+  embeddingRuntime?: TestEmbeddingRuntimeService
   noteFile?: NoteFileService
   assetStore?: AssetStoreService
   /**
@@ -282,9 +343,9 @@ export interface TestEmbeddingIndexServiceOptions {
   logger?: LoggerService
   clock?: ClockService
   /**
-   * Write applied and removed chunk sets into this database as the native
-   * writer does, so later passes and retrieval read them back. Without it,
-   * writes are only recorded.
+   * Write chunk sets into this database, so later passes and retrieval read
+   * them back. Every chunk gets a new vector. Without it, writes are only
+   * recorded.
    */
   storeChunksIn?: TestDatabaseService
   /**
@@ -300,11 +361,12 @@ export interface TestEmbeddingIndexServiceOptions {
 
 export interface TestEmbeddingIndexService extends EmbeddingIndexService {
   /**
-   * Every chunk set that `embed_apply` wrote, in order.
+   * Every non-empty chunk set that `embed_note_chunks` wrote, in order.
    */
   applied(): readonly TestEmbeddingApply[]
   /**
-   * Every `embed_remove`, in order, including the one an emptied note causes.
+   * Every empty chunk set that `embed_note_chunks` wrote, in order, including
+   * the one an emptied note causes.
    */
   removed(): readonly TestEmbeddingRemove[]
   /**
@@ -325,38 +387,37 @@ class TestEmbeddingIndexServiceImpl implements TestEmbeddingIndexService {
   readonly #removeLog: TestEmbeddingRemove[] = []
   readonly #backfillLog: { generation: number; modelId: string }[] = []
   readonly #followLog: { generation: number; modelId: string }[] = []
+  readonly #storedHashes = new Map<string, ReadonlySet<string>>()
 
   constructor(options?: TestEmbeddingIndexServiceOptions) {
     const store = options?.storeChunksIn ?? null
     const database = options?.database ?? store ?? createTestDatabaseService()
+    const embeddingRuntime = options?.embeddingRuntime ?? createTestEmbeddingRuntimeService()
     this.#backfillOverride = options?.backfill
     const ipc = createTestIpcBridgeService({
       commands: {
-        embed_apply: (args) => {
+        embed_note_chunks: (args) => {
           const apply = args as unknown as TestEmbeddingApply
+          const chunks = embeddingRuntime.embedChunks(apply.chunks)
           const failure = options?.failApply?.(apply)
           if (failure !== undefined) {
             throw failure
           }
-          this.#applyLog.push(apply)
-          store?.invoke('embed_apply', {
-            path: apply.path,
-            chunks: apply.chunks,
-            generation: store.generation(),
-          })
-          return null
-        },
-        embed_remove: (args) => {
-          const remove = args as unknown as TestEmbeddingRemove
-          this.#removeLog.push(remove)
-          store?.invoke('embed_remove', { path: remove.path, generation: store.generation() })
-          return null
+          if (chunks.length === 0) {
+            this.#removeLog.push({ path: apply.path, generation: apply.generation })
+          } else {
+            this.#applyLog.push(apply)
+          }
+          store?.applyEmbeddings(apply.path, chunks)
+          // Like the native writer, count only chunks whose hash the note did not have.
+          const stored = this.#storedHashes.get(apply.path)
+          this.#storedHashes.set(apply.path, new Set(apply.chunks.map((c) => c.contentHash)))
+          return apply.chunks.filter((chunk) => stored?.has(chunk.contentHash) !== true).length
         },
       },
     })
     this.#inner = createEmbeddingIndexService({
       ipc,
-      embeddingRuntime: options?.embeddingRuntime ?? createTestEmbeddingRuntimeService(),
       noteFile: options?.noteFile ?? createTestNoteFileService(),
       assetStore: options?.assetStore ?? createTestAssetStoreService(),
       database,
@@ -366,7 +427,7 @@ class TestEmbeddingIndexServiceImpl implements TestEmbeddingIndexService {
     })
   }
 
-  embedNote(options: EmbedNoteOptions): Promise<number> {
+  embedNote(options: EmbedNoteOptions): Promise<number | null> {
     return this.#inner.embedNote(options)
   }
 
@@ -425,13 +486,17 @@ export interface TestSemanticSearchServiceOptions {
   retrieval?: RetrievalService
   settings?: SettingsService
   storage?: StorageService
-  /**
-   * Holds the native activity around a backfill; defaults to running the work as is.
-   */
-  nativeActivity?: NativeActivityService
   role?: GraphRole
   indexLifecycle?: IndexLifecycleService
   graphSession?: SemanticSearchGraphSource
+  activity?: ActivityPort
+  network?: NetworkService
+  screen?: ScreenService
+  /**
+   * Holds the native activity while a backfill embeds notes; defaults to running the work as is.
+   */
+  nativeActivity?: NativeActivityService
+  unloadWhenHidden?: boolean
   logger?: LoggerService
 }
 
@@ -441,48 +506,53 @@ export interface TestSemanticSearchService extends SemanticSearchService {
    */
   running(): number
   /**
-   * Report `progress` as the running backfill's position (`null`: none runs)
-   * and notify subscribers, as a backfill would. The next position a real
-   * backfill publishes replaces it.
+   * Report `progress` as the running backfill's position (`null`: none runs),
+   * as a backfill would. The next position a real backfill publishes
+   * replaces it.
    */
-  setIndexProgress(progress: SemanticIndexProgress | null): void
+  setIndexProgress(progress: EmbeddingProgress | null): void
 }
 
 class TestSemanticSearchServiceImpl implements TestSemanticSearchService {
   readonly #inner: SemanticSearchService
-  readonly #listeners = new Set<() => void>()
+  readonly #progressListeners = new Set<() => void>()
   // What `setIndexProgress` reported, until the inner service publishes again.
-  #reported: { readonly progress: SemanticIndexProgress | null } | null = null
+  #reported: { readonly progress: EmbeddingProgress | null } | null = null
+  readonly progress: Store<EmbeddingProgress | null>
+  readonly waitingForNetwork: Store<boolean>
   #running = 0
 
   constructor(inner: SemanticSearchService) {
     this.#inner = inner
     // Subscribed first, so every other listener already reads the real position.
-    inner.subscribe(() => {
+    inner.progress.subscribe(() => {
       this.#reported = null
     })
+    // Listeners attach to the inner store itself, so they run in the order
+    // they would on the real service.
+    this.progress = {
+      get: () => (this.#reported === null ? inner.progress.get() : this.#reported.progress),
+      subscribe: (listener) => {
+        // Wrapped for identity, so one function added twice detaches independently.
+        const deliver = (): void => {
+          listener()
+        }
+        this.#progressListeners.add(deliver)
+        const unlisten = inner.progress.subscribe(deliver)
+        return () => {
+          this.#progressListeners.delete(deliver)
+          unlisten()
+        }
+      },
+    }
+    this.waitingForNetwork = inner.waitingForNetwork
   }
 
-  readonly subscribe = (listener: () => void): Unlisten => {
-    // Wrapped for identity, so one function added twice detaches independently.
-    const deliver = (): void => {
+  setIndexProgress(progress: EmbeddingProgress | null): void {
+    this.#reported = { progress }
+    for (const listener of this.#progressListeners) {
       listener()
     }
-    this.#listeners.add(deliver)
-    const unlisten = this.#inner.subscribe(deliver)
-    return () => {
-      this.#listeners.delete(deliver)
-      unlisten()
-    }
-  }
-
-  readonly getIndexProgress = (): SemanticIndexProgress | null => {
-    return this.#reported === null ? this.#inner.getIndexProgress() : this.#reported.progress
-  }
-
-  setIndexProgress(progress: SemanticIndexProgress | null): void {
-    this.#reported = { progress }
-    this.#notify()
   }
 
   start(): Unlisten {
@@ -506,6 +576,14 @@ class TestSemanticSearchServiceImpl implements TestSemanticSearchService {
     return this.#inner.retryFailedModel()
   }
 
+  needsDownloadConsent(): Promise<boolean> {
+    return this.#inner.needsDownloadConsent()
+  }
+
+  allowExpensiveDownload(): void {
+    this.#inner.allowExpensiveDownload()
+  }
+
   similarNotes(path: string): Promise<RetrievalHit[]> {
     return this.#inner.similarNotes(path)
   }
@@ -516,12 +594,6 @@ class TestSemanticSearchServiceImpl implements TestSemanticSearchService {
 
   running(): number {
     return this.#running
-  }
-
-  #notify(): void {
-    for (const listener of this.#listeners) {
-      listener()
-    }
   }
 }
 
@@ -540,16 +612,19 @@ export function createTestSemanticSearchService(
     createSemanticSearchService({
       embeddingRuntime,
       embeddingIndex:
-        options?.embeddingIndex ??
-        createTestEmbeddingIndexService({ embeddingRuntime, indexLifecycle, logger }),
+        options?.embeddingIndex ?? createTestEmbeddingIndexService({ indexLifecycle, logger }),
       retrieval: options?.retrieval ?? createTestRetrievalService(),
       settings: options?.settings ?? createTestSettingsService(),
       storage: options?.storage ?? createTestStorageService(),
-      nativeActivity: options?.nativeActivity ?? { run: (_reason, work) => work() },
       role: options?.role ?? 'main',
       indexLifecycle,
       graphSession:
         options?.graphSession ?? createTestGraphSessionService({ indexLifecycle, logger }),
+      activity: options?.activity ?? createTestActivityPort(),
+      network: options?.network ?? createTestNetworkService(),
+      screen: options?.screen ?? createTestScreenService(),
+      nativeActivity: options?.nativeActivity ?? { run: (_reason, work) => work() },
+      unloadWhenHidden: options?.unloadWhenHidden ?? false,
       logger,
     }),
   )

@@ -7,7 +7,7 @@ import {
   seedNotes,
   type TestDatabaseService,
 } from '../testing/database.ts'
-import { createTestNoteDocumentService } from '../testing/documents.ts'
+import { createTestNoteDocumentService, typeIntoSession } from '../testing/documents.ts'
 import { createLinkedDailyNoteService } from './linked-daily-note-service.ts'
 import { createTestFileChangeService, type TestFileChangeService } from '../testing/file-change.ts'
 import {
@@ -154,7 +154,7 @@ describe('an unobserved session', () => {
   it('keeps its text when the last view leaves, and shows it to the next view at once', async () => {
     const session = noteSessions.sessionFor(PATH)
     const unlisten = await observe(session)
-    session.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(session, '# A\n\ntyped\n')
     unlisten()
     await settled()
     expect(noteFile.files().get(PATH)).toBe('# A\n\ntyped\n')
@@ -283,7 +283,7 @@ describe('an unobserved session', () => {
     const session = noteSessions.sessionFor(PATH)
     const unlisten = await observe(session)
     const write = vi.spyOn(noteFile, 'write').mockRejectedValueOnce(new Error('disk full'))
-    session.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(session, '# A\n\ntyped\n')
 
     unlisten()
     await settled()
@@ -310,7 +310,7 @@ describe('an unobserved session', () => {
     const dirty = noteSessions.sessionFor(PATH)
     const unlisten = await observe(dirty)
     vi.spyOn(noteFile, 'write').mockRejectedValue(new Error('disk full'))
-    dirty.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(dirty, '# A\n\ntyped\n')
     unlisten()
     await settled()
 
@@ -398,7 +398,7 @@ describe('linked daily notes', () => {
     const session = noteSessions.sessionFor(PATH)
     await observe(session)
 
-    session.editorChanged('# A\n\n[[2026-12-01]]\n')
+    typeIntoSession(session, '# A\n\n[[2026-12-01]]\n')
     await session.flush()
     await vi.waitFor(() => {
       expect(noteFile.files().get(DAY)).toBe('')
@@ -446,7 +446,7 @@ describe('moveSession', () => {
     const occupant = noteSessions.sessionFor('notes/b.md')
     await observe(session)
     await observe(occupant)
-    occupant.editorChanged('# B\n\ntyped\n')
+    typeIntoSession(occupant, '# B\n\ntyped\n')
 
     noteSessions.moveSession(PATH, 'notes/b.md')
     await settled()
@@ -484,7 +484,7 @@ describe('teardown', () => {
   it('flushAll lands every buffer, then settles each coordinator', async () => {
     const session = noteSessions.sessionFor(PATH)
     await observe(session)
-    session.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(session, '# A\n\ntyped\n')
 
     await noteSessions.flushAll()
 
@@ -495,7 +495,7 @@ describe('teardown', () => {
   it('releaseAll flushes and forgets every session', async () => {
     const session = noteSessions.sessionFor(PATH)
     await observe(session)
-    session.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(session, '# A\n\ntyped\n')
 
     noteSessions.releaseAll()
     await settled()
@@ -584,7 +584,7 @@ describe('a lookup by file generation', () => {
     write
       .mockRejectedValueOnce(new Error('disk full'))
       .mockRejectedValueOnce(new Error('disk full'))
-    session.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(session, '# A\n\ntyped\n')
     unlisten()
     await settled()
     // The save and its one retry failed: the session holds the text, with no view.
@@ -632,7 +632,7 @@ describe('followDisplacement', () => {
     const occupant = noteSessions.sessionFor(TO)
     const unlisten = await observe(session)
     await observe(occupant)
-    session.editorChanged('# A\n\nmine\n')
+    typeIntoSession(session, '# A\n\nmine\n')
     // What the pull did: this device's text moved aside, the phone's took the path.
     noteFile.set(TO, '# A\n')
     noteFile.set(PATH, INCOMING)
@@ -692,13 +692,13 @@ describe('local-only folders', () => {
     const synced = noteSessions.sessionFor(PATH)
     await Promise.all([observe(local), observe(synced)])
 
-    local.editorChanged('# A\n\n[[2026-12-01]]\n')
+    typeIntoSession(local, '# A\n\n[[2026-12-01]]\n')
     await noteSessions.flushAll()
     await settled()
     expect(noteFile.files().get(EDITABLE)).toBe('# A\n\n[[2026-12-01]]\n')
     expect(noteFile.files().has('daily/2026-12-01.md')).toBe(false)
 
-    synced.editorChanged('# A\n\n[[2026-12-01]]\n')
+    typeIntoSession(synced, '# A\n\n[[2026-12-01]]\n')
     await noteSessions.flushAll()
     await settled()
     expect(noteFile.files().get('daily/2026-12-01.md')).toBe('')
@@ -709,7 +709,7 @@ describe('local-only folders', () => {
     const session = noteSessions.sessionFor(READ_ONLY)
     const unlisten = await observe(session)
 
-    session.editorChanged('# Secret\n\ntyped\n')
+    typeIntoSession(session, '# Secret\n\ntyped\n')
     await expect(session.commitSourceEdit((source) => `${source}more\n`)).resolves.toBeNull()
     await expect(session.commitFrontmatter({ pinned: true })).resolves.toBe(false)
     unlisten()
@@ -727,7 +727,7 @@ describe('local-only folders', () => {
     noteFile.set('notes/b.md', '# Secret\n')
 
     noteSessions.moveSession(READ_ONLY, 'notes/b.md')
-    session.editorChanged('# Public now\n')
+    typeIntoSession(session, '# Public now\n')
     await noteSessions.flushAll()
 
     expect(noteFile.files().get('notes/b.md')).toBe('# Public now\n')
@@ -745,7 +745,7 @@ describe('local-only folders', () => {
     noteSessions.moveSession(PATH, READ_ONLY)
     await expect(session.commitSourceEdit((source) => `${source}more\n`)).resolves.toBeNull()
     await expect(session.commitFrontmatter({ pinned: true })).resolves.toBe(false)
-    session.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(session, '# A\n\ntyped\n')
     await noteSessions.flushAll()
 
     expect(noteFile.writes()).toEqual([])
@@ -760,7 +760,7 @@ describe('local-only folders', () => {
     noteSessions.moveSession(PATH, EDITABLE)
     vi.spyOn(noteFile, 'write').mockRejectedValue(new Error('disk full'))
 
-    session.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(session, '# A\n\ntyped\n')
     await noteSessions.flushAll()
 
     expect(noteFile.recoveries().get(EDITABLE)).toMatchObject({
@@ -774,7 +774,7 @@ describe('local-only folders', () => {
     const session = noteSessions.sessionFor(EDITABLE)
     const unlisten = await observe(session)
     const write = vi.spyOn(noteFile, 'write').mockRejectedValue(new Error('disk full'))
-    session.editorChanged('# A\n\ntyped\n')
+    typeIntoSession(session, '# A\n\ntyped\n')
     unlisten()
     await settled()
     // The view is gone, and the session holds the text and its copy.

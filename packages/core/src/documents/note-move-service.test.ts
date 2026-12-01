@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createTestClockService } from '../testing/clock.ts'
-import { createTestNoteSession, createTestNoteSessionService } from '../testing/documents.ts'
+import {
+  createTestNoteSession,
+  createTestNoteSessionService,
+  typeIntoSession,
+} from '../testing/documents.ts'
 import { createTestNoteFileService, type TestNoteFileService } from '../testing/graph.ts'
 import { createTestGraphSessionService } from '../testing/graph-session.ts'
 import { createTestIdService } from '../testing/id.ts'
@@ -272,7 +276,7 @@ describe('followDisplacedNote', () => {
     try {
       await session.revalidate()
       expect(session.liveContent()).toBe(source)
-      session.editorChanged('# Graph B unsaved\n')
+      typeIntoSession(session, '# Graph B unsaved\n')
       expect(session.isDirty()).toBe(true)
 
       await noteMove.followDisplacedNote(FROM, TO, false, GENERATION, returnFalse)

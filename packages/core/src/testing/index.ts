@@ -209,11 +209,15 @@ export {
   createTestAppStoreService,
   createTestHapticsService,
   createTestIapService,
+  createTestNetworkService,
+  createTestScreenService,
   createTestWebAuthService,
   type AppStoreCall,
   type TestAppStoreService,
   type TestHapticsService,
   type TestIapService,
+  type TestNetworkService,
+  type TestScreenService,
   type TestWebAuthService,
 } from './plugins.ts'
 export {
@@ -264,6 +268,7 @@ export {
   createTestNoteDocumentService,
   createTestNoteSessionService,
   type TestNoteSessionService,
+  typeIntoSession,
 } from './documents.ts'
 export {
   createTestAppStoreEnvironmentService,

@@ -11,7 +11,7 @@ use reflect_index::{
     IndexSession,
 };
 use reflect_types::events::{EventName, IndexCommitted};
-use reflect_types::{AppError, AppResult, FileMeta};
+use reflect_types::{AppError, AppResult, EmbeddedChunk, FileMeta};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -20,11 +20,13 @@ use serde::{Deserialize, Serialize};
 const ROOT: &str = "/wasm-index";
 
 /// The commands that need the host: it has no graph root and no file system.
+/// `test_embed_apply` writes a chunk set with its vectors, for tests.
 const HOST_COMMANDS: &[&str] = &[
     "index_open",
     "index_reconcile_scan",
     "note_move_indexed",
     RAW_WRITE,
+    "test_embed_apply",
 ];
 
 /// Runs one SQL statement that may write: tests seed rows with it that the
@@ -37,20 +39,16 @@ struct RawWriteArgs {
     params: Vec<serde_json::Value>,
 }
 
-fn schema_error(err: reflect_index_schema::SchemaError) -> AppError {
-    AppError::io(err.to_string())
-}
-
 /// One in-memory connection: queries run on the writer.
 struct MemoryConnections;
 
 impl IndexConnections for MemoryConnections {
     fn open_writer(&self, _root: &Path) -> AppResult<Connection> {
-        let mut conn = reflect_index_schema::open_in_memory().map_err(schema_error)?;
+        let mut conn = reflect_index_schema::open_in_memory()?;
         // The wasm build of SQLite leaves foreign keys off, and the write path
         // relies on `ON DELETE CASCADE`.
         conn.execute_batch("PRAGMA foreign_keys=ON;")?;
-        reflect_index_schema::migrate(&mut conn).map_err(schema_error)?;
+        reflect_index_schema::migrate(&mut conn)?;
         let foreign_keys: bool = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
         if !foreign_keys {
             return Err(AppError::io("the index needs SQLite foreign keys"));
@@ -108,6 +106,14 @@ struct ReconcileScanArgs {
     now_ms: u64,
 }
 
+/// The arguments of `test_embed_apply`: a note's complete chunk set.
+#[derive(Deserialize)]
+struct TestEmbedApplyArgs {
+    path: String,
+    chunks: Vec<EmbeddedChunk>,
+    generation: u64,
+}
+
 fn parse_args<T: serde::de::DeserializeOwned>(command: &str, args_json: &str) -> AppResult<T> {
     serde_json::from_str(args_json)
         .map_err(|err| AppError::parse(format!("invalid arguments for {command}: {err}")))
@@ -150,6 +156,19 @@ impl Index {
             RAW_WRITE => {
                 let RawWriteArgs { sql, params } = parse_args(command, args_json)?;
                 json_reply(&self.session.execute_raw(&sql, &params)?)
+            }
+            "test_embed_apply" => {
+                let TestEmbedApplyArgs {
+                    path,
+                    chunks,
+                    generation,
+                } = parse_args(command, args_json)?;
+                json_reply(
+                    &self
+                        .session
+                        .apply_embeddings(generation, &path, &chunks)
+                        .map(drop)?,
+                )
             }
             _ => {
                 let read_generation = self.session.read_generation()?;

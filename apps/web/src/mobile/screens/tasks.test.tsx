@@ -39,8 +39,8 @@ const editorProbe = vi.hoisted(() => ({ focusCalls: 0 }))
 // The sheet hosts the real markdown editor (desktop's inline task-editor
 // surface), which is covered separately. This stand-in is a
 // textarea over the same NoteEditor contract: uncontrolled seed from
-// `initialContent`, `onChange` with the markdown, a **silent** `setMarkdown`
-// (no onChange echo, matching meowdown), plus probes for focus and wiki-link
+// `initialContent`, `onDocChange` on each edit, a **silent** `setMarkdown`
+// (no `onDocChange` echo, matching meowdown), plus probes for focus and wiki-link
 // clicks. Children (the Enter keymap) need the ProseKit context, so they are
 // not rendered.
 vi.mock('@/editor/note-editor.tsx', async () => {
@@ -48,12 +48,12 @@ vi.mock('@/editor/note-editor.tsx', async () => {
   return {
     NoteEditor: ({
       initialContent,
-      onChange,
+      onDocChange,
       onWikiLinkClick,
       handleRef,
     }: {
       initialContent: string
-      onChange?: (markdown: string) => void
+      onDocChange?: () => void
       onWikiLinkClick?: (options: { target: string; openInNewWindow: boolean }) => void
       handleRef?: (
         handle: import('@/editor/note-editor.tsx').NoteEditorHandle | null,
@@ -97,7 +97,7 @@ vi.mock('@/editor/note-editor.tsx', async () => {
             ref={areaRef}
             aria-label="Task text"
             defaultValue={initialContent}
-            onChange={(event) => onChange?.(event.target.value)}
+            onChange={() => onDocChange?.()}
           />
           {onWikiLinkClick !== undefined ? (
             <button
@@ -1030,6 +1030,31 @@ describe('MobileTasks', () => {
 
     await scrollElement({ element: scroller, top: scroller.scrollHeight })
     await expect.poll(() => headerOffset('Zoo')).toBe(atRest)
+    await view.unmount()
+  })
+
+  it('fills the space above the tab bar with rows while the list scrolls up', async () => {
+    getOpenTasks.mockResolvedValue(
+      Array.from({ length: 200 }, (_, index) => task({ text: `task ${index}`, astPath: [index] })),
+    )
+    const view = await renderScreen()
+    view.container.style.height = '600px'
+    await view.findByRole('heading', { name: 'N' })
+    const scroller = getScroller(view)
+    // How far the bottom of the last shown row is above the bottom of the scroller.
+    const blankBelowRows = (): number => {
+      const bottoms = [...view.container.querySelectorAll('[data-task-key]')]
+        .filter((row) => getComputedStyle(row).visibility === 'visible')
+        .map((row) => row.getBoundingClientRect().bottom)
+      return Math.round(scroller.getBoundingClientRect().bottom - Math.max(...bottoms))
+    }
+
+    await scrollElement({ element: scroller, top: 6000 })
+    await expect.poll(blankBelowRows).toBeLessThanOrEqual(0)
+    for (let step = 0; step < 10; step++) {
+      await scrollElement({ element: scroller, top: scroller.scrollTop - 40 })
+      expect(blankBelowRows()).toBeLessThanOrEqual(0)
+    }
     await view.unmount()
   })
 

@@ -35,12 +35,7 @@ export function useActivity(): Activity {
     ),
   )
   const index = useStore(indexLifecycle.fileProgress)
-  const semantic = useStore(
-    useMemo(
-      () => ({ get: semanticSearch.getIndexProgress, subscribe: semanticSearch.subscribe }),
-      [semanticSearch],
-    ),
-  )
+  const semantic = useStore(semanticSearch.progress)
   return useMemo(() => {
     const running: ActivityItem[] = []
     if (index !== null && isIndexProgressWorthShowing(index)) {

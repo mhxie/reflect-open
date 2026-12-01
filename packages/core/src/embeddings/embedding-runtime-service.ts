@@ -35,7 +35,6 @@ export const embedStatusSchema = z.discriminatedUnion('status', [
 export type EmbedStatus = z.infer<typeof embedStatusSchema>
 
 const vectorSchema = z.array(z.number())
-const vectorsSchema = z.array(vectorSchema)
 
 /**
  * The local embedding model (Plan 09): download, load, status, and text
@@ -54,6 +53,11 @@ export interface EmbeddingRuntimeService extends Store<EmbedStatus> {
    */
   ensure(): Promise<EmbedStatus>
   /**
+   * Whether the model file is on disk, so {@link ensure} loads it without a
+   * download.
+   */
+  modelDownloaded(): Promise<boolean>
+  /**
    * Resolve once the runtime leaves `uninitialized` / `loading`, starting
    * from `initial` (usually what {@link ensure} returned).
    */
@@ -69,10 +73,9 @@ export interface EmbeddingRuntimeService extends Store<EmbedStatus> {
    */
   embedQuery(text: string): Promise<number[]>
   /**
-   * Embed note chunks into unit vectors for storage, one per text. Rejects
-   * unless the status is `ready`.
+   * Release a `ready` model's context; the status turns `uninitialized`.
    */
-  embedDocuments(texts: readonly string[]): Promise<number[][]>
+  unload(): Promise<void>
 }
 
 const STATUS_EVENT = 'embed:status'
@@ -116,6 +119,10 @@ class EmbeddingRuntimeServiceImpl implements EmbeddingRuntimeService {
 
   async ensure(): Promise<EmbedStatus> {
     return this.#observe(await this.#deps.ipc.call('embed_ensure', {}, embedStatusSchema))
+  }
+
+  modelDownloaded(): Promise<boolean> {
+    return this.#deps.ipc.call('embed_model_downloaded', {})
   }
 
   async awaitTerminalStatus(initial: EmbedStatus): Promise<EmbedStatus> {
@@ -166,8 +173,8 @@ class EmbeddingRuntimeServiceImpl implements EmbeddingRuntimeService {
     return this.#deps.ipc.call('embed_query', { text }, vectorSchema)
   }
 
-  embedDocuments(texts: readonly string[]): Promise<number[][]> {
-    return this.#deps.ipc.call('embed_documents', { texts: [...texts] }, vectorsSchema)
+  async unload(): Promise<void> {
+    await this.#deps.ipc.call('embed_unload', {})
   }
 
   readonly get = this.#status.get

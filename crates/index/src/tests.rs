@@ -32,7 +32,7 @@ use super::read::lists::{
 use super::read::meta::meta;
 use super::read::notes::privacy;
 use super::read::notes::{
-    embeddable_paths, file_facts, note as note_row, note_ids, path_taken, person_owners,
+    embeddable_notes, file_facts, note as note_row, note_ids, path_taken, person_owners,
     pinned_notes, random_note, resolve_target, templates,
 };
 use super::read::search::{RankedOptions, ranked_query, ranked_query_plan, recall_query, search};
@@ -1648,6 +1648,17 @@ fn unchanged_chunks_keep_vectors_but_refresh_positions() {
 }
 
 #[test]
+fn reapplying_an_unchanged_chunk_set_changes_no_row() {
+    let conn = migrated();
+    index_note(&conn, "notes/a.md");
+    apply_chunks(&conn, "notes/a.md", &[chunk("h1", Some(vector(0.5)))]).unwrap();
+    let before = conn.total_changes();
+    apply_chunks(&conn, "notes/a.md", &[chunk("h1", None)]).unwrap();
+    assert_eq!(conn.total_changes(), before);
+    assert_eq!(vector_count(&conn), 1);
+}
+
+#[test]
 fn an_unchanged_chunk_without_a_stored_row_is_a_loud_error() {
     let conn = migrated();
     index_note(&conn, "notes/a.md");
@@ -2012,7 +2023,7 @@ fn stored_vectors_round_trip_through_vec_to_json() {
 
 #[test]
 fn apply_chunks_for_an_unindexed_path_is_a_cleaning_no_op() {
-    // The embed pipeline can race index_remove: a late embed_apply for a
+    // The embed pipeline can race index_remove: a late embed_note_chunks for a
     // deleted note must not reinsert vectors for a dead path.
     let conn = migrated();
     let result = apply_chunks(&conn, "notes/gone.md", &[chunk("g1", Some(vector(0.1)))]);
@@ -3552,9 +3563,18 @@ fn owner_reads_find_notes_by_asset_and_by_person_email() {
     assert_eq!(owners, ["notes/ada.md", "notes/other.md"]);
     assert!(path_taken(&conn, "notes/ada.md").unwrap());
     assert!(!path_taken(&conn, "notes/free.md").unwrap());
+    apply_chunks(&conn, "notes/other.md", &[chunk("o1", Some(vector(0.1)))]).unwrap();
+    let embeddable: Vec<(String, bool)> = embeddable_notes(&conn)
+        .unwrap()
+        .into_iter()
+        .map(|note| (note.path, note.embedded))
+        .collect();
     assert_eq!(
-        embeddable_paths(&conn).unwrap(),
-        ["notes/ada.md", "notes/other.md"]
+        embeddable,
+        [
+            ("notes/ada.md".to_string(), false),
+            ("notes/other.md".to_string(), true),
+        ]
     );
     assert_eq!(chunk_hashes(&conn, "notes/ada.md").unwrap(), []);
 }

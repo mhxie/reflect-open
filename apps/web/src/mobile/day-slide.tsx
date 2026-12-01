@@ -108,7 +108,8 @@ export function DaySlide({
       ref={containerRef}
       // Keyboard avoidance is the shell root's job (it ends at the keyboard's
       // top); `pb-safe` only clears the home indicator when the keyboard is down.
-      className="h-full overflow-y-auto pb-safe"
+      // The Daily screen's note status row clears it instead when it shows.
+      className="h-full overflow-y-auto pb-safe group-has-[>[role=status]]/daily:pb-0"
       onScroll={handleScroll}
     >
       {/* A column at least as tall as the slide, with the editor taking the

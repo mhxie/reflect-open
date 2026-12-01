@@ -39,6 +39,13 @@ function countChars(path: string, markdown: string): number {
 }
 
 /**
+ * The edited text for a recount: the Markdown, or a function that reads it
+ * when the count runs (`null`: the editor is gone, count nothing). An editor
+ * passes the function, so typing serializes no Markdown.
+ */
+export type EditedMarkdown = string | (() => string | null)
+
+/**
  * Publish counts and explicit note state within a graph's file generation.
  * Privacy and edit-gate changes preserve counts and edit times. Deferred counts
  * remain pinned to the pane that scheduled them, even after a graph switch.
@@ -48,7 +55,7 @@ export function useNoteStatusPublisher(
   initialMarkdown: string | null,
   state: NoteState,
   options: NoteStatusPublisherOptions = {},
-): (markdown: string) => void {
+): (markdown: EditedMarkdown) => void {
   const { selection, protection = null } = options
   const { clock } = useCoreServices()
   const generation = scope?.generation ?? null
@@ -173,7 +180,7 @@ export function useNoteStatusPublisher(
   }, [tracksSelection, generation, path, update])
 
   return useCallback(
-    (markdown: string) => {
+    (markdown: EditedMarkdown) => {
       const session = sessionRef.current
       if (
         session === null ||
@@ -187,8 +194,12 @@ export function useNoteStatusPublisher(
       }
       session.timer = clock.setTimeout(() => {
         session.timer = null
+        const text = typeof markdown === 'function' ? markdown() : markdown
+        if (text === null) {
+          return
+        }
         update(session, {
-          characters: countChars(session.scope.path, markdown),
+          characters: countChars(session.scope.path, text),
           editedAt: clock.now(),
         })
       }, RECOUNT_DELAY_MS)

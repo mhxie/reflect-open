@@ -500,7 +500,7 @@ fn proxy_child() {
     let url = format!("http://127.0.0.1:{port}/v1/models");
     if phase == "control" {
         // The proxy never answers, so this times out after reaching it.
-        let client = Client::builder()
+        let client = reflect_utils::http::client_builder()
             .timeout(Duration::from_secs(2))
             .build()
             .unwrap();

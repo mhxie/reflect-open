@@ -15,7 +15,7 @@ it('shows a compact language title and reveals the unchanged source for editing'
       <NoteEditor
         initialContent={'# Anchoring (中文)\n\n正文'}
         privateNote
-        onChange={changed}
+        onDocChange={changed}
         handleRef={handle}
       >
         <NoteTitlePresentationBridge metadata={{ displayTitle: 'Anchoring', lang: 'zh-CN' }} />
@@ -41,7 +41,7 @@ it('uses language metadata alone with a simple H1 in reading and editing', async
   const source = '# Anchoring\n\n正文\n'
   await renderInApp(
     <>
-      <NoteEditor initialContent={source} privateNote handleRef={handle} onChange={vi.fn()}>
+      <NoteEditor initialContent={source} privateNote handleRef={handle} onDocChange={vi.fn()}>
         <NoteTitlePresentationBridge metadata={{ lang: 'zh-CN' }} />
       </NoteEditor>
       <button type="button">Outside</button>
@@ -82,7 +82,7 @@ it('reveals an H1 that was autofocused before the presentation plugin installed'
       <NoteEditor
         initialContent={source}
         privateNote
-        onChange={changed}
+        onDocChange={changed}
         handleRef={(next) => {
           handle = next
           next?.focus()

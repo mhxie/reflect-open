@@ -7,16 +7,14 @@
 //! the schema, defaults, and validation are policy and live in
 //! `@reflect/core`'s zod layer.
 
-use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use tempfile::NamedTempFile;
 
 use reflect_types::{AppError, AppResult, SettingsDoc};
 
 use crate::Core;
+use crate::json_store::{load_json, save_json};
 
 #[cfg(test)]
 thread_local! {
@@ -33,35 +31,6 @@ fn store_path() -> AppResult<PathBuf> {
     }
     let base = crate::dev_harness::config_dir()?;
     Ok(base.join("reflect-open").join("settings.json"))
-}
-
-/// Load the stored document. A missing store is an empty object, but a real IO
-/// error or malformed JSON is propagated — silently treating a corrupt store as
-/// empty would let the next save persist that emptiness and wipe every setting.
-fn load_from(path: &Path) -> AppResult<SettingsDoc> {
-    let raw = match fs::read_to_string(path) {
-        Ok(raw) => raw,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(SettingsDoc::new()),
-        Err(err) => return Err(AppError::io(err.to_string())),
-    };
-    serde_json::from_str(&raw).map_err(|err| AppError::io(err.to_string()))
-}
-
-fn save_to(path: &Path, settings: &SettingsDoc) -> AppResult<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| AppError::io("settings store path has no parent directory"))?;
-    fs::create_dir_all(dir)?;
-    let json =
-        serde_json::to_string_pretty(settings).map_err(|err| AppError::io(err.to_string()))?;
-    // Write to a temp file in the same dir, then atomically rename over the
-    // target so a crash mid-write can't truncate the existing store.
-    let mut tmp = NamedTempFile::new_in(dir)?;
-    tmp.write_all(json.as_bytes())?;
-    tmp.flush()?;
-    tmp.persist(path)
-        .map_err(|err| AppError::io(err.to_string()))?;
-    Ok(())
 }
 
 /// One graph's slice of a settings section keyed by graph root (the
@@ -104,7 +73,7 @@ pub(crate) fn graph_section<'doc>(
 /// (the local-only folders, backup size limit, accepted history roots, and
 /// external storage a graph open loads into `GraphState`).
 pub(crate) fn load_document() -> AppResult<SettingsDoc> {
-    load_from(&store_path()?)
+    load_json(&store_path()?)
 }
 
 impl Core {
@@ -138,7 +107,7 @@ const RUST_OWNED_KEYS: [&str; 4] = [
 ];
 
 fn save_keeping_rust_keys(path: &Path, mut settings: SettingsDoc) -> AppResult<()> {
-    let on_disk = load_from(path).map_err(|err| {
+    let on_disk = load_json::<SettingsDoc>(path).map_err(|err| {
         let reason = match err {
             AppError::Io { message, .. } | AppError::NotFound { message } => message,
             other => format!("{other:?}"),
@@ -156,7 +125,7 @@ fn save_keeping_rust_keys(path: &Path, mut settings: SettingsDoc) -> AppResult<(
             None => settings.remove(key),
         };
     }
-    save_to(path, &settings)
+    save_json(path, &settings)
 }
 
 #[cfg(test)]
@@ -165,6 +134,7 @@ mod tests {
     use crate::Reply;
     use crate::test_support::core;
     use serde_json::{Value, json};
+    use std::fs;
     use tempfile::tempdir;
 
     /// The command itself goes through the key-preserving save: an app copy
@@ -176,7 +146,7 @@ mod tests {
         TEST_STORE_PATH.with(|store| *store.borrow_mut() = Some(path.clone()));
         let key = reflect_graph_paths::LOCAL_ONLY_SETTINGS_KEY;
         let configured = json!({ "/Users/me/Notes": { "folders": ["secure"] } });
-        save_to(
+        save_json(
             &path,
             &doc(&[("theme", json!("dark")), (key, configured.clone())]),
         )
@@ -212,14 +182,18 @@ mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("settings.json");
         let settings = doc(&[("editorMarkdownSyntax", json!("show"))]);
-        save_to(&path, &settings).unwrap();
-        assert_eq!(load_from(&path).unwrap(), settings);
+        save_json(&path, &settings).unwrap();
+        assert_eq!(load_json::<SettingsDoc>(&path).unwrap(), settings);
     }
 
     #[test]
     fn missing_store_loads_empty() {
         let dir = tempdir().unwrap();
-        assert!(load_from(&dir.path().join("nope.json")).unwrap().is_empty());
+        assert!(
+            load_json::<SettingsDoc>(&dir.path().join("nope.json"))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -229,7 +203,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("settings.json");
         fs::write(&path, b"{ this is not json").unwrap();
-        assert!(load_from(&path).is_err());
+        assert!(load_json::<SettingsDoc>(&path).is_err());
     }
 
     #[test]
@@ -239,7 +213,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("settings.json");
         fs::write(&path, b"[1, 2, 3]").unwrap();
-        assert!(load_from(&path).is_err());
+        assert!(load_json::<SettingsDoc>(&path).is_err());
     }
 
     #[test]
@@ -266,21 +240,21 @@ mod tests {
         let edited = json!({
             "/Users/me/Notes": { "folders": ["secure", "archive"], "editable": ["secure"] }
         });
-        save_to(
+        save_json(
             &path,
             &doc(&[("theme", json!("dark")), (key, edited.clone())]),
         )
         .unwrap();
 
         save_keeping_rust_keys(&path, doc(&[("theme", json!("light")), (key, json!({}))])).unwrap();
-        let saved = load_from(&path).unwrap();
+        let saved = load_json::<SettingsDoc>(&path).unwrap();
         assert_eq!(saved.get(key), Some(&edited));
         assert_eq!(saved.get("theme"), Some(&json!("light")));
 
         // Removing the key from the file removes it, whatever the app holds.
-        save_to(&path, &doc(&[("theme", json!("dark"))])).unwrap();
+        save_json(&path, &doc(&[("theme", json!("dark"))])).unwrap();
         save_keeping_rust_keys(&path, app_copy).unwrap();
-        assert_eq!(load_from(&path).unwrap().get(key), None);
+        assert_eq!(load_json::<SettingsDoc>(&path).unwrap().get(key), None);
     }
 
     #[test]
@@ -289,10 +263,10 @@ mod tests {
         let path = dir.path().join("settings.json");
         let key = crate::git::MAX_FILE_SIZE_SETTINGS_KEY;
         let edited = json!({ "/Users/me/Notes": 32 });
-        save_to(&path, &doc(&[(key, edited.clone())])).unwrap();
+        save_json(&path, &doc(&[(key, edited.clone())])).unwrap();
 
         save_keeping_rust_keys(&path, doc(&[("theme", json!("light")), (key, json!({}))])).unwrap();
-        let saved = load_from(&path).unwrap();
+        let saved = load_json::<SettingsDoc>(&path).unwrap();
         assert_eq!(saved.get(key), Some(&edited));
         assert_eq!(saved.get("theme"), Some(&json!("light")));
     }
@@ -303,10 +277,10 @@ mod tests {
         let path = dir.path().join("settings.json");
         let key = crate::git::ACCEPTED_HISTORY_ROOTS_SETTINGS_KEY;
         let edited = json!({ "/Users/me/Notes": ["d39c5fa0d39c5fa0d39c5fa0d39c5fa0d39c5fa0"] });
-        save_to(&path, &doc(&[(key, edited.clone())])).unwrap();
+        save_json(&path, &doc(&[(key, edited.clone())])).unwrap();
 
         save_keeping_rust_keys(&path, doc(&[("theme", json!("light")), (key, json!({}))])).unwrap();
-        let saved = load_from(&path).unwrap();
+        let saved = load_json::<SettingsDoc>(&path).unwrap();
         assert_eq!(saved.get(key), Some(&edited));
         assert_eq!(saved.get("theme"), Some(&json!("light")));
     }
@@ -317,10 +291,10 @@ mod tests {
         let path = dir.path().join("settings.json");
         let key = reflect_graph_paths::EXTERNAL_STORAGE_SETTINGS_KEY;
         let edited = json!({ "/Users/me/Notes": { "root": "/Volumes/Archive/Notes files" } });
-        save_to(&path, &doc(&[(key, edited.clone())])).unwrap();
+        save_json(&path, &doc(&[(key, edited.clone())])).unwrap();
 
         save_keeping_rust_keys(&path, doc(&[("theme", json!("light")), (key, json!({}))])).unwrap();
-        let saved = load_from(&path).unwrap();
+        let saved = load_json::<SettingsDoc>(&path).unwrap();
         assert_eq!(saved.get(key), Some(&edited));
         assert_eq!(saved.get("theme"), Some(&json!("light")));
     }
@@ -335,14 +309,20 @@ mod tests {
         // A missing store is simply created.
         let fresh = dir.path().join("fresh.json");
         save_keeping_rust_keys(&fresh, doc(&[("theme", json!("dark"))])).unwrap();
-        assert_eq!(load_from(&fresh).unwrap(), doc(&[("theme", json!("dark"))]));
+        assert_eq!(
+            load_json::<SettingsDoc>(&fresh).unwrap(),
+            doc(&[("theme", json!("dark"))])
+        );
     }
 
     #[test]
     fn save_creates_parent_directories() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("nested").join("settings.json");
-        save_to(&path, &doc(&[("theme", json!("dark"))])).unwrap();
-        assert_eq!(load_from(&path).unwrap(), doc(&[("theme", json!("dark"))]));
+        save_json(&path, &doc(&[("theme", json!("dark"))])).unwrap();
+        assert_eq!(
+            load_json::<SettingsDoc>(&path).unwrap(),
+            doc(&[("theme", json!("dark"))])
+        );
     }
 }

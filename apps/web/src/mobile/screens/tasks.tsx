@@ -15,6 +15,7 @@ import { TaskList } from '@/components/tasks/task-list.tsx'
 import type { TaskListRow } from '@/lib/tasks/task-list-items.ts'
 import { useTaskFilters } from '@/lib/tasks/task-filters.ts'
 import { useVisibleTaskGroups } from '@/lib/tasks/use-visible-task-groups.ts'
+import { useFrozen } from '@/lib/use-frozen.ts'
 import { useToday } from '@/lib/use-today.ts'
 import { hapticImpactLight } from '@/mobile/haptics.ts'
 import { useMobileServices } from '@/mobile/mobile-services.ts'
@@ -26,7 +27,7 @@ import type { Focusable } from '@/mobile/chrome/screen-chrome.ts'
 import { useArrivalFocus } from '@/mobile/use-arrival-focus.ts'
 import { useGraphInfo } from '@/providers/graph-provider.tsx'
 import { routeForPath } from '@reflect/app'
-import { useRouterState, useRouterActions } from '@/routing/router.tsx'
+import { useRouterActions } from '@/routing/router.tsx'
 import { useCoreServices } from '@/services/services-provider.tsx'
 
 interface MobileTasksProps {
@@ -56,7 +57,6 @@ export function MobileTasks({ query, onQueryChange }: MobileTasksProps): ReactEl
   const { tasks: taskService } = useCoreServices()
   const { commands } = taskService
   const graph = useGraphInfo()
-  const { arrivalSeq, arrivalFocusEditor } = useRouterState()
   const { navigate } = useRouterActions()
   const today = useToday()
   const { filters, toggle } = useTaskFilters()
@@ -64,10 +64,7 @@ export function MobileTasks({ query, onQueryChange }: MobileTasksProps): ReactEl
   const [filtersOpen, setFiltersOpen] = useState(false)
   // The one row whose swipe actions are showing (its `taskId`), across all groups.
   const [revealedRow] = useState(() => new WritableStore<string | null>(null))
-  // The sheet's task sticks around after close so the exit animation has
-  // content; `sheetOpen` alone drives visibility.
   const [editingTask, setEditingTask] = useState<OpenTask | null>(null)
-  const [sheetOpen, setSheetOpen] = useState(false)
   // Whether the current sheet visit should open with the editor focused
   // (keyboard up) — set per visit: true for "+"-added tasks, false for row taps.
   const [autoFocusEditor, setAutoFocusEditor] = useState(false)
@@ -75,12 +72,7 @@ export function MobileTasks({ query, onQueryChange }: MobileTasksProps): ReactEl
 
   // The Tasks-tab double-tap lands in the tab's capture surface: its live
   // search filter, selected so a replacement query can start immediately.
-  useArrivalFocus({
-    arrivalSeq,
-    arrivalFocusEditor,
-    target: searchInputRef,
-    selectText: true,
-  })
+  useArrivalFocus(searchInputRef, { selectText: true })
 
   // Defer the needle like the All tab defers its query: fast typing coalesces
   // while the input stays live. A cleared query applies immediately — the "+"
@@ -103,6 +95,8 @@ export function MobileTasks({ query, onQueryChange }: MobileTasksProps): ReactEl
     const key = editingTask.taskId
     return groups.flatMap((group) => group.tasks).find((row) => row.taskId === key) ?? editingTask
   }, [groups, editingTask])
+  // The last row the sheet edited, so the exit animation keeps its content.
+  const shownTask = useFrozen(editingTask === null, liveEditingTask)
 
   const editTask = useCallback(
     (task: OpenTask, options?: { autoFocus?: boolean; haptic?: boolean }): void => {
@@ -111,7 +105,6 @@ export function MobileTasks({ query, onQueryChange }: MobileTasksProps): ReactEl
       }
       setAutoFocusEditor(options?.autoFocus === true)
       setEditingTask(task)
-      setSheetOpen(true)
     },
     [haptics],
   )
@@ -208,7 +201,11 @@ export function MobileTasks({ query, onQueryChange }: MobileTasksProps): ReactEl
         // Loading only gates what would otherwise be a false empty state: with
         // archived flipping on, the open groups keep showing while the
         // completed history loads (desktop likewise gates only the message).
-        <div className="flex flex-1 items-center justify-center px-safe" aria-label="Loading tasks">
+        <div
+          role="status"
+          className="reflect-loading flex flex-1 items-center justify-center px-safe"
+          aria-label="Loading tasks"
+        >
           <Spinner className="size-5 text-text-muted" />
         </div>
       ) : groups.length === 0 ? (
@@ -226,7 +223,7 @@ export function MobileTasks({ query, onQueryChange }: MobileTasksProps): ReactEl
           // `isolate` makes a stacking context, so WebKit composites the sticky
           // headers and row surfaces inside the scroller, below the iOS scroll
           // indicator.
-          className="isolate min-h-0 flex-1 px-safe pb-chrome-safe-offset-24"
+          className="isolate min-h-0 flex-1 px-safe"
           onScroll={closeRevealedRow}
           groups={groups}
           ready={ready}
@@ -235,12 +232,16 @@ export function MobileTasks({ query, onQueryChange }: MobileTasksProps): ReactEl
           renderRow={renderRow}
         />
       )}
-      {liveEditingTask !== null ? (
+      {shownTask !== null ? (
         <MobileTaskEditSheet
-          key={liveEditingTask.taskId}
-          task={liveEditingTask}
-          open={sheetOpen}
-          onOpenChange={setSheetOpen}
+          key={shownTask.taskId}
+          task={shownTask}
+          open={editingTask !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setEditingTask(null)
+            }
+          }}
           today={today}
           onOpenNote={openNote}
           autoFocusEditor={autoFocusEditor}

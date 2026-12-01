@@ -1528,34 +1528,6 @@ extension ChromeTitle: Codable {
 }
 
 
-/// The content hash and model of one stored embedding chunk.
-public struct ChunkHash: Codable, Sendable, Equatable {
-    public let contentHash: String
-    public let modelId: String
-
-    private enum CodingKeys: String, CodingKey {
-        case contentHash = "contentHash"
-        case modelId = "modelId"
-    }
-
-    public init(contentHash: String, modelId: String) {
-        self.contentHash = contentHash
-        self.modelId = modelId
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.contentHash = try container.decode(String.self, forKey: .contentHash)
-        self.modelId = try container.decode(String.self, forKey: .modelId)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(contentHash, forKey: .contentHash)
-        try container.encode(modelId, forKey: .modelId)
-    }
-}
-
 /// One embedding chunk near a query vector.
 public struct ChunkHit: Codable, Sendable, Equatable {
     public let path: String
@@ -1601,6 +1573,67 @@ public struct ChunkHit: Codable, Sendable, Equatable {
         try container.encode(text, forKey: .text)
         try container.encode(isPrivate, forKey: .isPrivate)
         try container.encode(distance, forKey: .distance)
+    }
+}
+
+/// One chunk of a note for `embed_note_chunks`, built in TS (`@reflect/core`
+/// chunker). A chunk whose hash already has a row under the runtime's model
+/// keeps its vector and refreshes its metadata. The runtime embeds every other
+/// chunk.
+public struct ChunkToEmbed: Codable, Sendable, Equatable {
+    public let heading: String?
+    public let posFrom: Int64
+    public let posTo: Int64
+    public let text: String
+    public let contentHash: String
+    public let isPrivate: Bool
+    public let sourceHash: String
+    public let assetTextHash: String
+
+    private enum CodingKeys: String, CodingKey {
+        case heading = "heading"
+        case posFrom = "posFrom"
+        case posTo = "posTo"
+        case text = "text"
+        case contentHash = "contentHash"
+        case isPrivate = "isPrivate"
+        case sourceHash = "sourceHash"
+        case assetTextHash = "assetTextHash"
+    }
+
+    public init(heading: String?, posFrom: Int64, posTo: Int64, text: String, contentHash: String, isPrivate: Bool, sourceHash: String, assetTextHash: String) {
+        self.heading = heading
+        self.posFrom = posFrom
+        self.posTo = posTo
+        self.text = text
+        self.contentHash = contentHash
+        self.isPrivate = isPrivate
+        self.sourceHash = sourceHash
+        self.assetTextHash = assetTextHash
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.heading = try container.decodeIfPresent(String.self, forKey: .heading)
+        self.posFrom = try container.decode(Int64.self, forKey: .posFrom)
+        self.posTo = try container.decode(Int64.self, forKey: .posTo)
+        self.text = try container.decode(String.self, forKey: .text)
+        self.contentHash = try container.decode(String.self, forKey: .contentHash)
+        self.isPrivate = try container.decode(Bool.self, forKey: .isPrivate)
+        self.sourceHash = try container.decode(String.self, forKey: .sourceHash)
+        self.assetTextHash = try container.decode(String.self, forKey: .assetTextHash)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(heading, forKey: .heading)
+        try container.encode(posFrom, forKey: .posFrom)
+        try container.encode(posTo, forKey: .posTo)
+        try container.encode(text, forKey: .text)
+        try container.encode(contentHash, forKey: .contentHash)
+        try container.encode(isPrivate, forKey: .isPrivate)
+        try container.encode(sourceHash, forKey: .sourceHash)
+        try container.encode(assetTextHash, forKey: .assetTextHash)
     }
 }
 
@@ -1777,6 +1810,45 @@ public struct DailyNoteRow: Codable, Sendable, Equatable {
     }
 }
 
+/// `plugin:mobile-dialog|confirm` arguments: an alert with a title, a
+/// message, and two buttons. The result is whether the user chose `confirm`.
+public struct DialogConfirmArgs: Codable, Sendable, Equatable {
+    public let title: String
+    public let message: String
+    public let confirm: String
+    public let cancel: String
+
+    private enum CodingKeys: String, CodingKey {
+        case title = "title"
+        case message = "message"
+        case confirm = "confirm"
+        case cancel = "cancel"
+    }
+
+    public init(title: String, message: String, confirm: String, cancel: String) {
+        self.title = title
+        self.message = message
+        self.confirm = confirm
+        self.cancel = cancel
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.title = try container.decode(String.self, forKey: .title)
+        self.message = try container.decode(String.self, forKey: .message)
+        self.confirm = try container.decode(String.self, forKey: .confirm)
+        self.cancel = try container.decode(String.self, forKey: .cancel)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(title, forKey: .title)
+        try container.encode(message, forKey: .message)
+        try container.encode(confirm, forKey: .confirm)
+        try container.encode(cancel, forKey: .cancel)
+    }
+}
+
 /// One of this device's entries a pull moved out of a path it wrote.
 public struct DisplacedFile: Codable, Sendable, Equatable {
     public let from: String
@@ -1934,74 +2006,36 @@ extension EmbedStatus: Codable {
 }
 
 
-/// One chunk of a note, built in TS (`@reflect/core` chunker). `vector` is
-/// present only for new/changed chunks — `None` means "this chunk's hash
-/// already has a row; keep its vector, refresh its metadata" (positions and
-/// headings shift when text moves above an unchanged chunk).
-public struct EmbeddedChunk: Codable, Sendable, Equatable {
-    public let heading: String?
-    public let posFrom: Int64
-    public let posTo: Int64
-    public let text: String
-    public let contentHash: String
-    public let modelId: String
-    public let vector: [Float]?
-    public let isPrivate: Bool
-    public let sourceHash: String
-    public let assetTextHash: String
+/// One note that gets embeddings, with the state a backfill compares.
+public struct EmbeddableNote: Codable, Sendable, Equatable {
+    public let path: String
+    public let fileHash: String
+    public let embedded: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case heading = "heading"
-        case posFrom = "posFrom"
-        case posTo = "posTo"
-        case text = "text"
-        case contentHash = "contentHash"
-        case modelId = "modelId"
-        case vector = "vector"
-        case isPrivate = "isPrivate"
-        case sourceHash = "sourceHash"
-        case assetTextHash = "assetTextHash"
+        case path = "path"
+        case fileHash = "fileHash"
+        case embedded = "embedded"
     }
 
-    public init(heading: String?, posFrom: Int64, posTo: Int64, text: String, contentHash: String, modelId: String, vector: [Float]?, isPrivate: Bool, sourceHash: String, assetTextHash: String) {
-        self.heading = heading
-        self.posFrom = posFrom
-        self.posTo = posTo
-        self.text = text
-        self.contentHash = contentHash
-        self.modelId = modelId
-        self.vector = vector
-        self.isPrivate = isPrivate
-        self.sourceHash = sourceHash
-        self.assetTextHash = assetTextHash
+    public init(path: String, fileHash: String, embedded: Bool) {
+        self.path = path
+        self.fileHash = fileHash
+        self.embedded = embedded
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.heading = try container.decodeIfPresent(String.self, forKey: .heading)
-        self.posFrom = try container.decode(Int64.self, forKey: .posFrom)
-        self.posTo = try container.decode(Int64.self, forKey: .posTo)
-        self.text = try container.decode(String.self, forKey: .text)
-        self.contentHash = try container.decode(String.self, forKey: .contentHash)
-        self.modelId = try container.decode(String.self, forKey: .modelId)
-        self.vector = try container.decodeIfPresent([Float].self, forKey: .vector)
-        self.isPrivate = try container.decode(Bool.self, forKey: .isPrivate)
-        self.sourceHash = try container.decode(String.self, forKey: .sourceHash)
-        self.assetTextHash = try container.decode(String.self, forKey: .assetTextHash)
+        self.path = try container.decode(String.self, forKey: .path)
+        self.fileHash = try container.decode(String.self, forKey: .fileHash)
+        self.embedded = try container.decode(Bool.self, forKey: .embedded)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(heading, forKey: .heading)
-        try container.encode(posFrom, forKey: .posFrom)
-        try container.encode(posTo, forKey: .posTo)
-        try container.encode(text, forKey: .text)
-        try container.encode(contentHash, forKey: .contentHash)
-        try container.encode(modelId, forKey: .modelId)
-        try container.encode(vector, forKey: .vector)
-        try container.encode(isPrivate, forKey: .isPrivate)
-        try container.encode(sourceHash, forKey: .sourceHash)
-        try container.encode(assetTextHash, forKey: .assetTextHash)
+        try container.encode(path, forKey: .path)
+        try container.encode(fileHash, forKey: .fileHash)
+        try container.encode(embedded, forKey: .embedded)
     }
 }
 
@@ -3608,6 +3642,29 @@ public struct MovedNoteAddress: Codable, Sendable, Equatable {
     }
 }
 
+/// `plugin:network|status` result, and the `plugin:network:changed` payload.
+public struct NetworkStatus: Codable, Sendable, Equatable {
+    public let expensive: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case expensive = "expensive"
+    }
+
+    public init(expensive: Bool) {
+        self.expensive = expensive
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.expensive = try container.decode(Bool.self, forKey: .expensive)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(expensive, forKey: .expensive)
+    }
+}
+
 /// The arguments of a command that takes none.
 public struct NoArgs: Codable, Sendable, Equatable {
     public init() {}
@@ -4817,6 +4874,30 @@ public struct ScanOrphan: Codable, Sendable, Equatable {
         try container.encode(path, forKey: .path)
         try container.encode(storedMtime, forKey: .storedMtime)
         try container.encode(storedHash, forKey: .storedHash)
+    }
+}
+
+/// `plugin:screen|keep_awake` arguments: whether the web app needs the screen
+/// to stay on.
+public struct ScreenKeepAwakeArgs: Codable, Sendable, Equatable {
+    public let keepAwake: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case keepAwake = "keepAwake"
+    }
+
+    public init(keepAwake: Bool) {
+        self.keepAwake = keepAwake
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.keepAwake = try container.decode(Bool.self, forKey: .keepAwake)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(keepAwake, forKey: .keepAwake)
     }
 }
 
@@ -6033,6 +6114,9 @@ public enum ShellCommandName: String, Sendable {
     case recordingActionPerformed = "plugin:recording|action_performed"
     case webAuthStart = "plugin:web-auth|start"
     case hapticsImpactLight = "plugin:mobile-haptics|impact_light"
+    case networkStatus = "plugin:network|status"
+    case dialogConfirm = "plugin:mobile-dialog|confirm"
+    case screenKeepAwake = "plugin:screen|keep_awake"
     case appStoreGetEnvironment = "plugin:app-store|get_environment"
     case appStoreSync = "plugin:app-store|sync"
     case appStorePresentOfferCodeRedeemSheet = "plugin:app-store|present_offer_code_redeem_sheet"

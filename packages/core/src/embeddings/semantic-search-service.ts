@@ -1,33 +1,41 @@
 import type { NativeActivityService } from '../app/native-activity-service.ts'
 import type { GraphRole } from '../graph/graph-session.ts'
+import type { ActivityPort } from '../ports/activity-port.ts'
+import type { NetworkService } from '../ipc/network-service.ts'
+import type { ScreenService } from '../ipc/screen-service.ts'
 import type { LoggerService } from '../ports/logger-service.ts'
 import type { StorageService } from '../ports/storage-service.ts'
 import type { GraphSessionState } from '../graph/graph-session-service.ts'
 import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
-import { deriveStore, type Store } from '../store.ts'
+import { deriveStore, WritableStore, type Store } from '../store.ts'
 import type { Unlisten } from '../unlisten.ts'
 import type { Settings } from '../settings/schema.ts'
 import type { SettingsService } from '../settings/settings-service.ts'
-import type { EmbeddingBackfillResult, EmbeddingIndexService } from './embedding-index-service.ts'
+import type { EmbeddingIndexService } from './embedding-index-service.ts'
 import type { EmbeddingRuntimeService, EmbedStatus } from './embedding-runtime-service.ts'
 import type { RetrievalHit, RetrievalService } from './retrieval-service.ts'
 
 /**
+
  * Where the opt-in lived before it moved into the settings document.
+
  */
 const LEGACY_ENABLED_KEY = 'reflect.semantic.enabled'
 
 const SIMILAR_NOTES_LIMIT = 6
 
 /**
- * Backfill progress is published every this many notes: smooth, not a render per note.
- */
-const PROGRESS_STEP = 10
-
-/**
- * Why the native activity is held while a backfill runs (macOS shows it to the user).
+ * Why the native activity is held while a backfill embeds notes (macOS shows it to the user).
  */
 const BACKFILL_ACTIVITY = 'Embedding notes for semantic search'
+
+/**
+ * How far the first backfill of a follow got: notes visited of all notes.
+ */
+export interface EmbeddingProgress {
+  readonly done: number
+  readonly total: number
+}
 
 /**
  * The open graph as {@link SemanticSearchService} reads it; a `GraphSessionService` is one.
@@ -37,65 +45,54 @@ export type SemanticSearchGraphSource = Store<
 >
 
 /**
- * How far the running embedding backfill has walked the graph's notes.
- */
-export interface SemanticIndexProgress {
-  readonly done: number
-  readonly total: number
-}
-
-/**
  * The user-facing side of the optional local semantic search (Plan 09). The
  * model downloads from the network, so it is **opt-in**: the
  * `semanticSearchEnabled` setting is the persisted opt-in, and a started
  * service kicks the first download; later launches auto-load from the local
- * cache because the flag is set. Acceptance: "first semantic use downloads the
- * model with progress; later uses are instant."
+ * cache because the flag is set. Acceptance: "first semantic use downloads
+ * the model with progress; later uses are instant."
  *
  * From its creation the service also re-embeds after each requested index
  * rebuild (`IndexLifecycleService.onReconciled` with `source: 'rebuild'`):
  * `index_clear` wiped the embedding tables with everything else, and semantic
  * search would otherwise stay silently empty until some other trigger
- * re-embedded. The rebuild request stays in flight until that backfill ends.
+ * re-embedded. The rebuild request stays in flight, with the screen kept on,
+ * until that backfill ends.
  */
 export interface SemanticSearchService {
-  /**
-   * Calls `listener` whenever {@link SemanticSearchService.getIndexProgress} changes.
-   */
-  subscribe: (listener: () => void) => Unlisten
-  /**
-   * How far the running backfill has walked the graph's notes, or `null`
-   * when none runs: the search settings show it, so a pass that re-embeds
-   * every note (a new model, a rebuilt index) reads as progress rather than
-   * silence.
-   */
-  getIndexProgress: () => SemanticIndexProgress | null
   /**
    * Keep embeddings in sync with the open graph until the returned function
    * is called. Three jobs:
    *
    * - load the model whenever `semanticSearchEnabled` is on and the runtime is
-   *   untouched — at launch for users who opted in earlier (the cache makes
+   *   untouched. A model that needs a download on an expensive connection
+   *   waits (see {@link SemanticSearchService.waitingForNetwork}) — at launch for users who opted in earlier (the cache makes
    *   that instant) and the moment the setting flips on (the one place the
    *   first download starts). Deliberately not retried on `failed`: an
    *   automatic loop would hammer a broken download — recovery rides the
    *   explicit enable/retry actions instead (see
    *   {@link SemanticSearchService.retryFailedModel});
-   * - once the model is `ready` and the index pass has settled, run one
-   *   incremental backfill per (graph, model) (hash-skip makes this cheap
-   *   when nothing changed),
-   *   publishing its progress and holding the native activity, so a hidden
-   *   window's re-embed is not throttled. The backfill reads the note list
-   *   once, so a pass starting later tears it down, and the hash-skip makes
-   *   the rerun after it cheap;
+   * - run one backfill per follow once `ready`; it reads only the notes
+   *   that changed since an earlier backfill of the same graph and model;
    * - follow the index: changed notes re-embed, deleted notes drop vectors.
    *
    * Backfill and follow work need the runtime `ready` *and* the setting on:
-   * disabling semantic search pauses
-   * embedding work immediately (the loaded model just idles for the rest of
-   * the session), and re-enabling catches up via the cheap hash-skip backfill.
-   * Main window only: a secondary note window loading the model and
-   * re-embedding on the same watcher stream would duplicate every write.
+   * disabling semantic search pauses embedding work immediately (the loaded
+   * model just idles for the rest of the session), and re-enabling catches up
+   * via the follow's backfill. Main window only: a secondary note
+   * window loading the model and re-embedding on the same watcher stream
+   * would duplicate every write.
+   *
+   * With `unloadWhenHidden`, a hidden app counts as disabled, and it unloads
+   * a `ready` model: iOS does not let a background app use the GPU, and a
+   * background app that holds less memory is killed later. A resume starts a
+   * new follow, whose backfills read only the notes changed while hidden.
+   * While the first backfill of a follow runs, the screen stays on, so it
+   * does not lock itself and hide the app midway, and the native activity is
+   * held, so macOS does not throttle the pass in a hidden window.
+   *
+   * Every pass gets the graph session's local-only folders, and none runs
+   * for a graph session other than the one that is open.
    *
    * Starting also carries the opt-in over from where it lived before the
    * settings document (`localStorage`), once, so those users keep semantic
@@ -107,11 +104,11 @@ export interface SemanticSearchService {
    */
   ensureModel(): Promise<EmbedStatus>
   /**
-   * Re-kick a `failed` model load; a no-op for every other status. The
-   * explicit enable actions (settings button, `semantic.enable` command) run
-   * this so opting back in after a failure retries the download — a started
-   * service itself only loads an `uninitialized` runtime, because reacting to
-   * `failed` would loop a broken download forever.
+   * Re-kick a `failed` model load; a no-op for every other status. The explicit
+   * enable actions (settings button, `semantic.enable` command) run this so
+   * opting back in after a failure retries the download — a started service
+   * itself only loads an `uninitialized` runtime, because reacting to `failed`
+   * would loop a broken download forever.
    */
   retryFailedModel(): Promise<void>
   /**
@@ -120,6 +117,27 @@ export interface SemanticSearchService {
    * their refresh cadence.
    */
   similarNotes(path: string): Promise<RetrievalHit[]>
+  /**
+   * The progress of the current follow's first backfill, `null` while no
+   * follow runs and until that backfill embeds a note.
+   */
+  readonly progress: Store<EmbeddingProgress | null>
+  /**
+   * Semantic search is on, but the model needs a download and the connection
+   * is expensive. The load starts on a free connection, or after
+   * {@link allowExpensiveDownload}.
+   */
+  readonly waitingForNetwork: Store<boolean>
+  /**
+   * Whether a model load now downloads the model over an expensive connection
+   * that the user has not allowed.
+   */
+  needsDownloadConsent(): Promise<boolean>
+  /**
+   * Allow the model download over an expensive connection until the app
+   * quits.
+   */
+  allowExpensiveDownload(): void
   /**
    * Stop re-embedding after index rebuilds. The service is unusable afterwards.
    */
@@ -132,10 +150,17 @@ export interface SemanticSearchServiceDeps {
   readonly retrieval: RetrievalService
   readonly settings: SettingsService
   readonly storage: StorageService
-  readonly nativeActivity: NativeActivityService
   readonly role: GraphRole
   readonly indexLifecycle: IndexLifecycleService
   readonly graphSession: SemanticSearchGraphSource
+  readonly activity: ActivityPort
+  readonly network: NetworkService
+  readonly screen: ScreenService
+  readonly nativeActivity: NativeActivityService
+  /**
+   * Stop embedding and unload the model while the app is hidden.
+   */
+  readonly unloadWhenHidden: boolean
   readonly logger: LoggerService
 }
 
@@ -147,44 +172,42 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
   readonly #deps: SemanticSearchServiceDeps
   readonly #stopFollowingRebuilds: () => void
   readonly #mainWindow: boolean
-  readonly #listeners = new Set<() => void>()
-  #progress: SemanticIndexProgress | null = null
+  readonly #progress = new WritableStore<EmbeddingProgress | null>(null)
+  readonly progress: Store<EmbeddingProgress | null> = this.#progress
+  readonly #waitingForNetwork = new WritableStore(false)
+  readonly waitingForNetwork: Store<boolean> = this.#waitingForNetwork
+  readonly #expensiveAllowed = new WritableStore(false)
 
   constructor(deps: SemanticSearchServiceDeps) {
     this.#deps = deps
     this.#mainWindow = deps.role === 'main'
-    const { embeddingRuntime, embeddingIndex, indexLifecycle, graphSession } = deps
+    const { embeddingRuntime, embeddingIndex, indexLifecycle, graphSession, screen } = deps
     this.#stopFollowingRebuilds = indexLifecycle.onReconciled(
       async ({ generation, fileGeneration, source }) => {
         if (source !== 'rebuild') {
           return
         }
+        if (deps.unloadWhenHidden && deps.activity.isHidden()) {
+          return
+        }
         const { session } = graphSession.get()
         const embed = await embeddingRuntime.status()
         if (embed.status === 'ready' && session !== null && session.generation === fileGeneration) {
-          await embeddingIndex.backfill({
-            generation,
-            fileGeneration,
-            modelId: embed.model,
-            localOnly: session.localOnly,
-          })
+          const releaseScreen = screen.keepAwake()
+          try {
+            await embeddingIndex.backfill({
+              generation,
+              fileGeneration,
+              modelId: embed.model,
+              localOnly: session.localOnly,
+            })
+          } finally {
+            releaseScreen()
+          }
         }
       },
     )
   }
-
-  readonly subscribe = (listener: () => void): Unlisten => {
-    // Wrapped for identity, so one function added twice detaches independently.
-    const deliver = (): void => {
-      listener()
-    }
-    this.#listeners.add(deliver)
-    return () => {
-      this.#listeners.delete(deliver)
-    }
-  }
-
-  readonly getIndexProgress = (): SemanticIndexProgress | null => this.#progress
 
   start(): Unlisten {
     const {
@@ -192,7 +215,9 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
       embeddingIndex,
       settings,
       graphSession,
-      indexLifecycle,
+      activity,
+      network,
+      screen,
       nativeActivity,
       logger,
     } = this.#deps
@@ -206,32 +231,64 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
     let loadGate: string | null = null
     let followed: string | null = null
     let stopFollowing: Unlisten | null = null
+    // Identifies the current follow, so a stopped follow's late progress is dropped.
+    let followId = 0
+    let releaseScreen: Unlisten | null = null
+
+    const syncScreenHold = (): void => {
+      const progress = this.#progress.get()
+      const indexing = progress !== null && progress.done < progress.total
+      if (indexing && releaseScreen === null) {
+        const releaseKeepAwake = screen.keepAwake()
+        // The activity is held until this promise settles.
+        const held = Promise.withResolvers<void>()
+        nativeActivity
+          .run(BACKFILL_ACTIVITY, () => held.promise)
+          .catch((cause: unknown) => {
+            logger.warn('failed to hold the native activity for the embedding backfill', cause)
+          })
+        releaseScreen = () => {
+          releaseKeepAwake()
+          held.resolve()
+        }
+      } else if (!indexing && releaseScreen !== null) {
+        releaseScreen()
+        releaseScreen = null
+      }
+    }
 
     const react = (): void => {
       if (stopped) {
         return
       }
-      const enabled = settings.get().semanticSearchEnabled && this.#mainWindow
+      const hidden = this.#deps.unloadWhenHidden && activity.isHidden()
+      const enabled = settings.get().semanticSearchEnabled && this.#mainWindow && !hidden
       const status = embeddingRuntime.get()
 
-      const nextLoadGate = `${enabled} ${status.status}`
+      const nextLoadGate = `${enabled} ${hidden} ${status.status} ${network.expensive.get()} ${this.#expensiveAllowed.get()}`
       if (nextLoadGate !== loadGate) {
         loadGate = nextLoadGate
+        if (!enabled || status.status !== 'uninitialized') {
+          this.#waitingForNetwork.set(false)
+        }
         if (enabled && status.status === 'uninitialized') {
-          void this.ensureModel()
+          this.#load()
+        } else if (hidden && status.status === 'ready') {
+          embeddingRuntime.unload().catch((cause: unknown) => {
+            logger.warn('failed to unload the embedding model', cause)
+          })
         }
       }
 
-      // embed_apply/embed_remove are gated on the INDEX session generation, not
+      // embed_note_chunks is gated on the INDEX session generation, not
       // the file-write generation in GraphInfo — the counters are independent.
       const { graph, indexGeneration: generation, session } = graphSession.get()
-      const indexing = indexLifecycle.progress.get() === 'reconciling'
       const target =
         enabled &&
         status.status === 'ready' &&
-        !indexing &&
         generation !== null &&
         graph !== null &&
+        // The follow reads the open graph session's files with its folders.
         session !== null
           ? {
               generation,
@@ -246,6 +303,8 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
         // follow down: its queued work skips and its subscription drops.
         followed = next
         stopFollowing?.()
+        this.#progress.set(null)
+        const id = ++followId
         stopFollowing =
           target === null || session === null
             ? null
@@ -254,17 +313,10 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
                 fileGeneration: target.fileGeneration,
                 modelId: target.modelId,
                 localOnly: session.localOnly,
-                onProgress: (done, total) => {
-                  if (done === total || done % PROGRESS_STEP === 0) {
-                    this.#setProgress({ done, total })
-                  }
-                },
-                // A first pass embeds the whole graph, often with the window hidden.
-                runBackfill: async (backfill): Promise<EmbeddingBackfillResult> => {
-                  try {
-                    return await nativeActivity.run(BACKFILL_ACTIVITY, backfill)
-                  } finally {
-                    this.#setProgress(null)
+                // A pass that re-embeds no note stays silent.
+                onProgress: (visited, total, working) => {
+                  if (id === followId && working) {
+                    this.#progress.set({ done: visited, total })
                   }
                 },
               })
@@ -275,7 +327,20 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
       deriveStore(settings, selectSemanticSearchEnabled).subscribe(react),
       embeddingRuntime.subscribe(react),
       graphSession.subscribe(react),
-      indexLifecycle.progress.subscribe(react),
+      activity.subscribeHidden(react),
+      network.expensive.subscribe(react),
+      this.#expensiveAllowed.subscribe(react),
+      this.#progress.subscribe(syncScreenHold),
+      network.watch(),
+      activity.subscribeVisible(() => {
+        react()
+        if (this.#deps.unloadWhenHidden) {
+          // Corrects a status that a missed event or a late IPC response left stale.
+          embeddingRuntime.status().catch((cause: unknown) => {
+            logger.warn('failed to poll the embedding runtime status', cause)
+          })
+        }
+      }),
     ]
     // A later start reads the last status the runtime observed; the first one polls.
     embeddingRuntime.status().catch((cause: unknown) => {
@@ -285,11 +350,14 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
 
     return () => {
       stopped = true
+      stopFollowing?.()
+      stopFollowing = null
+      followId++
+      // Before the unlisten, so `syncScreenHold` sees the cleared progress.
+      this.#progress.set(null)
       for (const unlisten of unlisteners) {
         unlisten()
       }
-      stopFollowing?.()
-      stopFollowing = null
     }
   }
 
@@ -301,6 +369,20 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
       const message = cause instanceof Error ? cause.message : String(cause)
       return { status: 'failed', message }
     }
+  }
+
+  async needsDownloadConsent(): Promise<boolean> {
+    const { embeddingRuntime, network } = this.#deps
+    const status = embeddingRuntime.get().status
+    if (status === 'ready' || status === 'loading') {
+      return false
+    }
+    const downloaded = await embeddingRuntime.modelDownloaded()
+    return !downloaded && network.expensive.get() !== false && !this.#expensiveAllowed.get()
+  }
+
+  allowExpensiveDownload(): void {
+    this.#expensiveAllowed.set(true)
   }
 
   async retryFailedModel(): Promise<void> {
@@ -315,17 +397,39 @@ class SemanticSearchServiceImpl implements SemanticSearchService {
     this.#stopFollowingRebuilds()
   }
 
-  #setProgress(next: SemanticIndexProgress | null): void {
-    if (next === this.#progress) {
+  // Loads the model, or waits when that downloads it over an expensive connection.
+  // An unknown connection loads nothing: the load runs again once the shell answers.
+  #load(): void {
+    const expensive = this.#deps.network.expensive.get()
+    if (expensive === null && !this.#expensiveAllowed.get()) {
       return
     }
-    this.#progress = next
-    for (const listener of this.#listeners) {
-      try {
-        listener()
-      } catch (cause) {
-        this.#deps.logger.error('semantic index progress listener failed:', cause)
-      }
+    if (expensive === true && !this.#expensiveAllowed.get()) {
+      void this.#loadUnlessDownload()
+    } else {
+      this.#waitingForNetwork.set(false)
+      void this.ensureModel()
+    }
+  }
+
+  async #loadUnlessDownload(): Promise<void> {
+    const { embeddingRuntime, settings, logger } = this.#deps
+    let consent: boolean
+    try {
+      consent = await this.needsDownloadConsent()
+    } catch (cause) {
+      logger.warn('failed to check the embedding model file', cause)
+      consent = false
+    }
+    if (
+      !settings.get().semanticSearchEnabled ||
+      embeddingRuntime.get().status !== 'uninitialized'
+    ) {
+      return
+    }
+    this.#waitingForNetwork.set(consent)
+    if (!consent) {
+      await this.ensureModel()
     }
   }
 

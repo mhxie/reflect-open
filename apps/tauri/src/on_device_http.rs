@@ -115,7 +115,7 @@ impl Resolve for LoopbackResolver {
 }
 
 fn build_client() -> AppResult<Client> {
-    Client::builder()
+    reflect_utils::http::client_builder()
         .no_proxy()
         .redirect(redirect::Policy::none())
         .dns_resolver(Arc::new(LoopbackResolver))

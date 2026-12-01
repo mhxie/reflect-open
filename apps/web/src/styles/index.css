@@ -28,10 +28,20 @@ Cascade layer order, low to high priority.
   }
 }
 
-/* `tailwindcss-safe-area` knows neither the software keyboard nor the tab bar.
-   These clear the home indicator, or the keyboard while it is up
-   (`--keyboard-height`, mobile/use-keyboard.ts), or the tab bar
-   (`--mobile-tab-bar-height`, mobile/chrome/web/web-chrome-renderer.tsx). */
+/* While the web chrome renderer shows its bars (`data-web-chrome`,
+   mobile/chrome/web/web-chrome-renderer.tsx), the safe area grows by how far
+   they reach past the device's (`--web-chrome-inset-*`), as the iOS shell
+   adds its native bars to the safe area. Under `safe`, the bars read the
+   device's. */
+:root[data-web-chrome] {
+  --twsa-inset-top: calc(env(safe-area-inset-top) + var(--web-chrome-inset-top, 0px));
+  --twsa-inset-right: calc(env(safe-area-inset-right) + var(--web-chrome-inset-right, 0px));
+  --twsa-inset-bottom: calc(env(safe-area-inset-bottom) + var(--web-chrome-inset-bottom, 0px));
+}
+
+/* `tailwindcss-safe-area` knows nothing of the software keyboard. These
+   clear the home indicator, or the keyboard while it is up
+   (`--keyboard-height`, mobile/use-keyboard.ts). */
 @utility pb-above-keyboard {
   padding-bottom: max(var(--twsa-inset-bottom), var(--keyboard-height, 0px));
 }
@@ -53,10 +63,10 @@ Cascade layer order, low to high priority.
       --value(number)
   );
 }
-@utility bottom-above-tab-bar-offset-* {
-  bottom: calc(
-    var(--mobile-tab-bar-height, var(--twsa-inset-bottom)) + var(--spacing) * --value(number)
-  );
+/* The same clearance as a margin, for a bottom row that keeps its own height
+   (the note status row). */
+@utility mb-chrome-safe-unless-keyboard {
+  margin-bottom: max(var(--chrome-safe-bottom, 0px) - var(--keyboard-height, 0px), 0px);
 }
 
 /* The iOS shell's native chrome sets how far the iPadOS window controls reach
@@ -832,18 +842,16 @@ html:root {
   mask-image: linear-gradient(to bottom, black calc(100% - 2.5rem), transparent);
 }
 
-/* NotePane's loading placeholder: hold the editor's reserved space silently,
-   revealing the hint text only when a load is genuinely slow. Local note
-   reads resolve in milliseconds, and "Loading note…" flashing on every
-   daily-stream row reads as flicker while the stream anchors. Opacity only,
-   so the placeholder must keep its layout size either way. */
-.reflect-note-loading {
+/* Loading placeholders hold their space silently and fade in only for a slow
+   wait, so fast loads show no flicker. Opacity only, so a placeholder keeps
+   its layout size either way. */
+.reflect-loading {
   opacity: 0;
-  animation: reflect-note-loading-reveal var(--duration-slow, 300ms) var(--ease-standard, ease)
-    400ms forwards;
+  animation: reflect-loading-reveal var(--duration-slow, 300ms) var(--ease-standard, ease) 400ms
+    forwards;
 }
 
-@keyframes reflect-note-loading-reveal {
+@keyframes reflect-loading-reveal {
   to {
     opacity: 1;
   }
@@ -1117,6 +1125,18 @@ html:root {
   height: 100%;
   width: 40%;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  scroll-padding-bottom: 4.25rem;
+}
+/* The Ask row stays at the bottom of the results column while results scroll. */
+.reflect-palette-ask {
+  position: sticky;
+  bottom: -0.375rem;
+  margin: auto -0.375rem -0.375rem;
+  padding: 0.375rem;
+  border-top: 1px solid var(--border, rgb(0 0 0 / 10%));
+  background: var(--surface, var(--background, #fff));
 }
 .reflect-palette-group-label {
   padding: 0.375rem 0.625rem 0.125rem;

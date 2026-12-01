@@ -36,6 +36,16 @@ import {
 import { createTestNoteFileService } from './graph.ts'
 import { createTestIndexLifecycleService } from './index-lifecycle.ts'
 
+/**
+ * Reports an edit to `session` from a new editor that holds `markdown`.
+ */
+export function typeIntoSession(
+  session: Pick<NoteSession, 'editorChanged'>,
+  markdown: string,
+): void {
+  session.editorChanged({ getMarkdown: () => markdown, setMarkdown: noop })
+}
+
 export interface TestNoteSessionOptions {
   /**
    * Graph-relative path of the note.
@@ -169,12 +179,16 @@ class TestNoteSessionImpl implements TestNoteSession {
     this.#record('discardRecovery')
   }
 
-  editorChanged(markdown: string): void {
-    this.#record('editorChanged', markdown)
+  editorChanged(editor: NoteSessionEditor): void {
+    this.#record('editorChanged', editor)
   }
 
-  attachEditor(editor: NoteSessionEditor): Unlisten {
-    this.#record('attachEditor', editor)
+  editorRevision(): number {
+    return 0
+  }
+
+  attachEditor(editor: NoteSessionEditor, revision: number): Unlisten {
+    this.#record('attachEditor', editor, revision)
     return noop
   }
 

@@ -6,6 +6,7 @@ import {
   createTestNoteFileService,
   overrideNoteFileService,
   createTestDatabaseService,
+  typeIntoSession,
 } from '@reflect/core/testing'
 import { renderHookInApp } from '@/test-utils/render-in-app.tsx'
 import { useNoteSession } from './use-note-session.ts'
@@ -105,7 +106,7 @@ it('pins recovery ownership to the window’s session and offers each closed win
     const app = openWindow()
     const window = await renderHookInApp(() => useSessionAndSnapshot(NOTE), { core: app, graph })
     await vi.waitFor(() => expect(window.result.current.snapshot.status).toBe('ready'))
-    window.result.current.session.editorChanged(contents)
+    typeIntoSession(window.result.current.session, contents)
     await app.noteSessions.flushAll()
     await vi.waitFor(() => expect(window.result.current.snapshot.saveBlocked).toBe(true))
     await window.unmount()
