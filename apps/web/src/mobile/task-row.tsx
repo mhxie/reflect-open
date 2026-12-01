@@ -46,6 +46,7 @@ interface MobileTaskRowProps {
   onOpenNote: (notePath: string) => void
   /**
    * Delete the task outright; no confirmation, matching the sheet's Delete.
+   * The row stays as it is until the list removes it.
    */
   onDelete: (task: OpenTask) => void
 }
@@ -80,6 +81,10 @@ export function MobileTaskRow({
   const label = task.text || 'Empty task'
   const readOnly = isLocalOnlyReadOnlyPath(useLocalOnlyFolders(), task.notePath)
   const edit = (): void => (readOnly ? onOpenNote(task.notePath) : onEdit(task))
+  const remove = (): void => {
+    hapticImpactLight(haptics)
+    onDelete(task)
+  }
 
   return (
     <div
@@ -93,6 +98,9 @@ export function MobileTaskRow({
         onClose={close}
         onBeginInteraction={beginInteraction}
         surfaceClassName="bg-surface-canvas"
+        onFullSwipe={readOnly ? undefined : remove}
+        onFullSwipeArmChange={() => hapticImpactLight(haptics)}
+        fullSwipeClassName="bg-destructive"
         actions={
           <>
             <SwipeActionButton
@@ -112,11 +120,8 @@ export function MobileTaskRow({
                 label="Delete"
                 ariaLabel={`Delete: ${label}`}
                 className="bg-destructive"
-                onClick={() => {
-                  hapticImpactLight(haptics)
-                  close()
-                  onDelete(task)
-                }}
+                fullSwipe
+                onClick={remove}
               />
             )}
           </>

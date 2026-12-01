@@ -11,8 +11,8 @@ import {
   createTestLoggerService,
   createTestNoteFileService,
   seedNotes,
+  type TestEmbeddingIndexService,
 } from '../testing/index.ts'
-import { sleep } from '@ocavue/utils'
 
 const NOTE_PATH = 'notes/a.md'
 const NONE = NO_LOCAL_ONLY_FOLDERS
@@ -304,10 +304,16 @@ function setupGraph(options?: { unreadable?: string[] }) {
 }
 
 /**
- * Long enough for every queued item of a follow to have run.
+ * Wait for earlier follow work by queuing a pass that aborts before embedding.
  */
-async function queueDrained(): Promise<void> {
-  await sleep(20)
+async function queueDrained(index: TestEmbeddingIndexService): Promise<void> {
+  await index.backfill({
+    generation: 7,
+    fileGeneration: 1,
+    localOnly: NONE,
+    modelId: TEST_EMBED_MODEL,
+    signal: AbortSignal.abort(),
+  })
 }
 
 describe('removeNote', () => {
@@ -514,12 +520,12 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
     expect(index.applied().map((apply) => apply.path)).toEqual(['notes/a.md', 'notes/b.md'])
 
     noteFile.set('notes/a.md', '# A\n\nRewritten text.\n')
     indexLifecycle.emitApplied([{ kind: 'upsert', path: 'notes/a.md' }], 7)
-    await queueDrained()
+    await queueDrained(index)
 
     const last = index.applied().at(-1)!
     expect([last.path, last.generation]).toEqual(['notes/a.md', 7])
@@ -535,10 +541,10 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
 
     indexLifecycle.emitApplied([{ kind: 'remove', path: 'notes/a.md' }], 7)
-    await queueDrained()
+    await queueDrained(index)
 
     expect(index.removed()).toEqual([{ path: 'notes/a.md', generation: 7 }])
     expect(storedPaths()).toEqual(['notes/b.md'])
@@ -553,13 +559,13 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
     const changed = { path: 'notes/b.md', markdown: '# B\n\nRewritten text.\n' }
     noteFile.set(changed.path, changed.markdown)
     seedNotes(database, [changed])
 
     indexLifecycle.emitApplied(null, 7)
-    await queueDrained()
+    await queueDrained(index)
 
     expect(index.applied().map((apply) => apply.path)).toEqual([
       'notes/a.md',
@@ -577,7 +583,7 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
 
     indexLifecycle.emitApplied(
       [
@@ -587,7 +593,7 @@ describe('follow', () => {
       7,
     )
     indexLifecycle.emitApplied(null, 7)
-    await queueDrained()
+    await queueDrained(index)
 
     expect(index.applied().map((apply) => apply.path)).toEqual([
       'notes/a.md',
@@ -607,11 +613,11 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
     // An asset description change re-indexes the note, its file hash unchanged.
     indexLifecycle.emitApplied([{ kind: 'upsert', path: 'notes/a.md' }], 7)
     stop()
-    await queueDrained()
+    await queueDrained(index)
 
     const restart = index.follow({
       generation: 7,
@@ -619,7 +625,7 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
 
     expect(index.applied().map((apply) => apply.path)).toEqual([
       'notes/a.md',
@@ -637,12 +643,12 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
     const applied = index.applied().length
 
     indexLifecycle.emitApplied([{ kind: 'upsert', path: 'notes/a.md' }], 6)
     indexLifecycle.emitApplied([{ kind: 'remove', path: 'notes/b.md' }], 6)
-    await queueDrained()
+    await queueDrained(index)
 
     expect(index.applied()).toHaveLength(applied)
     expect(index.removed()).toEqual([])
@@ -657,7 +663,7 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
     const applied = index.applied().length
 
     indexLifecycle.emitApplied(
@@ -667,7 +673,7 @@ describe('follow', () => {
       ],
       7,
     )
-    await queueDrained()
+    await queueDrained(index)
 
     expect(index.applied()).toHaveLength(applied)
     expect(index.removed()).toEqual([])
@@ -686,7 +692,7 @@ describe('follow', () => {
     indexLifecycle.emitApplied([{ kind: 'remove', path: 'notes/a.md' }], 7)
     stop()
     indexLifecycle.emitApplied([{ kind: 'remove', path: 'notes/b.md' }], 7)
-    await queueDrained()
+    await queueDrained(index)
 
     expect(index.applied()).toEqual([])
     expect(index.removed()).toEqual([])
@@ -700,7 +706,7 @@ describe('follow', () => {
       localOnly: NONE,
       modelId: TEST_EMBED_MODEL,
     })
-    await queueDrained()
+    await queueDrained(index)
     const applied = index.applied().length
 
     noteFile.set('notes/a.md', '# A\n\nGamma text.\n')
@@ -713,7 +719,7 @@ describe('follow', () => {
       ],
       7,
     )
-    await queueDrained()
+    await queueDrained(index)
 
     expect(logger.getErrors().map((entry) => entry.message)).toEqual([
       'embedding sync failed for notes/a.md:',

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.21.0-beta.13](https://github.com/team-reflect/reflect-open/compare/v0.21.0-beta.12...v0.21.0-beta.13) (2026-12-01)
+
+
+### Features
+
+* **mobile:** add full swipe to task rows ([#2430](https://github.com/team-reflect/reflect-open/issues/2430)) ([a28cfa2](https://github.com/team-reflect/reflect-open/commit/a28cfa2f0ff56e0b9f5adc45eebe94c9451393de))
+
+## [0.21.0-beta.12](https://github.com/team-reflect/reflect-open/compare/v0.21.0-beta.11...v0.21.0-beta.12) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ios:** keep the iPad sidebar open in landscape windows ([#2441](https://github.com/team-reflect/reflect-open/issues/2441)) ([935ef4c](https://github.com/team-reflect/reflect-open/commit/935ef4cf6f19a0012f94d2bf7287eb51f2f22fd7))
+* **mobile:** send hardware keyboard arrows and Tab to the editor on iPad ([#2440](https://github.com/team-reflect/reflect-open/issues/2440)) ([2e84308](https://github.com/team-reflect/reflect-open/commit/2e843084098ea31eb51fa9594d3db4e2a5040c3c))
+
 ## [0.21.0-beta.11](https://github.com/team-reflect/reflect-open/compare/v0.21.0-beta.10...v0.21.0-beta.11) (2026-12-01)
 
 
