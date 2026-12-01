@@ -63,8 +63,8 @@ function RouteContentBody(): ReactElement {
       // no ScrollRestored wrapper — same shape as All Notes.
       return <WikiScreen filter={route.filter} language={route.language} />
     case 'tasks':
-      // Owns its scroll container (a grouped list with a fixed header), so no
-      // ScrollRestored wrapper — same shape as All Notes.
+      // Its virtualized list owns the scroll container and the scroll memory,
+      // so no ScrollRestored wrapper.
       return <TasksScreen />
     case 'chat':
       // Owns its scroll container (the message list pins to the bottom while

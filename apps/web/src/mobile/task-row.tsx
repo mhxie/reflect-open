@@ -12,17 +12,15 @@ import { useLocalOnlyFolders } from '@/hooks/use-local-only-folders.ts'
 import { cn } from '@/lib/utils.ts'
 import { hapticImpactLight } from '@/mobile/haptics.ts'
 import { useMobileServices } from '@/mobile/mobile-services.ts'
-import { SWIPE_ACTION_WIDTH, SwipeActionButton } from '@/mobile/swipe-action-button.tsx'
+import { SwipeActionButton } from '@/mobile/swipe-action-button.tsx'
 import { useRevealedRow } from '@/mobile/revealed-row.ts'
 import { SwipeRow } from '@/mobile/swipe-row.tsx'
 import { useDateFormat } from '@/providers/settings-provider.tsx'
 
 /**
- * Total width of the two actions (open note, delete) under every task row.
+ * Minimum height (px) of a row with its bottom border: a single-line row.
  */
-const ACTION_WIDTH = SWIPE_ACTION_WIDTH * 2
-/** A read-only row offers only the open-note action. */
-const READ_ONLY_ACTION_WIDTH = SWIPE_ACTION_WIDTH
+export const MOBILE_TASK_ROW_HEIGHT = 49
 
 interface MobileTaskRowProps {
   task: OpenTask
@@ -33,7 +31,7 @@ interface MobileTaskRowProps {
   /**
    * Toggle the task's checkbox through the guarded write-back.
    */
-  onToggle: () => void
+  onToggle: (task: OpenTask) => void
   /**
    * Open the quick-edit sheet for this task (V1 mobile: tap edits in place).
    */
@@ -45,11 +43,11 @@ interface MobileTaskRowProps {
   /**
    * Navigate to the task's source note (the revealed Note action).
    */
-  onOpenNote: () => void
+  onOpenNote: (notePath: string) => void
   /**
    * Delete the task outright; no confirmation, matching the sheet's Delete.
    */
-  onDelete: () => void
+  onDelete: (task: OpenTask) => void
 }
 
 /**
@@ -80,21 +78,21 @@ export function MobileTaskRow({
   const key = task.taskId
   const { revealed, reveal, close, beginInteraction } = useRevealedRow(revealedRow, key)
   const label = task.text || 'Empty task'
-  const localOnly = useLocalOnlyFolders()
-  const readOnly = isLocalOnlyReadOnlyPath(localOnly, task.notePath)
-  const actionWidth = readOnly ? READ_ONLY_ACTION_WIDTH : ACTION_WIDTH
-  const edit = (): void => (readOnly ? onOpenNote() : onEdit(task))
+  const readOnly = isLocalOnlyReadOnlyPath(useLocalOnlyFolders(), task.notePath)
+  const edit = (): void => (readOnly ? onOpenNote(task.notePath) : onEdit(task))
 
   return (
-    <li data-task-key={key} className="border-b border-border">
+    <div
+      data-task-key={key}
+      className="border-b border-border"
+      style={{ minHeight: MOBILE_TASK_ROW_HEIGHT }}
+    >
       <SwipeRow
-        actionWidth={actionWidth}
         revealed={revealed}
         onReveal={reveal}
         onClose={close}
         onBeginInteraction={beginInteraction}
         surfaceClassName="bg-surface-canvas"
-        overscrollColor="var(--color-destructive)"
         actions={
           <>
             <SwipeActionButton
@@ -105,7 +103,7 @@ export function MobileTaskRow({
               onClick={() => {
                 hapticImpactLight(haptics)
                 close()
-                onOpenNote()
+                onOpenNote(task.notePath)
               }}
             />
             {readOnly ? null : (
@@ -117,7 +115,7 @@ export function MobileTaskRow({
                 onClick={() => {
                   hapticImpactLight(haptics)
                   close()
-                  onDelete()
+                  onDelete(task)
                 }}
               />
             )}
@@ -134,7 +132,7 @@ export function MobileTaskRow({
               close()
             }
           }}
-          className="flex min-h-12 items-start"
+          className="flex items-start"
         >
           <button
             type="button"
@@ -142,7 +140,7 @@ export function MobileTaskRow({
             disabled={readOnly}
             onClick={() => {
               hapticImpactLight(haptics)
-              onToggle()
+              onToggle(task)
             }}
             // A generous touch target around the small glyph; self-stretch keeps
             // the circle vertically centered in the row as task text wraps.
@@ -181,7 +179,7 @@ export function MobileTaskRow({
           >
             <span
               className={cn(
-                'min-w-0 flex-1 break-words text-sm leading-6 text-text',
+                'min-w-0 flex-1 wrap-break-word text-sm leading-6 text-text',
                 task.checked && 'text-text-muted line-through',
               )}
             >
@@ -197,6 +195,6 @@ export function MobileTaskRow({
           </div>
         </div>
       </SwipeRow>
-    </li>
+    </div>
   )
 }

@@ -7,10 +7,11 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use reflect_graph_paths::LocalOnlyFolders;
 use rusqlite::Connection;
 
 use crate::error::CliError;
-use crate::note_file::{checked_note_path, parse_note_meta, read_note_text, walk_notes};
+use crate::note_file::{checked_note_path, parse_note_meta, read_note, read_note_text, walk_notes};
 use crate::paths::{daily_path, parse_calendar_date};
 use reflect_index::text::keys::fold_key;
 
@@ -128,11 +129,13 @@ fn note_stem(rel_path: &str) -> &str {
 }
 
 /// Resolve a `<note>` argument. Ambiguous matches resolve to the first path
-/// (deterministic) and note the others on stderr.
+/// (deterministic) and note the others on stderr, leaving out the private
+/// ones and those in `local_only` folders.
 pub fn resolve_note(
     arg: &str,
     root: &Path,
     conn: Option<&Connection>,
+    local_only: Option<&LocalOnlyFolders>,
 ) -> Result<ResolvedNote, CliError> {
     let trimmed = arg.trim();
     if trimmed.is_empty() {
@@ -157,11 +160,19 @@ pub fn resolve_note(
             "no note matching '{trimmed}' (by date, path, title, or alias)"
         ))),
         Some((first, rest)) => {
-            if !rest.is_empty() {
+            // A private note gives no path, here as on stdout, and neither
+            // does one in a local-only folder. A note that cannot be read
+            // fails closed.
+            let others: Vec<&str> = rest
+                .iter()
+                .filter(|path| read_note(root, path, local_only).is_ok())
+                .map(String::as_str)
+                .collect();
+            if !others.is_empty() {
                 eprintln!(
                     "reflect: note: {} other match(es) for '{trimmed}': {}",
-                    rest.len(),
-                    rest.join(", ")
+                    others.len(),
+                    others.join(", ")
                 );
             }
             Ok(ResolvedNote::File {

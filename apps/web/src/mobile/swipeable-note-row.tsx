@@ -1,8 +1,8 @@
-import type { ReactElement, ReactNode } from 'react'
+import { memo, type ReactElement, type ReactNode } from 'react'
 import { Pin, PinOff, Trash2 } from 'lucide-react'
 import { type HighlightSegment, formatRecencyLabel, type WritableStore } from '@reflect/core'
 import { NoteStateIndicator } from '@/components/note-state-indicator.tsx'
-import { SWIPE_ACTION_WIDTH, SwipeActionButton } from '@/mobile/swipe-action-button.tsx'
+import { SwipeActionButton } from '@/mobile/swipe-action-button.tsx'
 import { useRevealedRow } from '@/mobile/revealed-row.ts'
 import { SwipeRow } from '@/mobile/swipe-row.tsx'
 import { useDateFormat, useTimeFormat } from '@/providers/settings-provider.tsx'
@@ -32,9 +32,9 @@ interface SwipeableNoteRowProps {
    * The list's one revealed row, keyed by note path.
    */
   revealedRow: WritableStore<string | null>
-  onOpen: () => void
-  onTogglePin: () => void
-  onDelete: () => void
+  onOpen: (path: string) => void
+  onTogglePin: (row: NoteRowModel) => void
+  onDelete: (row: NoteRowModel) => void
 }
 
 function renderHighlightedSegments(segments: HighlightSegment[]): ReactNode {
@@ -54,7 +54,7 @@ function renderHighlightedSegments(segments: HighlightSegment[]): ReactNode {
  * {@link SwipeRow}. This component owns the note-specific content and
  * accessible action controls.
  */
-export function SwipeableNoteRow({
+export const SwipeableNoteRow = memo(function SwipeableNoteRow({
   row,
   revealedRow,
   onOpen,
@@ -64,27 +64,24 @@ export function SwipeableNoteRow({
   const dateFormat = useDateFormat()
   const timeFormat = useTimeFormat()
   const { revealed, reveal, close, beginInteraction } = useRevealedRow(revealedRow, row.path)
-  const actionWidth = SWIPE_ACTION_WIDTH * (row.canDelete ? 2 : 1)
   const title = row.titleSegments.map((segment) => segment.text).join('')
   const activate = (): void => {
     if (revealed) {
       close()
       return
     }
-    onOpen()
+    onOpen(row.path)
   }
 
   return (
     <div className="border-b border-border" style={{ height: NOTE_ROW_HEIGHT }}>
       <SwipeRow
-        actionWidth={actionWidth}
         revealed={revealed}
         onReveal={reveal}
         onClose={close}
         onBeginInteraction={beginInteraction}
         className="h-full"
         surfaceClassName="bg-surface-canvas"
-        overscrollColor={row.canDelete ? 'var(--color-destructive)' : 'var(--color-accent)'}
         actions={
           <>
             <SwipeActionButton
@@ -94,7 +91,7 @@ export function SwipeableNoteRow({
               className="bg-accent"
               onClick={() => {
                 close()
-                onTogglePin()
+                onTogglePin(row)
               }}
             />
             {row.canDelete ? (
@@ -103,7 +100,7 @@ export function SwipeableNoteRow({
                 label="Delete"
                 ariaLabel={`Delete ${title}`}
                 className="bg-destructive"
-                onClick={onDelete}
+                onClick={() => onDelete(row)}
               />
             ) : null}
           </>
@@ -138,4 +135,4 @@ export function SwipeableNoteRow({
       </SwipeRow>
     </div>
   )
-}
+})

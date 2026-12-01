@@ -54,6 +54,8 @@ jobs:
       - uses: ./.github/actions/setup-node
 
       - uses: ./.github/actions/setup-rust
+        with:
+          cache-links: 'false'
 
       - name: Build Windows installer
         env:

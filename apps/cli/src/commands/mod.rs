@@ -1,13 +1,14 @@
-//! The six commands. Shared rules live here: stdout carries only data,
+//! The commands. Shared rules live here: stdout carries only data,
 //! warnings go to stderr, and `show`/`path`/`open` degrade to a file scan
-//! when the index is missing (`search` is the one command that requires
-//! it), taking the local-only folders from the desktop's settings then. An
-//! index that exists but cannot be read refuses them instead.
+//! when the index is missing (`search` and `tasks` require it), taking the
+//! local-only folders from the desktop's settings then. An index that exists
+//! but cannot be read refuses them instead.
 
 pub mod open;
 pub mod path;
 pub mod search;
 pub mod show;
+pub mod tasks;
 pub mod today;
 pub mod trust_report;
 

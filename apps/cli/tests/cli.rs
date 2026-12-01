@@ -121,6 +121,17 @@ impl Fixture {
             .unwrap();
         }
     }
+
+    /// Add one row of the `tasks` projection, as the desktop's `apply_note`
+    /// writes it.
+    fn index_task(&self, rel_path: &str, ast_path: &str, markdown: &str, checked: bool) {
+        let conn = reflect_index_schema::open_index_at(self.root()).unwrap();
+        conn.execute(
+            "INSERT INTO tasks(note_path, ast_path, markdown, checked) VALUES(?1, ?2, ?3, ?4)",
+            params![rel_path, ast_path, markdown, i64::from(checked)],
+        )
+        .unwrap();
+    }
 }
 
 /// A graph with the standard layout but no index file.
@@ -747,6 +758,33 @@ fn search_without_an_index_exits_4() {
 }
 
 #[test]
+fn tasks_does_not_read_an_index_older_than_its_task_rows() {
+    let fixture = graph();
+    fixture.write_note("notes/a.md", "# Alpha\nsearchable text\n+ [ ] one\n");
+    fixture.build_index();
+    fixture.index_task("notes/a.md", "[2]", "one", false);
+    let index = fixture.root().join(".reflect/index.sqlite");
+    let older = (reflect_cli::index::TASKS_MIN_SCHEMA_VERSION - 1) as i64;
+    rusqlite::Connection::open(index)
+        .unwrap()
+        .pragma_update(None, "user_version", older)
+        .unwrap();
+
+    let tasks = reflect(&fixture, &["tasks"]);
+    assert_eq!(tasks.status.code(), Some(4));
+    assert!(stderr(&tasks).contains("older than this CLI"));
+    assert_eq!(stdout(&tasks), "");
+
+    // The tables `search` and note resolution read kept their format.
+    let search = reflect(&fixture, &["search", "searchable"]);
+    assert!(search.status.success(), "stderr: {}", stderr(&search));
+    assert!(stdout(&search).contains("notes/a.md"));
+    let show = reflect(&fixture, &["show", "Alpha"]);
+    assert!(show.status.success(), "stderr: {}", stderr(&show));
+    assert!(stdout(&show).contains("searchable text"));
+}
+
+#[test]
 fn search_warns_when_the_index_is_stale_but_still_returns_rows() {
     let fixture = graph();
     fixture.write_note("notes/a.md", "alpha content here\n");
@@ -923,6 +961,136 @@ fn search_drops_a_note_flagged_private_after_indexing() {
     assert_eq!(stdout(&output), "", "a just-flagged note must not surface");
 }
 
+// ---- tasks ----------------------------------------------------------------------
+
+#[test]
+fn tasks_lists_open_tasks_in_document_order() {
+    let fixture = graph();
+    fixture.write_note("daily/2026-06-11.md", "## Work\n\n+ [ ] one\n");
+    fixture.write_note("notes/plan.md", "# Plan\n\n+ [ ] write\n  post\n");
+    fixture.build_index();
+    fixture.index_task("notes/plan.md", "[1,0]", "write\npost", false);
+    fixture.index_task("daily/2026-06-11.md", "[1,10]", "tenth", false);
+    fixture.index_task("daily/2026-06-11.md", "[1,2]", "second", false);
+    fixture.index_task("daily/2026-06-11.md", "[1,3]", "finished", true);
+
+    let open = reflect(&fixture, &["tasks"]);
+    assert!(open.status.success(), "stderr: {}", stderr(&open));
+    assert_eq!(
+        stdout(&open),
+        "daily/2026-06-11.md\t2026-06-11\n    [ ] second\n    [ ] tenth\n\
+         notes/plan.md\tPlan\n    [ ] write post\n"
+    );
+
+    let done = reflect(&fixture, &["tasks", "--done"]);
+    assert_eq!(
+        stdout(&done),
+        "daily/2026-06-11.md\t2026-06-11\n    [x] finished\n"
+    );
+
+    let all = reflect(&fixture, &["tasks", "--all", "--note", "2026-06-11"]);
+    assert_eq!(
+        stdout(&all),
+        "daily/2026-06-11.md\t2026-06-11\n    [ ] second\n    [x] finished\n    [ ] tenth\n"
+    );
+}
+
+#[test]
+fn tasks_json_shape() {
+    let fixture = graph();
+    fixture.write_note(
+        "daily/2026-06-11.md",
+        "## Work\n\n+ [ ] call [[2026-06-30]]\n",
+    );
+    fixture.build_index();
+    let conn = reflect_index_schema::open_index_at(fixture.root()).unwrap();
+    conn.execute(
+        "INSERT INTO tasks(note_path, ast_path, markdown, checked, due_date, breadcrumbs)
+         VALUES('daily/2026-06-11.md', '[1,0]', 'call [[2026-06-30]]', 0, '2026-06-30', '[\"Work\"]')",
+        [],
+    )
+    .unwrap();
+
+    let value = json(&reflect(&fixture, &["tasks", "--json"]));
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "stale": false,
+            "tasks": [{
+                "path": "daily/2026-06-11.md",
+                "title": "2026-06-11",
+                "date": "2026-06-11",
+                "markdown": "call [[2026-06-30]]",
+                "checked": false,
+                "dueDate": "2026-06-30",
+                "breadcrumbs": ["Work"],
+            }],
+        })
+    );
+    let human = reflect(&fixture, &["tasks"]);
+    assert!(stdout(&human).contains("    [ ] Work > call [[2026-06-30]]\n"));
+}
+
+#[test]
+fn tasks_excludes_private_notes() {
+    let fixture = graph();
+    fixture.write_note("notes/open.md", "# Open\n\n+ [ ] shown\n");
+    fixture.write_note(
+        "notes/secret.md",
+        "---\nprivate: true\n---\n\n+ [ ] hidden\n",
+    );
+    let later = fixture.write_note("notes/later.md", "# Later\n\n+ [ ] flagged\n");
+    fixture.build_index();
+    for path in ["notes/open.md", "notes/secret.md", "notes/later.md"] {
+        fixture.index_task(path, "[1,0]", "task", false);
+    }
+    fs::write(
+        &later,
+        "---\nprivate: true\n---\n# Later\n\n+ [ ] flagged\n",
+    )
+    .unwrap();
+
+    let output = reflect(&fixture, &["tasks"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "notes/open.md\tOpen\n    [ ] task\n");
+
+    let refused = reflect(&fixture, &["tasks", "--note", "notes/secret.md"]);
+    assert_eq!(refused.status.code(), Some(3));
+    assert_eq!(stdout(&refused), "");
+}
+
+#[test]
+fn tasks_warns_when_an_indexed_note_cannot_be_read() {
+    let fixture = graph();
+    let gone = fixture.write_note("notes/gone.md", "# Gone\n\n+ [ ] lost\n");
+    fixture.build_index();
+    fixture.index_task("notes/gone.md", "[1,0]", "lost", false);
+    fs::remove_file(gone).unwrap();
+
+    let output = reflect(&fixture, &["tasks"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "");
+    assert!(stderr(&output).contains("1 note(s) that could not be read"));
+}
+
+#[test]
+fn tasks_of_a_daily_note_that_does_not_exist_yet_is_empty() {
+    let fixture = graph();
+    fixture.write_note("notes/a.md", "anything\n");
+    fixture.build_index();
+    let output = reflect(&fixture, &["tasks", "--note", "2026-06-11"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert_eq!(stdout(&output), "");
+}
+
+#[test]
+fn tasks_without_an_index_exits_4() {
+    let fixture = graph();
+    fixture.write_note("notes/a.md", "+ [ ] anything\n");
+    let output = reflect(&fixture, &["tasks"]);
+    assert_eq!(output.status.code(), Some(4));
+}
+
 // ---- show / path ----------------------------------------------------------------
 
 #[test]
@@ -1026,6 +1194,24 @@ fn path_and_open_refuse_a_locked_note_that_is_not_utf8() {
         let output = reflect(&fixture, args);
         assert_eq!(output.status.code(), Some(3), "{args:?}");
         assert_eq!(stdout(&output), "", "{args:?}");
+    }
+}
+
+#[test]
+fn ambiguous_matches_never_name_a_private_note() {
+    let fixture = graph();
+    fixture.write_note("notes/a.md", "# Shared\npublic body\n");
+    fixture.write_note("notes/b.md", "# Shared\nother body\n");
+    fixture.write_note("notes/c.md", "---\nprivate: true\n---\n# Shared\nsecret\n");
+
+    let scanned = reflect(&fixture, &["show", "Shared"]);
+    fixture.build_index();
+    let indexed = reflect(&fixture, &["show", "Shared"]);
+    for output in [scanned, indexed] {
+        assert!(output.status.success(), "stderr: {}", stderr(&output));
+        assert!(stdout(&output).contains("public body"));
+        assert!(stderr(&output).contains("1 other match(es) for 'Shared': notes/b.md"));
+        assert!(!stderr(&output).contains("notes/c.md"));
     }
 }
 
@@ -1395,6 +1581,68 @@ fn app_search_results_skip_local_only_notes() {
         .collect();
     assert_eq!(paths, ["notes/public.md"]);
     assert!(!stdout(&output).contains("1234"));
+}
+
+/// `tasks` leaves out the notes of a local-only folder: by the private flag
+/// of their rows, and by their folder when a row says public.
+#[cfg(unix)]
+#[test]
+fn tasks_leave_out_local_only_notes() {
+    let (fixture, _raw) = graph_with_local_only_note(Some(SECURE));
+    fixture.index_task("notes/public.md", "[1]", "shown", false);
+    fixture.index_task("finance/secure/bank.md", "[1]", "wire 1234", false);
+
+    let listed = reflect(&fixture, &["tasks"]);
+    assert!(listed.status.success(), "stderr: {}", stderr(&listed));
+    assert_eq!(stdout(&listed), "notes/public.md\tPublic\n    [ ] shown\n");
+
+    let refused = reflect(&fixture, &["tasks", "--note", "Bank"]);
+    assert_eq!(refused.status.code(), Some(3));
+    assert_eq!(stdout(&refused), "");
+
+    // A row that says public: the folder still keeps the note out.
+    rusqlite::Connection::open(fixture.root().join(".reflect/index.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE notes SET is_private = 0 WHERE path = 'finance/secure/bank.md'",
+            [],
+        )
+        .unwrap();
+    let listed = reflect(&fixture, &["tasks", "--all", "--json"]);
+    assert!(listed.status.success(), "stderr: {}", stderr(&listed));
+    assert!(!stdout(&listed).contains("1234"));
+    assert!(!stdout(&listed).contains("finance/secure"));
+}
+
+/// Another match for a title is named on stderr only when it is a note the
+/// CLI would show: never one in a local-only folder.
+#[cfg(unix)]
+#[test]
+fn ambiguous_matches_never_name_a_local_only_note() {
+    let (fixture, _raw) = graph_with_local_only_note(Some(SECURE));
+    // A public note with the local-only note's title, sorting before it.
+    let body = "# Bank\npublic branch hours\n";
+    fixture.write_note("docs/bank.md", body);
+    let conn = rusqlite::Connection::open(fixture.root().join(".reflect/index.sqlite")).unwrap();
+    conn.execute(
+        "INSERT INTO notes(path, id, title, title_key, kind, daily_date, is_private,
+                           is_pinned, pinned_order, file_hash, mtime, updated_at, preview)
+         VALUES('docs/bank.md', NULL, 'Bank', 'bank', 'note', NULL, 0, 0, NULL, ?1, 1, 1, '')",
+        params![reflect_utils::note_hash(body)],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO note_claims(note_path, key, tier) VALUES('docs/bank.md', 'bank', ?1)",
+        params![TIER_TITLE],
+    )
+    .unwrap();
+    drop(conn);
+
+    let output = reflect(&fixture, &["show", "Bank"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert!(stdout(&output).contains("public branch hours"));
+    assert!(!stderr(&output).contains("finance/secure"));
+    assert!(!stderr(&output).contains("other match"));
 }
 
 #[cfg(unix)]

@@ -99,7 +99,7 @@ function renderedInline(
           {showRanges && from === claim.from ? (
             <span className="wiki-claim-label">{claim.claim.id.toUpperCase()}</span>
           ) : null}
-          {child}
+          <span>{child}</span>
         </span>
       ),
     )

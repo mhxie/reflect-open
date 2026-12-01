@@ -259,7 +259,7 @@ export function NoteEmbedReader(props: NoteEmbedReaderProps): ReactElement {
                 'absolute right-11 bottom-0 h-11 sm:pointer-fine:h-8',
             )}
           >
-            {expanded ? 'Collapse' : 'Read full note'}
+            <span>{expanded ? 'Collapse' : 'Read full note'}</span>
             {expanded ? (
               <ChevronUp aria-hidden className="size-3" />
             ) : (

@@ -10,6 +10,10 @@ inputs:
     description: The name of the mbx cache that this job restores and saves.
     required: false
     default: ${{ github.workflow }}-${{ github.job }}
+  cache-links:
+    description: Whether mbx caches native links. `auto` caches them on Linux.
+    required: false
+    default: auto
 
 runs:
   using: composite
@@ -72,11 +76,11 @@ runs:
       uses: jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd # v1.7.4
       with:
         backend: ${{ inputs.cache == 'true' && 'github' || 'local' }}
+        cache-links: ${{ inputs.cache-links }}
         github-cache-mode: objects
         cache-key: |
-          mbx-v2/${{ runner.os }}/${{ runner.arch }}/${{ inputs.cache-scope }}/${{ hashFiles('Cargo.lock') }}/${{ github.sha }}
+          mbx-v2/${{ runner.os }}/${{ runner.arch }}/${{ inputs.cache-scope }}/${{ hashFiles('Cargo.lock') }}
         restore-keys: |
-          mbx-v2/${{ runner.os }}/${{ runner.arch }}/${{ inputs.cache-scope }}/${{ hashFiles('Cargo.lock') }}/
           mbx-v2/${{ runner.os }}/${{ runner.arch }}/${{ inputs.cache-scope }}/
         save-on-workflow-dispatch: true
 

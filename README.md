@@ -41,8 +41,8 @@ See the [fork feature guide](docs/fork-features.md) for the full list and contro
   from Chrome.
 - **Sync choices:** use iCloud Drive for file sync, or git/GitHub for
   versioned backup.
-- **CLI:** `reflect today`, `reflect search`, and `reflect show` are available
-  for scripts and agents. See [docs/cli.md](docs/cli.md).
+- **CLI:** `reflect today`, `reflect search`, `reflect show`, and `reflect tasks`
+  are available for scripts and agents. See [docs/cli.md](docs/cli.md).
 
 ## Install
 

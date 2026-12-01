@@ -156,10 +156,11 @@ export function DescribeAssetsField(): ReactElement {
             <DialogHeader>
               <DialogTitle>Scan existing files?</DialogTitle>
               <DialogDescription>
-                {localOcrProviderId
-                  ? 'Images and PDFs, including those in private notes, will be read by your selected local vision model. OCR text stays on this Mac. PDF OCR is supported on macOS.'
-                  : 'Images and PDFs in non-private notes will be sent to your AI provider so their text can appear in search.'}{' '}
-                Assets that already have matching OCR are skipped.
+                {`${
+                  localOcrProviderId
+                    ? 'Images and PDFs, including those in private notes, will be read by your selected local vision model. OCR text stays on this Mac. PDF OCR is supported on macOS.'
+                    : 'Images and PDFs in non-private notes will be sent to your AI provider so their text can appear in search.'
+                } Assets that already have matching OCR are skipped.`}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.20.0-beta.5](https://github.com/team-reflect/reflect-open/compare/v0.20.0-beta.4...v0.20.0-beta.5) (2026-11-25)
+
+
+### Features
+
+* **mobile:** iOS-style pill actions for swipe rows ([#2320](https://github.com/team-reflect/reflect-open/issues/2320)) ([8170934](https://github.com/team-reflect/reflect-open/commit/817093494eaed90b8d0395ec476db74829b8ca27))
+
+
+### Bug Fixes
+
+* **core:** retry a failed note save once ([#2316](https://github.com/team-reflect/reflect-open/issues/2316)) ([9651483](https://github.com/team-reflect/reflect-open/commit/9651483378cb9eec12bc0be358b0d9a28ef373e2))
+* **core:** retry every failed note save once ([#2318](https://github.com/team-reflect/reflect-open/issues/2318)) ([e94d1c7](https://github.com/team-reflect/reflect-open/commit/e94d1c7d7105fd8cdba5da56d1b53e5f6fa9b52c))
+* virtualize the Tasks list ([#2319](https://github.com/team-reflect/reflect-open/issues/2319)) ([33343f9](https://github.com/team-reflect/reflect-open/commit/33343f94cd5df01ccbec87d96f0920c02f8f3056))
+
+## [0.20.0-beta.4](https://github.com/team-reflect/reflect-open/compare/v0.20.0-beta.3...v0.20.0-beta.4) (2026-11-23)
+
+
+### Bug Fixes
+
+* **cli:** keep private paths out of the ambiguity note ([#2306](https://github.com/team-reflect/reflect-open/issues/2306)) ([a2c2995](https://github.com/team-reflect/reflect-open/commit/a2c2995191fe6ef8e2610c9784b595e0f02ce459))
+* **cli:** treat an older index as unusable ([#2303](https://github.com/team-reflect/reflect-open/issues/2303)) ([0ab9153](https://github.com/team-reflect/reflect-open/commit/0ab91536eeba41d6a279eecb784d7eea67672695))
+* **mobile:** keep the daily page after the app is hidden ([#2314](https://github.com/team-reflect/reflect-open/issues/2314)) ([0d0f3a0](https://github.com/team-reflect/reflect-open/commit/0d0f3a02b3c61a5e0e290f58eadfb97ad5c6c26e))
+
+## [0.20.0-beta.3](https://github.com/team-reflect/reflect-open/compare/v0.20.0-beta.2...v0.20.0-beta.3) (2026-11-23)
+
+
+### Features
+
+* **cli:** add `reflect tasks` command ([#2302](https://github.com/team-reflect/reflect-open/issues/2302)) ([f338d44](https://github.com/team-reflect/reflect-open/commit/f338d4454367f4f0f66cdd42b3d7c6f46e15a334))
+
+## [0.20.0-beta.2](https://github.com/team-reflect/reflect-open/compare/v0.20.0-beta.1...v0.20.0-beta.2) (2026-11-23)
+
+
+### Features
+
+* print the current note ([#2297](https://github.com/team-reflect/reflect-open/issues/2297)) ([bd4d9fc](https://github.com/team-reflect/reflect-open/commit/bd4d9fcee3ec7b7d53d687c5ae6bfe152096f9d7))
+
+
+### Bug Fixes
+
+* repair a corrupt index file in place ([#2299](https://github.com/team-reflect/reflect-open/issues/2299)) ([a477b6d](https://github.com/team-reflect/reflect-open/commit/a477b6dbd76f0cf71a90054856d6ee05c1506aaf))
+
 ## [0.20.0-beta.1](https://github.com/team-reflect/reflect-open/compare/v0.19.1...v0.20.0-beta.1) (2026-11-22)
 
 

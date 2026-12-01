@@ -45,7 +45,7 @@ export function WikiTrustSummary({ path }: WikiTrustSummaryProps): ReactElement 
             className="pointer-events-auto inline-flex h-6 shrink-0 items-center gap-1.5 rounded px-1.5 text-text-muted hover:bg-surface-active hover:text-text focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
           >
             <span aria-hidden className="wiki-trust-glyph" data-wiki-trust="needs-work" />
-            {needsWork.length} need{needsWork.length === 1 ? 's' : ''} work
+            <span>{`${needsWork.length} need${needsWork.length === 1 ? 's' : ''} work`}</span>
           </button>
         }
       />

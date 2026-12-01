@@ -1249,7 +1249,11 @@ describe('missing-note seed (new ordinary notes)', () => {
 
     const failed = h.snapshots.at(-1)
     expect(failed?.error).toBe('disk full')
-    expect(logger.getErrors().map((entry) => entry.message)).toEqual(['failed to save note:'])
+    // The save and its one retry.
+    expect(logger.getErrors().map((entry) => entry.message)).toEqual([
+      'failed to save note:',
+      'failed to save note:',
+    ])
     expect(failed?.dirty).toBe(true) // the edit is kept, not lost
     expect(h.writes).toEqual([])
 
@@ -1287,6 +1291,28 @@ describe('missing-note seed (new ordinary notes)', () => {
     expect(h.disk()).toBe('# Other\n\nEdited\n')
   })
 
+  it('retries a save that failed after its text landed without applying it twice', async () => {
+    let attempts = 0
+    // An editable local-only note: its saves name the text they were typed on.
+    const h: Harness = harness({
+      localOnly: 'editable',
+      afterWrite: () => {
+        attempts += 1
+        // The text is on disk; the write still rejects, once.
+        return attempts === 1 ? Promise.reject(new Error('listener failed')) : Promise.resolve()
+      },
+    })
+    h.session.load()
+    await settled()
+
+    h.session.editorChanged('# Hello\n\nmine\n')
+    await h.session.flush()
+
+    expect(attempts).toBe(2)
+    expect(h.disk()).toBe('# Hello\n\nmine\n')
+    expect(h.snapshots.at(-1)).toMatchObject({ dirty: false, error: null })
+  })
+
   it('flush after a failed save retries the same buffer', async () => {
     const h = harness()
     h.session.load()
@@ -1301,6 +1327,77 @@ describe('missing-note seed (new ordinary notes)', () => {
     await h.session.flush() // a settle point (blur/quit) retries without a new edit
     expect(h.writes).toEqual([{ path: 'notes/a.md', contents: '# Edited\n' }])
     expect(h.snapshots.at(-1)?.error).toBeNull()
+  })
+
+  it('dispose retries a save that found a file where none was expected', async () => {
+    let attempts = 0
+    const h: Harness = harness({
+      disk: null,
+      createIfMissing: true,
+      beforeWrite: () => {
+        attempts += 1
+        if (attempts === 1) {
+          h.setDisk('theirs\n')
+          return Promise.reject(new Error('Note changed on disk; reload before retrying'))
+        }
+        return Promise.resolve()
+      },
+    })
+    h.session.load()
+    await settled()
+
+    h.mergeNextWrite('theirs\nmine\n')
+    h.session.editorChanged('mine\n')
+    h.session.dispose()
+    await settled()
+
+    expect(h.expectedContents).toEqual([null, ''])
+    expect(h.disk()).toBe('theirs\nmine\n')
+  })
+
+  it('dispose retries a save that found an empty file where none was expected', async () => {
+    const h = harness({ disk: null, createIfMissing: true })
+    h.session.load()
+    await settled()
+
+    h.session.editorChanged('mine\n')
+    h.setDisk('')
+    h.session.dispose()
+    await settled()
+
+    expect(h.expectedContents).toEqual([null, ''])
+    expect(h.disk()).toBe('mine\n')
+  })
+
+  it('a save after a failed retry retries too', async () => {
+    const h = harness()
+    h.session.load()
+    await settled()
+
+    h.failWrites('disk full')
+    h.session.editorChanged('# Edited\n')
+    await settled()
+    h.failWrites(null)
+
+    h.setDisk(null)
+    h.session.dispose()
+    await settled()
+
+    expect(h.disk()).toBe('# Edited\n')
+  })
+
+  it('dispose retries a save whose file was deleted', async () => {
+    const h = harness()
+    h.session.load()
+    await settled()
+
+    h.session.editorChanged('# Edited\n')
+    h.setDisk(null)
+    h.session.dispose()
+    await settled()
+
+    expect(h.expectedContents).toEqual(['# Hello\n', null])
+    expect(h.disk()).toBe('# Edited\n')
   })
 })
 
@@ -2009,7 +2106,30 @@ describe('local-only folders', () => {
 })
 
 describe('unsaved-text recovery (editable local-only notes)', () => {
-  it('retries the same text at teardown after its first recovery write fails', async () => {
+  it('retries the same text at teardown after its recovery writes failed', async () => {
+    const recovery = recoveryFake()
+    // The failed save and its one retry each try to keep the text.
+    const preserve = vi
+      .spyOn(recovery, 'writeRecovery')
+      .mockRejectedValueOnce(new Error('temporary disk error'))
+      .mockRejectedValueOnce(new Error('temporary disk error'))
+    const pane = harness({ localOnly: 'editable', recovery })
+    pane.session.load()
+    await settled()
+    pane.failWritesWith(FOLDER_GONE)
+    pane.session.editorChanged('# Unsaved\n')
+    await pane.session.flush()
+    expect(preserve).toHaveBeenCalledTimes(2)
+    expect(recovery.slot()).toBeNull()
+
+    const flushed = pane.session.flush()
+    pane.session.dispose()
+    await flushed
+    expect(preserve).toHaveBeenCalledTimes(3)
+    expect(recovery.slot()?.contents).toBe('# Unsaved\n')
+  })
+
+  it('keeps the text in the retry of a failed save when the first recovery write failed', async () => {
     const recovery = recoveryFake()
     const preserve = vi
       .spyOn(recovery, 'writeRecovery')
@@ -2020,12 +2140,7 @@ describe('unsaved-text recovery (editable local-only notes)', () => {
     pane.failWritesWith(FOLDER_GONE)
     pane.session.editorChanged('# Unsaved\n')
     await pane.session.flush()
-    expect(preserve).toHaveBeenCalledTimes(1)
-    expect(recovery.slot()).toBeNull()
 
-    const flushed = pane.session.flush()
-    pane.session.dispose()
-    await flushed
     expect(preserve).toHaveBeenCalledTimes(2)
     expect(recovery.slot()?.contents).toBe('# Unsaved\n')
   })
@@ -2033,8 +2148,10 @@ describe('unsaved-text recovery (editable local-only notes)', () => {
   it('a recovery retry and successful save leave an earlier session’s copy intact', async () => {
     const kept = recoveryCopy('# Earlier window\n')
     const recovery = recoveryFake(kept)
+    // Both tries of the first flush fail: the failed save's and its retry's.
     const preserve = vi
       .spyOn(recovery, 'writeRecovery')
+      .mockRejectedValueOnce(new Error('temporary disk error'))
       .mockRejectedValueOnce(new Error('temporary disk error'))
     const pane = harness({ localOnly: 'editable', recovery })
     pane.session.load()
@@ -2044,7 +2161,7 @@ describe('unsaved-text recovery (editable local-only notes)', () => {
     await pane.session.flush()
     expect(recovery.slot()).toEqual(kept)
     await pane.session.flush()
-    expect(preserve).toHaveBeenCalledTimes(2)
+    expect(preserve).toHaveBeenCalledTimes(3)
     expect(recovery.copies.size).toBe(2)
 
     pane.failWritesWith(null)
@@ -2066,7 +2183,10 @@ describe('unsaved-text recovery (editable local-only notes)', () => {
     expect(first?.contents).toBe('# First\n')
     // The same owner kept a newer version meanwhile (its receipt is not this session's).
     const newer = recovery.keep(first!.ownerId, '# Newer copy\n', '# Hello\n')
-    vi.spyOn(recovery, 'writeRecovery').mockRejectedValueOnce(new Error('temporary disk error'))
+    // The replacement fails for the failed save and for its one retry.
+    vi.spyOn(recovery, 'writeRecovery')
+      .mockRejectedValueOnce(new Error('temporary disk error'))
+      .mockRejectedValueOnce(new Error('temporary disk error'))
     pane.session.editorChanged('# Replacement\n')
     await pane.session.flush()
     expect(recovery.slot()).toEqual(newer)

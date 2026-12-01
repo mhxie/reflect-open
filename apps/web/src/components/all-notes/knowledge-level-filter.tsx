@@ -36,7 +36,7 @@ export function KnowledgeLevelFilter({
             : 'bg-surface-hover text-text',
         )}
       >
-        {level === null ? 'Wiki' : `L${level}`}
+        <span>{level === null ? 'Wiki' : `L${level}`}</span>
         <ChevronDown aria-hidden strokeWidth={1.75} className="size-3.5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent aria-label="Filter by wiki level">

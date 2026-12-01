@@ -38,9 +38,7 @@ export function KnowledgeLevelLabel({
       title={compact ? `L${level} · ${label}. ${description}` : description}
       data-knowledge-level={level}
     >
-      L{level}
-      {compact ? '' : ` · ${label}`}
-      {!compact && role === 'shadow' ? ' · Translation' : ''}
+      {`L${level}${compact ? '' : ` · ${label}`}${!compact && role === 'shadow' ? ' · Translation' : ''}`}
     </span>
   )
 }

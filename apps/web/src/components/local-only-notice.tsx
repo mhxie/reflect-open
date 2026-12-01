@@ -27,9 +27,11 @@ export function LocalOnlyNotice({
       className={cn('flex items-center gap-1.5 text-xs text-text-muted', className)}
     >
       <Lock size={12} aria-hidden />
-      {editable
-        ? 'Local-only · stays on this device, not backed up'
-        : 'Local-only · read-only, stays on this device'}
+      <span>
+        {editable
+          ? 'Local-only · stays on this device, not backed up'
+          : 'Local-only · read-only, stays on this device'}
+      </span>
     </p>
   )
 }

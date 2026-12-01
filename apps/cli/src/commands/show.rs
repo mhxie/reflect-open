@@ -13,7 +13,12 @@ use crate::resolve::{ResolvedNote, resolve_note};
 pub fn run(graph: &Graph, json: bool, note_arg: &str) -> Result<(), CliError> {
     let index = open_index_for_resolution(&graph.root)?;
     let local_only = local_only_of(&graph.root, index.as_ref())?;
-    let resolved = resolve_note(note_arg, &graph.root, index.as_ref().map(|open| &open.conn))?;
+    let resolved = resolve_note(
+        note_arg,
+        &graph.root,
+        index.as_ref().map(|open| &open.conn),
+        local_only.as_ref(),
+    )?;
 
     if let ResolvedNote::Daily { date, rel_path } = &resolved
         && !graph.root.join(rel_path).is_file()

@@ -218,8 +218,7 @@ export function CustomFilterMenu({
                       <>
                         <span className="min-w-0 flex-1 truncate">#{tag}</span>
                         <span className="shrink-0 text-xs tabular-nums text-text-muted">
-                          {pinnedKeys.has(foldTag(tag)) ? 'Pinned · ' : ''}
-                          {count}
+                          {`${pinnedKeys.has(foldTag(tag)) ? 'Pinned · ' : ''}${count}`}
                         </span>
                       </>
                     )}

@@ -73,6 +73,8 @@ jobs:
       - uses: ./.github/actions/setup-node
 
       - uses: ./.github/actions/setup-rust
+        with:
+          cache-links: 'false'
 
       - name: Resolve build number
         id: build_number

@@ -482,6 +482,18 @@ mod local_only_command_tests {
             .merged
             .expect("merged");
         assert_eq!(read(&bank), merged);
+        // A save retried after it had landed names its old revision again,
+        // over a file that already holds its text: nothing is written twice.
+        let landed = write_note(
+            &session,
+            "finance/secure/bank.md",
+            &merged,
+            Some(true),
+            Some("# Stale"),
+        )
+        .unwrap();
+        assert_eq!(landed.merged, None);
+        assert_eq!(read(&bank), merged);
     }
 
     #[test]

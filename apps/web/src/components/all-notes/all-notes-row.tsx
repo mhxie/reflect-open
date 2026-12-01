@@ -8,7 +8,7 @@ import { NoteStateIndicator } from '@/components/note-state-indicator.tsx'
 import { KnowledgeLevelLabel } from '@/components/knowledge-level-label.tsx'
 import { NoteTitle } from '@/components/note-title.tsx'
 import { useNoteLabel } from '@/hooks/use-note-label.ts'
-import { ListRow } from './list-row.tsx'
+import { LIST_ROW_HEIGHT, ListRow } from './list-row.tsx'
 import { ListRowSubject } from './list-row-subject.tsx'
 
 /**
@@ -21,6 +21,11 @@ import { ListRowSubject } from './list-row-subject.tsx'
  */
 export const ALL_NOTES_GRID =
   'grid grid-cols-[minmax(0,15rem)_3rem_minmax(0,1fr)_6rem] items-center gap-4 pl-12 pr-7'
+
+/**
+ * Height (px) of a row: the shared list row's.
+ */
+export const ALL_NOTES_ROW_HEIGHT = LIST_ROW_HEIGHT
 
 interface AllNotesRowProps {
   note: NoteListEntry

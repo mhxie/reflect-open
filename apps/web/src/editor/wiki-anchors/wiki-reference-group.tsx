@@ -57,10 +57,11 @@ export function WikiReferenceGroupView({
                 ) : null}
                 {reference.dates !== null ? (
                   <p className="text-text-muted">
-                    Recorded {reference.dates.validAt}
-                    {reference.dates.invalidAt === undefined
-                      ? ''
-                      : `; invalidated ${reference.dates.invalidAt}`}
+                    {`Recorded ${reference.dates.validAt}${
+                      reference.dates.invalidAt === undefined
+                        ? ''
+                        : `; invalidated ${reference.dates.invalidAt}`
+                    }`}
                   </p>
                 ) : null}
                 {!reference.current ? <p className="text-text-muted">Historical evidence</p> : null}

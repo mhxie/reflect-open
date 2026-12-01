@@ -2,6 +2,11 @@ import type { MouseEvent, ReactElement, ReactNode } from 'react'
 import { cn } from '@/lib/utils.ts'
 import type { ModClickEvent } from '@/hooks/use-note-link-navigation.ts'
 
+/**
+ * Height (px) of a row. A list that virtualizes its rows sizes them by it.
+ */
+export const LIST_ROW_HEIGHT = 48
+
 interface ListRowProps {
   path: string
   /** The column template the list's header row shares. */
@@ -52,8 +57,9 @@ export function ListRow({
         onSelect(path, event)
       }}
       onDoubleClick={(event) => onOpen(path, event)}
+      style={{ height: LIST_ROW_HEIGHT }}
       className={cn(
-        'group/row relative h-12 cursor-default select-none',
+        'group/row relative cursor-default select-none',
         grid,
         selected
           ? 'border-y border-accent/20 bg-accent-soft text-text dark:border-accent/10 dark:text-text'

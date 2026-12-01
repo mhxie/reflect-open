@@ -12,11 +12,12 @@
 //! grow its own parser or indexer beyond it.
 //!
 //! Privacy contract: notes with `private: true` frontmatter are invisible
-//! through this CLI — excluded from `search`, refused by `show`/`today`/`path`
-//! — with no override flag, and so are notes whose frontmatter can't be read
-//! (`BackupPrivacy::Unreadable`): the CLI fails closed like every other gate.
-//! The resolved file's own frontmatter is checked, never just the index row,
-//! so a stale index can't leak a just-flagged note.
+//! through this CLI — excluded from `search`/`tasks`, refused by
+//! `show`/`today`/`path` — with no override flag, and so are notes whose
+//! frontmatter can't be read (`BackupPrivacy::Unreadable`): the CLI fails
+//! closed like every other gate. The resolved file's own frontmatter is
+//! checked, never just the index row, so a stale index can't leak a
+//! just-flagged note.
 
 pub mod app_search;
 pub mod commands;

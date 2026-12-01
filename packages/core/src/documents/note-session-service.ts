@@ -270,10 +270,6 @@ class NoteSessionImpl implements NoteSession {
   #discarded = false
 
   /**
-   * True after a failed save retried once from its reconciliation; a landed write clears it.
-   */
-  #retriedFailedSave = false
-  /**
    * This session has queued a draft; saves resolve only their captured versions.
    */
   #recoveryHeld = false
@@ -476,7 +472,10 @@ class NoteSessionImpl implements NoteSession {
     })
   }
 
-  #save(): void {
+  /**
+   * Queue a write of the buffer. With `retryOnFailure`, a failed write queues one more.
+   */
+  #save(retryOnFailure: boolean): void {
     // A discarded session never writes: its file is being deleted, so any
     // save — including a teardown `flush()` (the pane unmounts via flush →
     // dispose) or an already-queued step, would recreate it.
@@ -509,7 +508,6 @@ class NoteSessionImpl implements NoteSession {
           this.#missing = false // the landed write created the file if it was missing
           this.#error = null // a previous save failure is resolved by this success
           this.#saveBlocked = false
-          this.#retriedFailedSave = false
           // The text landed, merged or not: a copy kept for it is not needed.
           this.#clearHeldRecovery(throughVersion, restored)
           if (result.merged === null) {
@@ -533,9 +531,10 @@ class NoteSessionImpl implements NoteSession {
         // Kept before the reconcile reads disk: the text must outlive this
         // session even when the read fails or the pane is already gone.
         this.#preserveBuffer()
-        const retry = !this.#retriedFailedSave
-        this.#retriedFailedSave = true
-        await this.#reconcileFromDisk(retry)
+        await this.#reconcileFromDisk(false)
+        if (retryOnFailure) {
+          this.#save(false)
+        }
         this.#emit()
       })
   }
@@ -577,7 +576,7 @@ class NoteSessionImpl implements NoteSession {
     }
     this.#saveTimer = this.#deps.clock.setTimeout(() => {
       this.#saveTimer = null
-      this.#save()
+      this.#save(true)
     }, this.#saveDebounceMs)
   }
 
@@ -591,7 +590,7 @@ class NoteSessionImpl implements NoteSession {
   async flush(): Promise<void> {
     this.#reconcilePendingEditorInput()
     this.#cancelScheduledSave()
-    this.#save()
+    this.#save(true)
     await this.#settleSaves()
     // A failed save queues its recovery copy before it settles, so waiting on
     // the recovery chain after the saves covers the copy too.
@@ -702,14 +701,11 @@ class NoteSessionImpl implements NoteSession {
     try {
       ;({ content, hash } = await this.#io.read(this.path))
     } catch (cause) {
-      if (!this.#disposed && isAppError(cause) && cause.kind === 'notFound') {
+      if (isAppError(cause) && cause.kind === 'notFound') {
         this.#missing = true
         this.#emit()
       }
       return // preserve the buffer if the file disappeared or cannot be read
-    }
-    if (this.#disposed) {
-      return
     }
     if (content === this.#disk || content === this.#inFlightWrite) {
       // Nothing to reconcile (stale, or an echo of our own possibly
@@ -731,8 +727,11 @@ class NoteSessionImpl implements NoteSession {
       }
       if (saveIfDirty) {
         this.#cancelScheduledSave()
-        this.#save()
+        this.#save(true)
       }
+      return
+    }
+    if (this.#disposed) {
       return
     }
     this.#adoptCleanContent(content, hash)
@@ -909,7 +908,7 @@ class NoteSessionImpl implements NoteSession {
     }
     this.#emit()
     if (this.#dirty) {
-      this.#save()
+      this.#save(true)
     } else {
       this.#clearHeldRecovery(this.#recoveryVersion, this.#restoredRecovery)
     }

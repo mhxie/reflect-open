@@ -32,7 +32,16 @@ pub struct OpenIndex {
     /// The index has the `search_fts.cjk` column; one the app hasn't migrated
     /// since that migration lacks it.
     pub cjk_column: bool,
+    /// The schema version the index was last migrated to. The CLI never
+    /// migrates: a command that reads a table whose format changed checks it.
+    pub schema_version: usize,
 }
+
+/// The schema from which a task's address is stored as a JSON path
+/// (migration 0024). `tasks` reads no older index: its rows would not decode.
+/// `search` and note resolution read tables that kept their format, so they
+/// still answer from an older index.
+pub const TASKS_MIN_SCHEMA_VERSION: usize = 24;
 
 /// The three ways opening can go; callers decide how each degrades per command
 /// (`search` needs the index; `show`/`path`/`open` fall back to scanning files
@@ -81,6 +90,7 @@ pub fn open_read_only(root: &Path) -> IndexOpen {
         conn,
         index_too_new: !compatible,
         cjk_column,
+        schema_version: version,
     })
 }
 
