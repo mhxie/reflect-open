@@ -47,7 +47,6 @@ export function SingleNoteView({ path, dailyDate, heading }: SingleNoteViewProps
         <NotePane
           path={path}
           dailyDate={dailyDate}
-          lazy
           autoFocus
           outline
           className="flex grow flex-col"

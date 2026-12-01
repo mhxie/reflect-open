@@ -26,7 +26,7 @@ import {
   type NoteRowOverlayPatch,
   type NoteRowService,
 } from './note-row-service.ts'
-import type { OpenDocumentsService } from './open-documents-service.ts'
+import type { NoteSessionService } from './note-session-types.ts'
 import type { PodcastService } from '../podcast/podcast-service.ts'
 import { getNextPinOrder, isValidPinOrder } from './pin-order.ts'
 import { isObject, noop } from '@ocavue/utils'
@@ -282,7 +282,7 @@ export interface NoteActionsService {
 export interface NoteActionsServiceDeps {
   readonly noteDocuments: NoteDocumentService
   readonly noteFile: NoteFileService
-  readonly openDocuments: OpenDocumentsService
+  readonly noteSessions: NoteSessionService
   readonly indexQuery: IndexQueryService
   readonly noteRows: NoteRowService
   readonly progress: ProgressPort
@@ -728,15 +728,15 @@ class NoteActionsServiceImpl implements NoteActionsService {
   }
 
   async #trashOne(path: string, generation: number): Promise<NoteDeleteOutcome | null> {
-    const { noteFile, openDocuments, noteRows, podcasts } = this.#deps
+    const { noteFile, noteSessions, noteRows, podcasts } = this.#deps
     if (!canTrashNote(path)) {
       throw new Error('Daily notes cannot be deleted')
     }
-    const session = openDocuments.sessionFor(path)
+    const session = noteSessions.existingSessionFor(path)
     const unpersisted = await session?.prepareDelete()
     if (session !== null && unpersisted === true) {
       noteRows.setOverlay(path, generation, { trashed: true })
-      session.discard()
+      noteSessions.discardSession(path)
       return null
     }
     let outcome: NoteDeleteOutcome
@@ -748,11 +748,8 @@ class NoteActionsServiceImpl implements NoteActionsService {
     }
     // Marked only once the file is gone: a note that fails stays listed.
     noteRows.setOverlay(path, generation, { trashed: true })
-    session?.discard()
-    const currentSession = openDocuments.sessionFor(path)
-    if (currentSession !== session) {
-      currentSession?.discard()
-    }
+    // A view may have opened the note while the delete ran.
+    noteSessions.discardSession(path)
     try {
       // The note's podcast audio goes with it, in the graph the note was in.
       await podcasts.remove(path, generation)

@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import { upsertFrontmatter } from '../markdown/frontmatter.ts'
-import { createTestNoteDocumentService, createTestNoteSession } from '../testing/documents.ts'
-import { createTestFileChangeService } from '../testing/file-change.ts'
+import {
+  createTestNoteDocumentService,
+  createTestNoteSession,
+  createTestNoteSessionService,
+} from '../testing/documents.ts'
 import {
   createTestNoteFileService,
   overrideNoteFileService,
   type TestNoteFileService,
 } from '../testing/graph.ts'
 import { moveDeclaredTitle, placeOldTitleAlias } from './alias-placement.ts'
-import { createOpenDocumentsService } from './open-documents-service.ts'
 
 /**
  * The pure helpers (`parseNote`, `nextAliases`, `upsertFrontmatter`) stay real
@@ -63,9 +65,9 @@ function setup(options?: {
           accepts: options.takesPatch ?? true,
           generation: options.sessionGeneration ?? GENERATION,
         })
-  const openDocuments = createOpenDocumentsService({ fileChanges: createTestFileChangeService() })
+  const noteSessions = createTestNoteSessionService()
   if (session !== null) {
-    openDocuments.register({ session })
+    noteSessions.register({ session })
   }
   const beforeWrite = options?.beforeWrite
   const noteDocuments = createTestNoteDocumentService({
@@ -78,7 +80,7 @@ function setup(options?: {
               return noteFile.write(...args)
             },
           }),
-    openDocuments,
+    noteSessions,
   })
   return { deps: noteDocuments, noteFile, session }
 }

@@ -2,12 +2,13 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { AppError, createLocalOnlyFolders, type NoteRecovery } from '@reflect/core'
 import {
   createTestCoreServices,
+  createTestIdService,
   createTestNoteFileService,
   overrideNoteFileService,
   createTestDatabaseService,
 } from '@reflect/core/testing'
 import { renderHookInApp } from '@/test-utils/render-in-app.tsx'
-import { useNoteDocument } from './use-note-document.ts'
+import { useNoteSession } from './use-note-session.ts'
 
 const NOTE = 'secure/note.md'
 
@@ -71,25 +72,41 @@ function recoveryStore(blocked: () => boolean) {
   }
 }
 
-it('pins recovery ownership to the hook session and offers each closed window’s draft', async () => {
+function useSessionAndSnapshot(path: string) {
+  const [session, snapshot] = useNoteSession(path)
+  return { session, snapshot }
+}
+
+it('pins recovery ownership to the window’s session and offers each closed window’s draft', async () => {
   let blocked = true
   const store = recoveryStore(() => blocked)
-  const app = createTestCoreServices({
-    database: createTestDatabaseService(),
-    noteFile: store.noteFile,
-  })
-  onTestFinished(() => app.database.close())
+  // One set of services per window, over the one note file: a window keeps
+  // its sessions after their views unmount, so only another window is
+  // another session of the note. Each window draws its own ids.
+  let windows = 0
+  const openWindow = () => {
+    windows += 1
+    const app = createTestCoreServices({
+      database: createTestDatabaseService(),
+      noteFile: store.noteFile,
+      id: createTestIdService({ seed: `window ${windows}` }),
+    })
+    onTestFinished(() => app.database.close())
+    return app
+  }
   const graph = {
     generation: 1,
     localOnlyFolders: ['secure'],
     localOnlyEditableFolders: ['secure'],
   }
 
-  for (const contents of ['# A\n', '# B\n']) {
-    const window = await renderHookInApp(() => useNoteDocument(NOTE), { core: app, graph })
+  // Every draft keeps the title: a new one would add its rename to the writes.
+  for (const contents of ['# Hello\n\nA\n', '# Hello\n\nB\n']) {
+    const app = openWindow()
+    const window = await renderHookInApp(() => useSessionAndSnapshot(NOTE), { core: app, graph })
     await vi.waitFor(() => expect(window.result.current.snapshot.status).toBe('ready'))
-    window.result.current.session?.editorChanged(contents)
-    await app.openDocuments.flushAll()
+    window.result.current.session.editorChanged(contents)
+    await app.noteSessions.flushAll()
     await vi.waitFor(() => expect(window.result.current.snapshot.saveBlocked).toBe(true))
     await window.unmount()
   }
@@ -100,19 +117,20 @@ it('pins recovery ownership to the hook session and offers each closed window’
   expect(second?.sourceRevision).toBe('# Hello\n')
 
   blocked = false
-  const reopened = await renderHookInApp(() => useNoteDocument(NOTE), { core: app, graph })
+  const app = openWindow()
+  const reopened = await renderHookInApp(() => useSessionAndSnapshot(NOTE), { core: app, graph })
   await vi.waitFor(() => expect(reopened.result.current.snapshot.recovery).toEqual(second))
-  reopened.result.current.session?.restoreRecovery()
-  await app.openDocuments.flushAll()
+  reopened.result.current.session.restoreRecovery()
+  await app.noteSessions.flushAll()
   await vi.waitFor(() => expect(reopened.result.current.snapshot.recovery).toEqual(first))
-  expect(store.disk()).toBe('# B\n')
+  expect(store.disk()).toBe('# Hello\n\nB\n')
   // A was kept against the note B has since replaced, so restoring it names
   // that older revision as the write's base: the file merges A into B
   // instead of silently overwriting it.
-  store.mergeNextWrite('# A\n\n# B\n')
-  reopened.result.current.session?.restoreRecovery()
-  await app.openDocuments.flushAll()
-  await vi.waitFor(() => expect(store.disk()).toBe('# A\n\n# B\n'))
+  store.mergeNextWrite('# Hello\n\nA\n\nB\n')
+  reopened.result.current.session.restoreRecovery()
+  await app.noteSessions.flushAll()
+  await vi.waitFor(() => expect(store.disk()).toBe('# Hello\n\nA\n\nB\n'))
   expect(store.bases.at(-1)).toBe('# Hello\n')
   await vi.waitFor(() => expect(store.copies.size).toBe(0))
   await vi.waitFor(() => expect(reopened.result.current.snapshot.recovery).toBeNull())

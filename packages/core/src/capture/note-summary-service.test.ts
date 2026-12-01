@@ -4,7 +4,6 @@ import type { LanguageModelV4CallOptions, LanguageModelV4Usage } from '@ai-sdk/p
 import { aiKeySecretName, createAiCredentialService } from '../ai/ai-credential-service.ts'
 import { createAiProviderConfigService } from '../ai/ai-provider-config-service.ts'
 import type { AiProvidersState } from '../ai/provider-config.ts'
-import { createOpenDocumentsService } from '../documents/open-documents-service.ts'
 import { AppError } from '../errors.ts'
 import type { GraphRole } from '../graph/graph-session.ts'
 import { project } from '../indexing/flow-test-harness.ts'
@@ -22,7 +21,6 @@ import {
   createTestActivityPort,
   createTestAiKeyValidationService,
   createTestClockService,
-  createTestFileChangeService,
   createTestGraphSessionService,
   createTestIdService,
   createTestIndexLifecycleService,
@@ -30,6 +28,7 @@ import {
   createTestLoggerService,
   createTestNoteFileService,
   createTestNoteSession,
+  createTestNoteSessionService,
   createTestOnDeviceModelService,
   createTestSecretStoreService,
   createTestSettingsService,
@@ -142,12 +141,12 @@ async function setup(options: SetupOptions = {}) {
   })
   await settings.whenLoaded()
   const indexLifecycle = createTestIndexLifecycleService({ database })
-  const openDocuments = createOpenDocumentsService({ fileChanges: createTestFileChangeService() })
+  const noteSessions = createTestNoteSessionService()
   const service = createNoteSummaryService({
     database,
     noteFile,
     indexLifecycle,
-    openDocuments,
+    noteSessions,
     aiProviderConfig: createAiProviderConfigService({
       settings,
       credentials: aiCredentials,
@@ -197,7 +196,7 @@ async function setup(options: SetupOptions = {}) {
     settings,
     clock,
     indexLifecycle,
-    openDocuments,
+    noteSessions,
     onDeviceModels,
     languageModel,
     calls,
@@ -745,8 +744,8 @@ describe('NoteSummaryService.openSession', () => {
   })
 
   it('skips a note with unsaved edits in an open editor', async () => {
-    const { session, reconcile, openDocuments } = await openSession()
-    openDocuments.register({
+    const { session, reconcile, noteSessions } = await openSession()
+    noteSessions.register({
       session: createTestNoteSession({ path: PUBLIC, dirty: true, generation: GENERATION }),
     })
     session.start()

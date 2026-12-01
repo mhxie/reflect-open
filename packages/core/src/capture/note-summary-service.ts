@@ -7,7 +7,7 @@ import type { OnDeviceModelService } from '../ai/on-device-model-service.ts'
 import type { AiProvidersState } from '../ai/provider-config.ts'
 import { pickSmallModelConfig } from '../ai/small-model.ts'
 import { MAX_SUMMARY_SOURCE_CHARS, summarizeNote } from '../ai/summarize-note.ts'
-import type { OpenDocumentsService } from '../documents/open-documents-service.ts'
+import type { NoteSessionService } from '../documents/note-session-types.ts'
 import { errorMessage, isAppError, toAppError } from '../errors.ts'
 import {
   requireGraphSession,
@@ -323,7 +323,7 @@ export interface NoteSummaryServiceDeps {
    */
   readonly noteFile: WritableNoteFileService
   readonly indexLifecycle: IndexLifecycleService
-  readonly openDocuments: OpenDocumentsService
+  readonly noteSessions: NoteSessionService
   readonly aiProviderConfig: AiProviderConfigService
   readonly aiCredentials: AiCredentialService
   readonly onDeviceModels: OnDeviceModelService
@@ -514,7 +514,7 @@ class NoteSummaryServiceImpl implements NoteSummaryService {
     return new NoteSummarySessionImpl(
       {
         indexLifecycle: this.#deps.indexLifecycle,
-        openDocuments: this.#deps.openDocuments,
+        noteSessions: this.#deps.noteSessions,
         aiProviderConfig: this.#deps.aiProviderConfig,
         settings: this.#deps.settings,
         reconcilers: this.#deps.reconcilers,
@@ -732,7 +732,7 @@ class NoteSummaryServiceImpl implements NoteSummaryService {
 
 interface NoteSummarySessionDeps {
   readonly indexLifecycle: IndexLifecycleService
-  readonly openDocuments: OpenDocumentsService
+  readonly noteSessions: NoteSessionService
   readonly aiProviderConfig: AiProviderConfigService
   readonly settings: SettingsService
   readonly reconcilers: BackgroundReconcilerFactory
@@ -904,7 +904,7 @@ class NoteSummarySessionImpl implements NoteSummarySession {
   }
 
   async #pass(isStale: () => boolean): Promise<void | 'stop'> {
-    const { settings, aiProviderConfig, openDocuments, clock, reconcile } = this.#deps
+    const { settings, aiProviderConfig, noteSessions, clock, reconcile } = this.#deps
     const continuing = this.#continuing
     this.#continuing = false
     const current = settings.get()
@@ -932,7 +932,7 @@ class NoteSummarySessionImpl implements NoteSummarySession {
       cloudConsent: current.aiSummariesCloudConsent,
       generation,
       isStale: passIsStale,
-      isBusy: (path) => openDocuments.sessionFor(path, generation)?.isDirty() === true,
+      isBusy: (path) => noteSessions.existingSessionFor(path, generation)?.isDirty() === true,
       settled: this.#settled,
       ...(catchUp === undefined ? {} : { catchUp }),
     })

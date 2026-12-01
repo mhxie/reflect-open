@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactElement, type RefObject } from 'react'
+import type { NoteSessionActions } from '@/editor/use-note-session.ts'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject,
+} from 'react'
 import type { ExitBoundaryHandler, SearchStatus } from '@meowdown/core'
 import type { SelectionMenuSearchHandler } from '@meowdown/react'
 import {
@@ -10,7 +19,6 @@ import {
   splitWikiLinkTarget,
   wikiClaimHeadingText,
   wikiClaimId,
-  type NoteSession,
   type NoteSessionSnapshot,
 } from '@reflect/core'
 import { getIsoToday } from '@reflect/utils'
@@ -68,11 +76,10 @@ import { useCoreServices } from '@/services/services-provider.tsx'
 interface SessionEditorViewProps {
   /**
    * The session's path. Every path-addressed feature of the editor (assets,
-   * links, AI, the handle registry, Find) uses this one; during a note switch
-   * it briefly differs from the route's path.
+   * links, AI, the handle registry, Find) uses this one.
    */
   path: string
-  session: NoteSession
+  session: NoteSessionActions
   /** The live state of this editor’s session. */
   snapshot: NoteSessionSnapshot
   /** The live privacy verdict, including local-only and index guards. */
@@ -109,7 +116,7 @@ function revealFragment(editor: NoteEditorHandle, fragment: string): boolean {
 
 /**
  * The editor of one note session. Mounted once per session (the pane keys it
- * on the session's epoch), so everything here belongs to that session alone:
+ * on the session's id), so everything here belongs to that session alone:
  * a rename re-renders it under the new path, a note switch replaces it.
  */
 export function SessionEditorView({
@@ -131,12 +138,26 @@ export function SessionEditorView({
   registerHandle,
   onExitBoundary,
 }: SessionEditorViewProps): ReactElement {
-  const { initialContent, error: saveError, saveBlocked, recovery, titleMetadata } = snapshot
+  // `adoptedContent` follows loads and adopted file changes, not typing.
+  const {
+    initialContent: adoptedContent,
+    error: saveError,
+    saveBlocked,
+    recovery,
+    titleMetadata,
+  } = snapshot
   const graph = useGraphInfo()
   const generation = graph?.generation ?? null
   const settings = useSettingsStore()
   const localOnlyFolders = useLocalOnlyFolders()
   const localOnly = isLocalOnlyPath(localOnlyFolders, path)
+  // The body the editor opens on: what the session holds when the editor
+  // mounts, which is newer than `adoptedContent` for a session edited since.
+  const [opened] = useState(() => ({ body: session.editorSeed() ?? '', adopted: adoptedContent }))
+  const initialContent = opened.body
+  // The status bar counts the text the editor opened on until the session
+  // adopts a newer one from the file; typing reports itself.
+  const statusContent = adoptedContent === opened.adopted ? initialContent : adoptedContent
   const dateFormat = useDateFormat()
   const timeFormat = useTimeFormat()
   const editorMarkdownSyntax = useEditorMarkdownSyntax()
@@ -266,7 +287,7 @@ export function SessionEditorView({
 
   const handleRef = useCallback(
     (handle: NoteEditorHandle) => {
-      session.attachEditor(handle)
+      const detachEditor = session.attachEditor(handle)
       editorRef.current = handle
       registerNoteEditorHandle(path, handle, generation)
       if (dailyDate !== undefined) {
@@ -285,7 +306,7 @@ export function SessionEditorView({
       return () => {
         // Runs while the handle is still live, so the session can still read
         // the editor's last input.
-        session.attachEditor(null)
+        detachEditor()
         editorRef.current = null
         unregisterNoteEditorHandle(path, handle)
         if (dailyDate !== undefined) {
@@ -316,7 +337,7 @@ export function SessionEditorView({
   )
   const publishStatus = useNoteStatusPublisher(
     generation === null ? null : { generation, path },
-    initialContent,
+    statusContent,
     deriveNoteState(localOnlyFolders, {
       path,
       isPrivate,

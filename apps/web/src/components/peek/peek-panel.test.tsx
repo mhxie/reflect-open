@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import {
   createTestCoreServices,
-  createTestNoteSession,
   type TestCoreServices,
   createTestDatabaseService,
 } from '@reflect/core/testing'
@@ -63,9 +62,7 @@ async function renderPeek(): Promise<TestCoreServices> {
   const app = createTestCoreServices({ database: createTestDatabaseService() })
   onTestFinished(() => app.database.close())
   app.clock.setNow(new Date('2026-10-03T12:00:00').getTime())
-  vi.spyOn(app.openDocuments, 'sessionFor').mockImplementation((path) => {
-    return openPaths.has(path) ? createTestNoteSession({ path }) : null
-  })
+  vi.spyOn(app.noteSessions, 'isObserved').mockImplementation((path) => openPaths.has(path))
   await renderInApp(
     <PeekProvider>
       <Opener path={PAST} />

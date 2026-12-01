@@ -143,7 +143,7 @@ export function usePeekedNotePath(): string | null {
 export function usePeekNavigation(scopeKey?: string | number | null): NoteLinkNavigation {
   const peek = usePeek()
   const today = useToday()
-  const { openDocuments } = useCoreServices()
+  const { noteSessions } = useCoreServices()
   const navigateNoteLink = useNoteLinkNavigation(scopeKey)
   const openPeek = peek?.openPeek
   const peekedPath = peek?.target?.kind === 'note' ? peek.target.path : undefined
@@ -162,13 +162,13 @@ export function usePeekNavigation(scopeKey?: string | number | null): NoteLinkNa
         options.openInNewWindow ||
         openPeek === undefined ||
         path === null ||
-        openDocuments.sessionFor(path) !== null
+        noteSessions.isObserved(path)
       ) {
         navigateNoteLink(options)
         return
       }
       openPeek({ kind: 'note', path, route: options.target, revealHeading })
     },
-    [navigateNoteLink, openDocuments, openPeek, peekedPath, today],
+    [navigateNoteLink, noteSessions, openPeek, peekedPath, today],
   )
 }

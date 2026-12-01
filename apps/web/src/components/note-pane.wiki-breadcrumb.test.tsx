@@ -1,5 +1,6 @@
 import { page } from 'vitest/browser'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import type { NoteSessionSnapshot } from '@reflect/core'
 import {
   createTestCoreServices,
   createTestNoteFileService,
@@ -24,15 +25,26 @@ async function renderNote(path: string, content: string) {
   })
   onTestFinished(() => app.database.close())
   // The editor round-trips nearly all Markdown, so one body stands in for a
-  // converter gap and opens the note protected.
-  const createSession = app.noteSessions.create.bind(app.noteSessions)
-  vi.spyOn(app.noteSessions, 'create').mockImplementation((options) => {
-    return createSession({
-      ...options,
-      classify: (markdown) => {
-        return markdown.includes('Unsupported body.') ? 'lossy' : options.classify(markdown)
-      },
-    })
+  // converter gap: the view of its session reports the note as protected.
+  const sessionFor = app.noteSessions.sessionFor.bind(app.noteSessions)
+  vi.spyOn(app.noteSessions, 'sessionFor').mockImplementation((notePath) => {
+    const session = sessionFor(notePath)
+    if (!vi.isMockFunction(session.get)) {
+      const get = session.get
+      let shown: { from: NoteSessionSnapshot; to: NoteSessionSnapshot } | null = null
+      vi.spyOn(session, 'get').mockImplementation(() => {
+        const from = get()
+        if (from.status !== 'ready' || !from.initialContent.includes('Unsupported body.')) {
+          return from
+        }
+        // One object per snapshot: a store's `get` answers the same value until it changes.
+        if (shown?.from !== from) {
+          shown = { from, to: { ...from, protected: true } }
+        }
+        return shown.to
+      })
+    }
+    return session
   })
   vi.spyOn(app.wiki, 'ancestors').mockResolvedValue([
     { path: 'wiki/index.md', title: 'Wiki Index', displayTitle: null, lang: null },

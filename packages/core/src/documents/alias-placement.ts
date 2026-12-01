@@ -12,10 +12,9 @@ import type { NoteDocumentService } from './note-document-service.ts'
  * declared `title:` moves to the new title before the rewrite.
  *
  * Placement is a frontmatter commit (`NoteDocumentService.commitFrontmatter`):
- * it routes through the live session whenever the note is open — in the
- * renaming pane or a *reopened* one. A direct disk write under a reopened
- * dirty buffer would race the buffer's own save. Only when no session can
- * take the patch does it go to disk; a loading/clean session reconciles it
+ * it routes through the note's session whenever it has one. A direct disk
+ * write under a dirty buffer would race the buffer's own save. Only when no
+ * session can take the patch does it go to disk; a loading/clean session reconciles it
  * like any external change, and a header-only patch is body-safe even for
  * protected notes. That disk write lands only on the text the patch was
  * computed from, and is computed again over a concurrent change.

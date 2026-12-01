@@ -2,8 +2,11 @@ import { sha256HexSync, type MaybePromise } from '@reflect/utils'
 import { describe, expect, it, vi } from 'vitest'
 import { AppError } from '../errors.ts'
 import type { WritableNoteFileService } from '../graph/note-file-service.ts'
-import { createTestNoteSession, type TestNoteSessionOptions } from '../testing/documents.ts'
-import { createTestFileChangeService } from '../testing/file-change.ts'
+import {
+  createTestNoteSession,
+  type TestNoteSessionOptions,
+  createTestNoteSessionService,
+} from '../testing/documents.ts'
 import {
   createTestNoteFileService,
   overrideNoteFileService,
@@ -13,7 +16,6 @@ import {
 import { createTestIndexLifecycleService } from '../testing/index-lifecycle.ts'
 import { createNoteDocumentService } from './note-document-service.ts'
 import { createTestGraphSessionService, type TestOpenGraph } from '../testing/graph-session.ts'
-import { createOpenDocumentsService } from './open-documents-service.ts'
 import { createTestLoggerService } from '../testing/logger.ts'
 import { noop } from '@ocavue/utils'
 
@@ -47,15 +49,15 @@ function setup(options?: {
     options?.session === undefined
       ? null
       : createTestNoteSession({ path: 'notes/a.md', ...options.session })
-  const openDocuments = createOpenDocumentsService({ fileChanges: createTestFileChangeService() })
+  const noteSessions = createTestNoteSessionService()
   if (session !== null) {
-    openDocuments.register({ session })
+    noteSessions.register({ session })
   }
   const indexLifecycle = createTestIndexLifecycleService()
   const indexNote = vi.spyOn(indexLifecycle, 'indexNote').mockResolvedValue(12)
   const logger = createTestLoggerService()
   const noteDocuments = createNoteDocumentService({
-    openDocuments,
+    noteSessions,
     noteFile: options?.noteFile?.(noteFile) ?? racedNoteFile,
     graphSession: createTestGraphSessionService({
       graph: {
@@ -67,7 +69,7 @@ function setup(options?: {
     indexLifecycle,
     logger,
   })
-  return { noteDocuments, noteFile, session, openDocuments, externalWrites, indexNote, logger }
+  return { noteDocuments, noteFile, session, noteSessions, externalWrites, indexNote, logger }
 }
 
 /**
@@ -95,9 +97,17 @@ describe('readSource', () => {
   it("reads the open session's loaded buffer, not disk", async () => {
     const { noteDocuments } = setup({
       files: { 'notes/a.md': '# disk\n' },
-      session: { content: '# live\n' },
+      session: { content: '# live\n', generation: 3 },
     })
     await expect(noteDocuments.readSource('notes/a.md')).resolves.toBe('# live\n')
+  })
+
+  it('reads disk when the session at the path belongs to another graph generation', async () => {
+    const { noteDocuments } = setup({
+      files: { 'notes/a.md': '# disk\n' },
+      session: { content: '# another graph\n', generation: 2 },
+    })
+    await expect(noteDocuments.readSource('notes/a.md')).resolves.toBe('# disk\n')
   })
 
   it('falls back to disk while the session is still loading (liveContent null)', async () => {
@@ -271,7 +281,7 @@ describe('commitSourceEdit', () => {
       merged: false,
       indexSeq: null,
     })
-    expect(session!.content()).toBe('LIVE\n')
+    expect(session!.liveContent()).toBe('LIVE\n')
     expect(noteFile.writes()).toEqual([])
   })
 
@@ -630,7 +640,7 @@ describe('commitSourceEdit', () => {
 
   it('never routes a queued edit into another graph’s same-path session', async () => {
     const firstWrite = Promise.withResolvers<void>()
-    const { noteDocuments, noteFile, openDocuments } = setup({
+    const { noteDocuments, noteFile, noteSessions } = setup({
       files: { 'notes/a.md': 'private text\n' },
       noteFile: interleaveFirstWrite(() => firstWrite.promise),
     })
@@ -644,12 +654,12 @@ describe('commitSourceEdit', () => {
       content: 'other graph\n',
       generation: 8,
     })
-    openDocuments.register({ session: nextGraph })
+    noteSessions.register({ session: nextGraph })
     firstWrite.resolve()
     await first
     await queued
     expect(nextGraph.getCalls('commitSourceEdit')).toEqual([])
-    expect(nextGraph.content()).toBe('other graph\n')
+    expect(nextGraph.liveContent()).toBe('other graph\n')
     expect(noteFile.getWrites('notes/a.md')).toEqual(['PRIVATE TEXT\n', 'PRIVATE TEXT\nmore\n'])
   })
 })
