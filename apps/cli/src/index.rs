@@ -18,19 +18,17 @@ use rusqlite::{Connection, OpenFlags};
 
 use reflect_index_schema::cjk::has_column;
 use reflect_index_schema::{
-    INDEX_FILE, LATEST_SCHEMA_VERSION, LOCAL_ONLY_FOLDERS_KEY, REFLECT_DIR,
+    INDEX_FILE, LOCAL_ONLY_FOLDERS_KEY, REFLECT_DIR, is_compatible_schema, read_user_version,
 };
 
 use crate::error::CliError;
-use crate::hash::hash_content;
 use crate::note_file::{read_note_text, walk_notes};
 
 /// A successfully-opened read-only index.
 pub struct OpenIndex {
     pub conn: Connection,
-    /// The index was written by a newer schema than this CLI knows — queries
-    /// against the stable subset are attempted, but callers should warn.
-    pub newer_schema: bool,
+    /// The index schema is too new for this CLI; callers should warn.
+    pub index_too_new: bool,
     /// The index has the `search_fts.cjk` column; one the app hasn't migrated
     /// since that migration lacks it.
     pub cjk_column: bool,
@@ -64,7 +62,7 @@ pub fn open_read_only(root: &Path) -> IndexOpen {
         return IndexOpen::Unusable(format!("could not configure the index connection: {err}"));
     }
     // First actual read — a WAL that needs recovery surfaces here, not at open.
-    let version: i64 = match conn.query_row("PRAGMA user_version", [], |row| row.get(0)) {
+    let version = match read_user_version(&conn) {
         Ok(version) => version,
         Err(err) => return IndexOpen::Unusable(format!("could not read the index: {err}")),
     };
@@ -75,9 +73,13 @@ pub fn open_read_only(root: &Path) -> IndexOpen {
         Ok(present) => present,
         Err(err) => return IndexOpen::Unusable(format!("could not read the index schema: {err}")),
     };
+    let compatible = match is_compatible_schema(&conn) {
+        Ok(compatible) => compatible,
+        Err(err) => return IndexOpen::Unusable(format!("could not read the index: {err}")),
+    };
     IndexOpen::Opened(OpenIndex {
         conn,
-        newer_schema: version > LATEST_SCHEMA_VERSION as i64,
+        index_too_new: !compatible,
         cjk_column,
     })
 }
@@ -176,7 +178,7 @@ pub fn detect_staleness(
                 }
                 if note.mtime_ms as i64 != mtime {
                     let changed = match read_note_text(&root.join(&note.rel_path)) {
-                        Ok(content) => hash_content(&content) != file_hash,
+                        Ok(content) => reflect_utils::note_hash(&content) != file_hash,
                         Err(_) => true,
                     };
                     if changed {

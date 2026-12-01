@@ -16,7 +16,12 @@ use reflect_types::{AppError, AppResult};
 use crate::session::IndexConnections;
 
 fn map_err(err: reflect_index_schema::SchemaError) -> AppError {
-    AppError::io(err.to_string())
+    match err {
+        err @ reflect_index_schema::SchemaError::TooNew { .. } => AppError::IndexTooNew {
+            message: err.to_string(),
+        },
+        err => AppError::io(err.to_string()),
+    }
 }
 
 /// The file-backed connections: a migrated writer under WAL plus a second,
@@ -34,6 +39,24 @@ impl IndexConnections for FileIndexConnections {
             .map(Some)
             .map_err(map_err)
     }
+}
+
+/// Whether SQLite reports the index file as damaged.
+pub(crate) fn is_corrupt(err: &AppError) -> bool {
+    matches!(
+        err.sqlite_code().map(|code| code & 0xff),
+        Some(rusqlite::ffi::SQLITE_CORRUPT | rusqlite::ffi::SQLITE_NOTADB)
+    )
+}
+
+/// Empties the corrupt index file in place and recreates the schema. `err` is
+/// the failure that showed the damage.
+pub(crate) fn reset_corrupt(conn: &mut Connection, err: &AppError) -> AppResult<()> {
+    tracing::warn!(
+        error = err.message(),
+        "the index file is corrupt; resetting it"
+    );
+    reflect_index_schema::reset(conn).map_err(map_err)
 }
 
 /// Opens an in-memory connection with sqlite-vec available (used by tests).

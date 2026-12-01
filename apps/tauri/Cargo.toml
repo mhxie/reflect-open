@@ -42,6 +42,7 @@ reflect-graph-io = { workspace = true }
 reflect-core = { workspace = true }
 # The on-device transport carries response bodies as base64 (`on_device_http.rs`).
 base64 = { workspace = true }
+reflect-utils = { workspace = true }
 tempfile = { workspace = true }
 sha2 = { workspace = true }
 dirs = { workspace = true }

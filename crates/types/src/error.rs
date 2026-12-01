@@ -20,6 +20,9 @@ pub enum AppError {
         /// The libgit2 error code when the failure came from `git2`.
         #[serde(skip)]
         git_code: Option<i32>,
+        /// The SQLite extended result code when the failure came from SQLite.
+        #[serde(skip)]
+        sqlite_code: Option<i32>,
     },
     /// A requested note or file does not exist.
     NotFound { message: String },
@@ -41,6 +44,8 @@ pub enum AppError {
     /// The file's content is not what its type promises (a `.pdf` that is
     /// not a PDF, has no pages, or cannot be parsed).
     Invalid { message: String },
+    /// The graph's index comes from a newer app whose schema this app cannot use.
+    IndexTooNew { message: String },
     /// Anything not covered above.
     Unknown { message: String },
 }
@@ -50,6 +55,7 @@ impl AppError {
         Self::Io {
             message: message.into(),
             git_code: None,
+            sqlite_code: None,
         }
     }
 
@@ -105,6 +111,14 @@ impl AppError {
         }
     }
 
+    /// The SQLite extended result code, when this error came from SQLite.
+    pub fn sqlite_code(&self) -> Option<i32> {
+        match self {
+            Self::Io { sqlite_code, .. } => *sqlite_code,
+            _ => None,
+        }
+    }
+
     pub fn message(&self) -> &str {
         match self {
             Self::Io { message, .. }
@@ -117,6 +131,7 @@ impl AppError {
             | Self::Unsupported { message }
             | Self::Locked { message }
             | Self::Invalid { message }
+            | Self::IndexTooNew { message }
             | Self::Unknown { message } => message,
         }
     }
@@ -159,6 +174,7 @@ impl From<git2::Error> for AppError {
         Self::Io {
             message,
             git_code: Some(err.raw_code()),
+            sqlite_code: None,
         }
     }
 }
@@ -193,6 +209,7 @@ impl From<std::io::Error> for AppError {
             Self::Io {
                 message: err.to_string(),
                 git_code: None,
+                sqlite_code: None,
             }
         }
     }
@@ -204,6 +221,10 @@ impl From<rusqlite::Error> for AppError {
         Self::Io {
             message: err.to_string(),
             git_code: None,
+            sqlite_code: match &err {
+                rusqlite::Error::SqliteFailure(failure, _) => Some(failure.extended_code),
+                _ => None,
+            },
         }
     }
 }

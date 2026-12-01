@@ -16,6 +16,7 @@ const appErrorKinds = [
   'unsupported',
   'locked',
   'invalid',
+  'indexTooNew',
   'unknown',
 ] as const
 

@@ -45,7 +45,6 @@ use rustix::fd::OwnedFd;
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags, Stat};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::io::{NoMaterialize, REFLECT_DIR, modified_ms};
 use reflect_types::AppError;
@@ -1328,7 +1327,7 @@ fn recovery_name(identity: &str) -> BeneathResult<String> {
 /// A recovery directory keyed by the exact graph-relative wire path.
 /// Callers use the indexed spelling; distinct legal paths never share copies.
 fn recovery_slot(path: &str) -> String {
-    hex(&Sha256::digest(path.as_bytes()))
+    reflect_utils::sha256_hex(path.as_bytes())
 }
 
 /// `Ok(None)` for something missing, so absence is an answer, not an error.

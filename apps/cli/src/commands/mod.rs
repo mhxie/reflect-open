@@ -49,7 +49,7 @@ fn local_only_of(
 fn open_index_for_resolution(root: &Path) -> Result<Option<OpenIndex>, CliError> {
     match open_read_only(root) {
         IndexOpen::Opened(open) => {
-            if open.newer_schema {
+            if open.index_too_new {
                 warn("the index schema is newer than this CLI — update Reflect");
             }
             Ok(Some(open))

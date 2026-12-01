@@ -67,7 +67,13 @@ export const queryKeys = {
     },
     paletteSuggestions(
       root: GraphRoot,
-      options: { text: string; dateFormat: string; weekStartDay: string; today: string },
+      options: {
+        text: string
+        dateFormat: string
+        weekStartDay: string
+        today: string
+        currentNote: string | null
+      },
     ) {
       return [
         ...this.graph(root),
@@ -76,6 +82,7 @@ export const queryKeys = {
         options.dateFormat,
         options.weekStartDay,
         options.today,
+        options.currentNote,
       ] as const
     },
     paletteSearch(root: GraphRoot, mode: PaletteSearchMode, text: string) {

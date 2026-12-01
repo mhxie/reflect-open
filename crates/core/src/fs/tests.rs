@@ -406,7 +406,7 @@ mod local_only_command_tests {
 
         let ambiguous = "---\ntitle: x\rprivate: false\n---\nsecret";
         fs::write(&bank, ambiguous).unwrap();
-        let normalized = reflect_graph_paths::normalize_line_endings(ambiguous.into());
+        let normalized = reflect_utils::normalize_line_endings(ambiguous.into());
         let merged = write_note(&session, path, "# Edited", Some(true), Some(&normalized))
             .unwrap()
             .merged

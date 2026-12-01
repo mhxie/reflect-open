@@ -10,7 +10,8 @@ use reflect_types::{
     ChatMessageRow, ChunkHash, ChunkHit, DailyNoteRow, EmbeddedChunk, GraphStats, IndexTouch,
     IndexedNote, MovedNoteAddress, NoteFileFacts, NoteId, NoteListEntry, NotePrivacy, NoteRow,
     PinnedNoteRow, RecentNoteRow, SearchHitRow, SearchRequest, TagFacet, TaskRow, TemplateEntry,
-    WikiCandidates, WikiClaimMatch, WikiKeyWinner, WikiTitleCandidate, WikiWinningAlias,
+    VisitedNote, WikiCandidates, WikiClaimMatch, WikiKeyWinner, WikiTitleCandidate,
+    WikiWinningAlias,
 };
 
 use crate::read;
@@ -80,7 +81,7 @@ impl<'a> IndexCommands<'a> {
         Ok(())
     }
 
-    /// Wipes all derived tables. Chat history stays.
+    /// Wipes all derived tables. Chat history and note visits stay.
     /// `keep_embeddings` spares the embedding tables for a rebuild that only
     /// re-derives rows.
     fn index_clear(&self, generation: u64, keep_embeddings: Option<bool>) -> AppResult<()> {
@@ -156,6 +157,14 @@ impl<'a> IndexCommands<'a> {
     fn chat_conversation_delete(&self, id: String, generation: u64) -> AppResult<()> {
         self.session
             .delete_chat_conversation(generation, &id)
+            .map(drop)
+    }
+
+    /// Records that this device opened a note. Announces nothing: no
+    /// projection row changed.
+    fn note_visit_record(&self, path: String, visited_ms: i64, generation: u64) -> AppResult<()> {
+        self.session
+            .record_visit(generation, &path, visited_ms)
             .map(drop)
     }
 
@@ -397,6 +406,11 @@ impl<'a> IndexCommands<'a> {
     /// Executes a read query that the frontend compiled with Kysely.
     fn db_query(&self, sql: String, params: Vec<Value>) -> AppResult<Vec<Map<String, Value>>> {
         self.session.query(self.read_generation, &sql, &params)
+    }
+
+    /// The notes this device opened, most recent first.
+    fn index_visited_notes(&self, limit: u32) -> AppResult<Vec<VisitedNote>> {
+        self.read(|conn| read::visits::visited_notes(conn, limit))
     }
 }
 

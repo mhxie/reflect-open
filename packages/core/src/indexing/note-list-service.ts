@@ -1,5 +1,6 @@
 import { isIsoDate } from '@reflect/utils'
 import type { Database } from '@reflect/db'
+import type { VisitedNote } from '@reflect/types'
 import { sql, type Kysely, type RawBuilder, type SqlBool } from 'kysely'
 import {
   ATTACHMENT_TYPE_EXTENSIONS,
@@ -372,6 +373,11 @@ export interface NoteListService {
    * paths would hit SQLite's bound-parameter ceiling.
    */
   listAttachmentNoteTags(): Promise<AttachmentNoteTagRow[]>
+  /**
+   * The notes this device opened, most recent first, at most `limit`. Daily
+   * notes and templates are left out.
+   */
+  listVisitedNotes(limit: number): Promise<VisitedNote[]>
 }
 
 class NoteListServiceImpl implements NoteListService {
@@ -487,6 +493,10 @@ class NoteListServiceImpl implements NoteListService {
       .groupBy('tags.tagKey')
       .orderBy('tags.tagKey')
       .execute()
+  }
+
+  async listVisitedNotes(limit: number): Promise<VisitedNote[]> {
+    return await this.#deps.database.read('index_visited_notes', { limit })
   }
 
   async listAttachmentPreviews(type: PreviewableAttachmentType): Promise<Map<string, string[]>> {

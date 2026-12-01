@@ -1,6 +1,6 @@
 //! Line-ending normalization that never changes a note's privacy verdict.
 
-use reflect_graph_paths::normalize_line_endings;
+use reflect_utils::normalize_line_endings;
 
 use crate::classify::backup_privacy;
 

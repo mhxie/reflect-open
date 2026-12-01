@@ -7,7 +7,7 @@ use reflect_index_schema::LATEST_SCHEMA_VERSION;
 use reflect_types::{
     ChatConversation, ChatMessageRow, EmbeddedChunk, IndexedAlias, IndexedClaim, IndexedEmail,
     IndexedLink, IndexedNote, IndexedTag, IndexedTask, LinkKind, MovedNoteAddress, NoteKind,
-    TagFacet,
+    TagFacet, VisitedNote,
 };
 use rusqlite::Connection;
 use sea_query::{QueryStatementWriter, SqliteQueryBuilder};
@@ -42,11 +42,13 @@ use super::read::suggest::{
     winning_aliases,
 };
 use super::read::tasks::tasks;
+use super::read::visits::visited_notes;
 use super::read::wiki::{
     address_note, claim_match, link_sources, notes_by_path_key, path_link_sources, resolve,
 };
 use super::scan::scan_reconcile;
 use super::text::fts::build_fts_match;
+use super::visit_write::record;
 use super::write::{
     apply_note, claim_tier, clear_index, move_note, prune_orphan_embeddings, touch_note,
 };
@@ -675,10 +677,12 @@ fn pinned_migration_drops_stale_note_rows_for_reindex() {
         assert_eq!(count, 0, "{table} should be wiped for the re-index");
     }
     // Bookkeeping outlives the wipe (same contract as index_clear).
-    let meta: i64 = conn
-        .query_row("SELECT count(*) FROM index_meta", [], |row| row.get(0))
+    let meta: String = conn
+        .query_row("SELECT value FROM index_meta WHERE key = 'k'", [], |row| {
+            row.get(0)
+        })
         .unwrap();
-    assert_eq!(meta, 1);
+    assert_eq!(meta, "v");
 }
 
 #[test]
@@ -1196,10 +1200,12 @@ fn kind_invariant_migration_wipes_the_projection_for_reindex() {
         assert_eq!(count, 0, "{table} should be wiped for the re-index");
     }
     // Bookkeeping outlives the wipe (same contract as index_clear).
-    let meta: i64 = conn
-        .query_row("SELECT count(*) FROM index_meta", [], |row| row.get(0))
+    let meta: String = conn
+        .query_row("SELECT value FROM index_meta WHERE key = 'k'", [], |row| {
+            row.get(0)
+        })
         .unwrap();
-    assert_eq!(meta, 1);
+    assert_eq!(meta, "v");
 
     // Every notes index came back with the recreated table.
     for index in [
@@ -1266,6 +1272,241 @@ fn open_index_at_creates_migrates_and_reopens() {
     let mut conn = open_index_at(root).expect("reopen");
     let rows = run_query(&mut conn, "SELECT count(*) AS n FROM notes", &[]).unwrap();
     assert_eq!(rows[0]["n"], Value::from(1));
+}
+
+/// Overwrites the root page of the table or index `name` in the index file
+/// under `root` with junk bytes.
+fn corrupt_root_page(root: &std::path::Path, name: &str) {
+    use std::io::{Seek, SeekFrom, Write};
+    let path = root.join(".reflect/index.sqlite");
+    let conn = open_index_at(root).expect("open");
+    let page_size: i64 = conn
+        .query_row("PRAGMA page_size", [], |row| row.get(0))
+        .unwrap();
+    let page: i64 = conn
+        .query_row(
+            "SELECT rootpage FROM sqlite_master WHERE name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .unwrap();
+    drop(conn);
+    let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.seek(SeekFrom::Start(((page - 1) * page_size) as u64))
+        .unwrap();
+    file.write_all(&vec![0xA5; page_size as usize]).unwrap();
+}
+
+#[test]
+fn clear_resets_a_corrupt_index_file() {
+    // `links_source` breaks the cascade from `notes`; `search_fts_data`
+    // breaks the FTS5 delete.
+    for damaged in ["links_source", "search_fts_data"] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        let session = IndexSession::new();
+        let generation = session
+            .open(root, LocalOnlyScope::default(), &FileIndexConnections)
+            .unwrap();
+        session
+            .apply(generation, &[note("notes/a.md", "A", vec![wiki("B")])])
+            .unwrap();
+        drop(session);
+        corrupt_root_page(root, damaged);
+
+        let session = IndexSession::new();
+        let generation = session
+            .open(root, LocalOnlyScope::default(), &FileIndexConnections)
+            .unwrap();
+        assert_eq!(
+            session.clear(generation, false).unwrap(),
+            Applied::Committed,
+            "{damaged}"
+        );
+        session
+            .apply(generation, &[note("notes/c.md", "C", vec![wiki("D")])])
+            .unwrap();
+        let reader = session.read_generation().unwrap();
+        let (integrity, notes) = session
+            .read(reader, |conn| {
+                let integrity: String =
+                    conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+                let notes: i64 =
+                    conn.query_row("SELECT count(*) FROM notes", [], |row| row.get(0))?;
+                Ok((integrity, notes))
+            })
+            .unwrap();
+        assert_eq!(integrity, "ok", "{damaged}");
+        assert_eq!(notes, 1, "{damaged}");
+    }
+}
+
+#[test]
+fn open_resets_an_index_file_with_a_damaged_header() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let session = IndexSession::new();
+    let generation = session
+        .open(root, LocalOnlyScope::default(), &FileIndexConnections)
+        .unwrap();
+    session
+        .apply(generation, &[note("notes/a.md", "A", vec![])])
+        .unwrap();
+    drop(session);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(root.join(".reflect/index.sqlite"))
+        .unwrap();
+    file.write_all(&[0xA5; 100]).unwrap();
+    drop(file);
+
+    let session = IndexSession::new();
+    let generation = session
+        .open(root, LocalOnlyScope::default(), &FileIndexConnections)
+        .unwrap();
+    let reader = session.read_generation().unwrap();
+    let notes: i64 = session
+        .read(reader, |conn| {
+            Ok(conn.query_row("SELECT count(*) FROM notes", [], |row| row.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(notes, 0);
+    session
+        .apply(generation, &[note("notes/b.md", "B", vec![])])
+        .unwrap();
+}
+
+/// A reset empties `index_meta` with the rest of the file. The record of the
+/// local-only folders is in it, and the CLI reads the record to keep those
+/// notes out of what it shows, so both resets write it again.
+#[test]
+fn a_reset_of_a_corrupt_index_keeps_the_record_of_local_only_folders() {
+    let scope = || super::LocalOnlyScope {
+        folders: Some(std::sync::Arc::new(secure_folders())),
+        grow_record: false,
+    };
+
+    // The reset that `clear` does.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let session = IndexSession::new();
+    let generation = session.open(root, scope(), &FileIndexConnections).unwrap();
+    session
+        .apply(generation, &[note("notes/a.md", "A", vec![wiki("B")])])
+        .unwrap();
+    drop(session);
+    corrupt_root_page(root, "links_source");
+    let session = IndexSession::new();
+    let generation = session.open(root, scope(), &FileIndexConnections).unwrap();
+    assert_eq!(recorded_names(root), ["secure"]);
+    assert_eq!(
+        session.clear(generation, false).unwrap(),
+        Applied::Committed
+    );
+    assert_eq!(recorded_names(root), ["secure"], "after the clear's reset");
+    drop(session);
+
+    // The reset that `repair` does.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let session = IndexSession::new();
+    let generation = session.open(root, scope(), &FileIndexConnections).unwrap();
+    session
+        .apply(generation, &[note("notes/a.md", "A", vec![wiki("B")])])
+        .unwrap();
+    drop(session);
+    corrupt_root_page(root, "links_source");
+    let session = IndexSession::new();
+    let generation = session.open(root, scope(), &FileIndexConnections).unwrap();
+    let err = session
+        .apply(generation, &[note("notes/a.md", "A2", vec![wiki("C")])])
+        .unwrap_err();
+    assert!(session.repair(generation, &err), "{err:?}");
+    assert_eq!(recorded_names(root), ["secure"], "after the repair's reset");
+
+    // A file whose `notes` table is damaged shows it in the open's pass over
+    // the local-only rows: the open resets it and records the folders.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let session = IndexSession::new();
+    let generation = session.open(root, scope(), &FileIndexConnections).unwrap();
+    session
+        .apply(generation, &[note("notes/a.md", "A", vec![])])
+        .unwrap();
+    drop(session);
+    corrupt_root_page(root, "notes");
+    let session = IndexSession::new();
+    session.open(root, scope(), &FileIndexConnections).unwrap();
+    assert_eq!(recorded_names(root), ["secure"], "after the open's reset");
+}
+
+/// While the local-only folders are unknown, a reset could not write their
+/// record again, so a corrupt file is left as it is.
+#[test]
+fn a_corrupt_index_is_not_reset_while_the_local_only_folders_are_unknown() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let known = super::LocalOnlyScope {
+        folders: Some(std::sync::Arc::new(secure_folders())),
+        grow_record: false,
+    };
+    let session = IndexSession::new();
+    let generation = session.open(root, known, &FileIndexConnections).unwrap();
+    session
+        .apply(generation, &[note("notes/a.md", "A", vec![wiki("B")])])
+        .unwrap();
+    drop(session);
+    corrupt_root_page(root, "links_source");
+
+    let unknown = super::LocalOnlyScope {
+        folders: None,
+        grow_record: true,
+    };
+    let session = IndexSession::new();
+    let generation = session.open(root, unknown, &FileIndexConnections).unwrap();
+    let err = session.clear(generation, false).unwrap_err();
+    assert!(!session.repair(generation, &err));
+    assert_eq!(recorded_names(root), ["secure"]);
+}
+
+#[test]
+fn repair_resets_a_corrupt_index_once_per_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let session = IndexSession::new();
+    let generation = session
+        .open(root, LocalOnlyScope::default(), &FileIndexConnections)
+        .unwrap();
+    session
+        .apply(generation, &[note("notes/a.md", "A", vec![])])
+        .unwrap();
+    drop(session);
+    corrupt_root_page(root, "notes");
+
+    let session = IndexSession::new();
+    let generation = session
+        .open(root, LocalOnlyScope::default(), &FileIndexConnections)
+        .unwrap();
+    let read = || {
+        let reader = session.read_generation().unwrap();
+        session.read(reader, |conn| note_row(conn, "notes/a.md"))
+    };
+    let err = read().unwrap_err();
+    assert!(!session.repair(generation + 1, &err), "another generation");
+    assert!(session.repair(generation, &err));
+    assert_eq!(read().unwrap(), None);
+    let journal_mode: String = Connection::open(root.join(".reflect/index.sqlite"))
+        .unwrap()
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(journal_mode, "wal");
+    // The repair of this open is spent; a new open allows one again.
+    assert!(!session.repair(generation, &err));
+    let generation = session
+        .open(root, LocalOnlyScope::default(), &FileIndexConnections)
+        .unwrap();
+    assert!(session.repair(generation, &err));
 }
 
 #[test]
@@ -2327,6 +2568,10 @@ fn stale_generation_writes_are_dropped_end_to_end() {
     assert_eq!(note_count(&session), Value::from(1));
     assert_eq!(session.remove(stale, "notes/a.md").unwrap(), Applied::Stale);
     assert_eq!(note_count(&session), Value::from(1));
+    assert_eq!(
+        session.record_visit(stale, "notes/a.md", 1).unwrap(),
+        Applied::Stale
+    );
     assert_eq!(
         session
             .apply(fresh, &[note("notes/b.md", "B", vec![])])
@@ -4184,5 +4429,77 @@ fn ranked_sql_applies_every_filter_and_skips_private_notes() {
                 ELSE 3 END) ASC, "score" ASC, "fn"."is_pinned" DESC, "fn"."mtime" DESC, "fn"."path" ASC
               LIMIT ?
             [String(Some("\u{1}")), String(Some("\u{2}")), String(Some("\u{1}")), String(Some("\u{2}")), String(Some("(title : \"car\"* OR body : \"car\"*) AND (title : \"trip\"* OR body : \"trip\"*)")), String(Some("\u{1}")), String(Some(" car")), String(Some(" trip")), String(Some("a")), String(Some("b")), String(Some("notes/car.md")), String(Some("notes/trip.md")), Double(Some(1.0)), Double(Some(100.0)), String(Some(" car")), String(Some(" trip")), String(Some("car trip")), String(Some("car trip")), String(Some(" car")), String(Some(" trip")), BigUnsigned(Some(20))]"#]],
+    );
+}
+
+// ---- note_visits ------------------------------------------------------------
+
+fn visited_paths(conn: &Connection) -> Vec<String> {
+    visited_notes(conn, 10)
+        .unwrap()
+        .into_iter()
+        .map(|visit| visit.path)
+        .collect()
+}
+
+#[test]
+fn visited_notes_are_newest_first_and_survive_a_rebuild() {
+    let conn = migrated();
+    apply_note(&conn, &note("notes/a.md", "A", vec![]), None).unwrap();
+    apply_note(&conn, &note("notes/b.md", "B", vec![]), None).unwrap();
+    apply_note(
+        &conn,
+        &daily_note("daily/2026-11-21.md", "2026-11-21"),
+        None,
+    )
+    .unwrap();
+    let mut template = note("templates/t.md", "T", vec![]);
+    template.kind = NoteKind::Template;
+    apply_note(&conn, &template, None).unwrap();
+    record(&conn, "notes/a.md", 1).unwrap();
+    record(&conn, "notes/b.md", 2).unwrap();
+    record(&conn, "daily/2026-11-21.md", 3).unwrap();
+    record(&conn, "templates/t.md", 4).unwrap();
+    record(&conn, "notes/deleted.md", 5).unwrap();
+    record(&conn, "notes/a.md", 6).unwrap();
+    // Daily notes, templates, and paths without a note are left out.
+    assert_eq!(visited_paths(&conn), ["notes/a.md", "notes/b.md"]);
+
+    clear_index(&conn, false).unwrap();
+    apply_note(&conn, &note("notes/a.md", "A", vec![]), None).unwrap();
+    apply_note(&conn, &note("notes/b.md", "B", vec![]), None).unwrap();
+    assert_eq!(visited_paths(&conn), ["notes/a.md", "notes/b.md"]);
+}
+
+#[test]
+fn recording_a_visit_keeps_only_the_newest_visits() {
+    let mut conn = migrated();
+    for index in 0..=200 {
+        record(&conn, &format!("notes/{index}.md"), index).unwrap();
+    }
+    let rows = run_query(
+        &mut conn,
+        "SELECT min(visited_ms) AS oldest, count(*) AS n FROM note_visits",
+        &[],
+    )
+    .unwrap();
+    assert_eq!(rows[0]["n"], Value::from(200));
+    assert_eq!(rows[0]["oldest"], Value::from(1));
+}
+
+#[test]
+fn moving_a_note_moves_its_visit() {
+    let mut conn = migrated();
+    apply_note(&conn, &note("notes/old.md", "Title", vec![]), None).unwrap();
+    record(&conn, "notes/old.md", 2).unwrap();
+    // The visit of a note that was deleted at the destination.
+    record(&conn, "notes/new.md", 1).unwrap();
+    move_in_txn(&mut conn, "notes/old.md", "notes/new.md").unwrap();
+    assert_eq!(
+        visited_notes(&conn, 10).unwrap(),
+        [VisitedNote {
+            path: "notes/new.md".to_string(),
+            title: "Title".to_string(),
+        }]
     );
 }

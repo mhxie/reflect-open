@@ -175,8 +175,8 @@ export interface IndexStoreService {
    */
   touch(entries: readonly IndexedNoteTouch[], generation: number): MaybePromise<void>
   /**
-   * Wipe all derived tables (precedes a full rebuild); `chat_*` and
-   * `index_meta` stay. `keepEmbeddings` spares the embedding tables when only
+   * Wipe all derived tables (precedes a full rebuild); `chat_*`, `note_visits`
+   * and `index_meta` stay. `keepEmbeddings` spares the embedding tables when only
    * the projection's derivation changed: their chunks are keyed by content
    * hash and stay valid.
    */

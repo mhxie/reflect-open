@@ -11,7 +11,6 @@ use std::process::{Command, Output};
 use rusqlite::params;
 use tempfile::TempDir;
 
-use reflect_cli::hash::hash_content;
 use reflect_cli::note_file::parse_note_meta;
 use reflect_cli::paths::{daily_path, today_date};
 use reflect_index::text::keys::fold_key;
@@ -63,7 +62,7 @@ impl Fixture {
                     fold_key(&meta.title),
                     daily_date,
                     i64::from(!meta.privacy.is_public()),
-                    hash_content(&content),
+                    reflect_utils::note_hash(&content),
                     note.mtime_ms as i64,
                     meta.id,
                     kind,
@@ -1272,7 +1271,7 @@ fn graph_with_local_only_note(record: Option<&str>) -> (Fixture, TempDir) {
                            is_pinned, pinned_order, file_hash, mtime, updated_at, preview)
          VALUES('finance/secure/bank.md', NULL, 'Bank', 'bank', 'note', NULL, 1, 0, NULL,
                 ?1, 1, 1, '')",
-        params![hash_content(bank)],
+        params![reflect_utils::note_hash(bank)],
     )
     .unwrap();
     conn.execute(

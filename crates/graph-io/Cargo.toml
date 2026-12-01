@@ -16,7 +16,6 @@ test-support = []
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = { workspace = true }
 tempfile = { workspace = true }
 tracing = { workspace = true }
 infer = { workspace = true }
@@ -35,6 +34,7 @@ reflect-graph-paths = { workspace = true }
 # privacy verdict.
 reflect-frontmatter = { workspace = true }
 reflect-types = { workspace = true, features = ["git2"] }
+reflect-utils = { workspace = true }
 reflect-index-schema = { workspace = true }
 
 # Directory-fd IO that never follows a symlink (`beneath.rs`): rustix for the

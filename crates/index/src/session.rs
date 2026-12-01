@@ -16,11 +16,14 @@ use reflect_types::{
 };
 
 use crate::chat_write;
+#[cfg(any(feature = "native", test))]
+use crate::connections::{is_corrupt, reset_corrupt};
 use crate::embed_write;
 use crate::query;
 use crate::scan;
 use crate::schema::IndexMeta;
 use crate::sql;
+use crate::visit_write;
 use crate::write;
 
 /// Where a session gets its connections when it opens a root.
@@ -76,6 +79,13 @@ struct WriterInner {
     root: Option<PathBuf>,
     /// The local-only folders of `root`, bound with it.
     local_only: Option<Arc<LocalOnlyFolders>>,
+    /// The open knew the graph's local-only folders (it replaced the record,
+    /// see [`LocalOnlyScope::grow_record`]). Only then may a corrupt file be
+    /// reset: the reset removes the record, and it is written again from
+    /// `local_only`.
+    local_only_known: bool,
+    /// [`IndexSession::repair`] already ran for this generation.
+    repaired: bool,
 }
 
 /// The query reader: a second, **read-only** connection under its own lock,
@@ -142,16 +152,26 @@ impl IndexSession {
         writer.conn = None;
         writer.root = None;
         writer.local_only = None;
+        writer.local_only_known = false;
+        writer.repaired = false;
         {
             let mut reader = self.lock_reader()?;
             reader.conn = None;
         }
         let mut conn = connections.open_writer(root)?;
-        sync_local_only(
-            &mut conn,
-            local_only.folders.as_deref(),
-            !local_only.grow_record,
-        )?;
+        let folders = local_only.folders.as_deref();
+        let known = !local_only.grow_record;
+        match sync_local_only(&mut conn, folders, known) {
+            // The pass over the local-only rows is the first statement that
+            // reads `notes`, so a damaged file can show here, after the open
+            // migrated it without a fault.
+            #[cfg(any(feature = "native", test))]
+            Err(err) if known && is_corrupt(&err) => {
+                reset_corrupt(&mut conn, &err)?;
+                sync_local_only(&mut conn, folders, known)?;
+            }
+            result => result?,
+        }
         writer.conn = Some(conn);
         let mut reader = self.lock_reader()?;
         let read_conn = match connections.open_reader(root) {
@@ -170,6 +190,7 @@ impl IndexSession {
         reader.generation = writer.generation;
         writer.root = Some(root.to_path_buf());
         writer.local_only = local_only.folders;
+        writer.local_only_known = known;
         Ok(writer.generation)
     }
 
@@ -401,14 +422,39 @@ impl IndexSession {
     }
 
     /// Wipe all derived tables (the TS layer then re-applies every note). The
-    /// `chat_*` tables are deliberately untouched: chat history is durable,
-    /// not a rebuildable projection. `keep_embeddings` spares the embedding
-    /// tables for a rebuild that only re-derives rows (see
-    /// `write::clear_index`).
+    /// `chat_*` and `note_visits` tables are deliberately untouched: they are
+    /// durable, not a rebuildable projection. `keep_embeddings` spares the
+    /// embedding tables for a rebuild that only re-derives rows (see
+    /// `write::clear_index`). A corrupt file is reset to an empty index
+    /// instead, and the durable tables and the embeddings are lost with it.
     pub fn clear(&self, generation: u64, keep_embeddings: bool) -> AppResult<Applied> {
-        Self::applied(self.write(generation, |conn, _| {
-            write::clear_index(conn, keep_embeddings)
-        }))
+        let mut writer = self.lock_writer()?;
+        if writer.generation != generation {
+            return Ok(Applied::Stale);
+        }
+        let conn = writer.conn.as_mut().ok_or_else(AppError::no_graph)?;
+        match write::clear_index(conn, keep_embeddings) {
+            #[cfg(any(feature = "native", test))]
+            Err(err) if is_corrupt(&err) => Self::reset_corrupt_writer(&mut writer, &err)?,
+            result => result?,
+        }
+        Ok(Applied::Committed)
+    }
+
+    /// Empties the corrupt index file of the open session, then records the
+    /// session's local-only folders in the new index. The reset removes the
+    /// record with everything else, and the CLI reads it to keep those notes
+    /// out of what it shows. While the folders are unknown the record cannot
+    /// be written again, so the file is left as it is and `err` comes back.
+    #[cfg(any(feature = "native", test))]
+    fn reset_corrupt_writer(writer: &mut WriterInner, err: &AppError) -> AppResult<()> {
+        if !writer.local_only_known {
+            return Err(err.clone());
+        }
+        let local_only = writer.local_only.clone();
+        let conn = writer.conn.as_mut().ok_or_else(AppError::no_graph)?;
+        reset_corrupt(conn, err)?;
+        sync_local_only(conn, local_only.as_deref(), true)
     }
 
     /// After a rebuild that kept embeddings, drop the ones whose note is
@@ -418,6 +464,39 @@ impl IndexSession {
         self.write(generation, |conn, _| {
             write::prune_orphan_embeddings(conn, keep)
         })
+    }
+
+    /// Resets the index file of `generation` after `err` showed that it is
+    /// corrupt. It tries at most once per [`open`], even when the reset fails:
+    /// a repair never starts another open, so a file that stays corrupt cannot
+    /// cycle through reset and rebuild. Returns whether it tried: a reset that
+    /// fails part way can still leave an empty file, which needs a rebuild.
+    /// It does not try while the local-only folders are unknown.
+    ///
+    /// [`open`]: IndexSession::open
+    #[cfg(any(feature = "native", test))]
+    pub fn repair(&self, generation: u64, err: &AppError) -> bool {
+        let Ok(mut writer) = self.lock_writer() else {
+            return false;
+        };
+        if writer.generation != generation
+            || writer.repaired
+            || !writer.local_only_known
+            || !is_corrupt(err)
+        {
+            return false;
+        }
+        writer.repaired = true;
+        if writer.conn.is_none() {
+            return false;
+        }
+        if let Err(reset_err) = Self::reset_corrupt_writer(&mut writer, err) {
+            tracing::error!(
+                error = reset_err.message(),
+                "resetting the corrupt index file failed"
+            );
+        }
+        true
     }
 
     /// Upsert one chat message and its conversation row in a single
@@ -441,6 +520,16 @@ impl IndexSession {
     pub fn delete_chat_conversation(&self, generation: u64, id: &str) -> AppResult<Applied> {
         Self::applied(self.write(generation, |conn, _| {
             chat_write::delete_conversation(conn, id)
+        }))
+    }
+
+    /// Record that this device opened the note at `path` at `visited_ms`.
+    pub fn record_visit(&self, generation: u64, path: &str, visited_ms: i64) -> AppResult<Applied> {
+        Self::applied(self.write(generation, |conn, _| {
+            let tx = conn.transaction()?;
+            visit_write::record(&tx, path, visited_ms)?;
+            tx.commit()?;
+            Ok(())
         }))
     }
 

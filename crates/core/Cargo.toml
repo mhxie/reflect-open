@@ -89,4 +89,6 @@ reflect-graph-io = { workspace = true, features = ["test-support"] }
 # session refuses to write, and read the schema's table names.
 rusqlite = { workspace = true }
 reflect-index-schema = { workspace = true, features = ["default"] }
+# A file test compares against the plain line-ending normalization.
+reflect-utils = { workspace = true }
 tokio = { workspace = true, features = ["time"] }

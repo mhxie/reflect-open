@@ -10,6 +10,7 @@ import { requestNoteMenu } from '@/editor/status/note-menu-request.ts'
 import { toggleKeepNoteAudio } from '@/lib/note-podcast-toast.ts'
 import { toggleNotePrivate } from '@/lib/note-privacy-toast.ts'
 import { usePodcastPlayer } from '@/providers/podcast-player-provider.tsx'
+import { printNote } from '@/lib/print-note.ts'
 import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
 import { useCommandHandler } from './use-commands.ts'
 
@@ -117,6 +118,15 @@ export function useNoteCommands(path: string | null): void {
       ? undefined
       : async () => {
           await toggleKeepNoteAudio(services.noteActions, path)
+        },
+  )
+  // In the daily stream `path` is the focused day, so only that day prints.
+  useCommandHandler(
+    'note.print',
+    path === null
+      ? undefined
+      : () => {
+          printNote(path)
         },
   )
 }

@@ -53,7 +53,7 @@ fn lexical_hits(
     limit: usize,
 ) -> Result<(bool, Vec<SearchHit>, Option<LocalOnlyFolders>), CliError> {
     let opened = open_index(graph)?;
-    if opened.newer_schema {
+    if opened.index_too_new {
         warn("the index schema is newer than this CLI — update Reflect");
     }
 

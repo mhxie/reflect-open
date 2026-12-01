@@ -330,7 +330,11 @@ export function NotePaneComponent({
         <WikiBreadcrumb path={shownPath} className="mb-1" />
         <KnowledgeLevelLabel path={shownPath} className="mb-2 block" />
         <ProtectedNoteView content={snapshot.initialContent} />
-        {showBacklinks ? <BacklinksPanel path={shownPath} /> : null}
+        {showBacklinks ? (
+          <div className="print:hidden">
+            <BacklinksPanel path={shownPath} />
+          </div>
+        ) : null}
       </div>
     )
   }
@@ -362,7 +366,7 @@ export function NotePaneComponent({
       />
 
       {showBacklinks ? (
-        <div className={gutterClassName}>
+        <div className={cn(gutterClassName, 'print:hidden')}>
           <BacklinksPanel path={shownPath} />
         </div>
       ) : null}

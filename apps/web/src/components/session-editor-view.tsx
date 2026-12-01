@@ -350,7 +350,8 @@ export function SessionEditorView({
 
   return (
     <>
-      <div className={gutterClassName}>
+      {/* App feedback, not note content: kept off paper. */}
+      <div className={cn(gutterClassName, 'print:hidden')}>
         <WikiBreadcrumb path={path} className="mb-1" />
         <KnowledgeLevelLabel path={path} className="mb-2 block" />
         {localOnly ? <LocalOnlyNotice editable className="mb-3" /> : null}

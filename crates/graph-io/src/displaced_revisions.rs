@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use crate::hash::sha256_hex;
+use reflect_utils::sha256_hex;
 
 /// Per graph root: each displaced path and the fingerprints of the revisions
 /// moved away from it.

@@ -58,6 +58,8 @@ export type AppError =
    *  not a PDF, has no pages, or cannot be parsed).
    */
   | { kind: 'invalid'; message: string }
+  /**  The graph's index comes from a newer app whose schema this app cannot use. */
+  | { kind: 'indexTooNew'; message: string }
   /**  Anything not covered above. */
   | { kind: 'unknown'; message: string }
 
@@ -1097,6 +1099,14 @@ export type Commands = {
     }
     result: null
   }
+  note_visit_record: {
+    args: {
+      path: string
+      visitedMs: number
+      generation: number
+    }
+    result: null
+  }
   embed_apply: {
     args: {
       path: string
@@ -1357,6 +1367,12 @@ export type Commands = {
       conversationId: string
     }
     result: ChatMessageRow[]
+  }
+  index_visited_notes: {
+    args: {
+      limit: number
+    }
+    result: VisitedNote[]
   }
   skill_status: {
     args: Record<string, never>
@@ -2840,6 +2856,12 @@ export type VaultScanStats = {
   skipped: number
 }
 
+/**  One note this device opened, for the palette's Recent list. */
+export type VisitedNote = {
+  path: string
+  title: string
+}
+
 /**  `plugin:web-auth|start` result. */
 export type WebAuthCallback = {
   /**  The callback URL; none when the user cancels. */
@@ -2951,6 +2973,7 @@ export type IndexWriteCommand =
   | 'index_meta_set'
   | 'chat_message_save'
   | 'chat_conversation_delete'
+  | 'note_visit_record'
   | 'embed_apply'
   | 'embed_prepare_index'
   | 'embed_remove'
@@ -2998,3 +3021,4 @@ export type IndexReadCommand =
   | 'index_daily_notes'
   | 'chat_conversations'
   | 'chat_messages'
+  | 'index_visited_notes'

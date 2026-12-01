@@ -22,7 +22,6 @@ pub mod app_search;
 pub mod commands;
 pub mod error;
 pub mod graph;
-pub mod hash;
 pub mod index;
 pub mod local_only_settings;
 pub mod note_file;

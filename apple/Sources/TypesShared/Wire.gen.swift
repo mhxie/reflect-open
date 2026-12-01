@@ -61,6 +61,7 @@ public enum AppError: Sendable, Equatable {
     case unsupported(AppErrorUnsupportedData)
     case locked(AppErrorLockedData)
     case invalid(AppErrorInvalidData)
+    case indexTooNew(AppErrorIndextoonewData)
     case unknown(AppErrorUnknownData)
 }
 public struct AppErrorIoData: Codable, Sendable, Equatable {
@@ -143,6 +144,14 @@ public struct AppErrorInvalidData: Codable, Sendable, Equatable {
     }
 }
 
+public struct AppErrorIndextoonewData: Codable, Sendable, Equatable {
+    public let message: String
+
+    public init(message: String) {
+        self.message = message
+    }
+}
+
 public struct AppErrorUnknownData: Codable, Sendable, Equatable {
     public let message: String
 
@@ -195,6 +204,9 @@ extension AppError: Codable {
         case "invalid":
             let messageValue = try container.decode(String.self, forKey: CodingKeys("message"))
             self = .invalid(AppErrorInvalidData(message: messageValue))
+        case "indexTooNew":
+            let messageValue = try container.decode(String.self, forKey: CodingKeys("message"))
+            self = .indexTooNew(AppErrorIndextoonewData(message: messageValue))
         case "unknown":
             let messageValue = try container.decode(String.self, forKey: CodingKeys("message"))
             self = .unknown(AppErrorUnknownData(message: messageValue))
@@ -235,6 +247,9 @@ extension AppError: Codable {
             try container.encode(data.message, forKey: CodingKeys("message"))
         case .invalid(let data):
             try container.encode("invalid", forKey: CodingKeys("kind"))
+            try container.encode(data.message, forKey: CodingKeys("message"))
+        case .indexTooNew(let data):
+            try container.encode("indexTooNew", forKey: CodingKeys("kind"))
             try container.encode(data.message, forKey: CodingKeys("message"))
         case .unknown(let data):
             try container.encode("unknown", forKey: CodingKeys("kind"))
@@ -5476,6 +5491,34 @@ public struct VaultScanStats: Codable, Sendable, Equatable {
         try container.encode(notes, forKey: .notes)
         try container.encode(attachments, forKey: .attachments)
         try container.encode(skipped, forKey: .skipped)
+    }
+}
+
+/// One note this device opened, for the palette's Recent list.
+public struct VisitedNote: Codable, Sendable, Equatable {
+    public let path: String
+    public let title: String
+
+    private enum CodingKeys: String, CodingKey {
+        case path = "path"
+        case title = "title"
+    }
+
+    public init(path: String, title: String) {
+        self.path = path
+        self.title = title
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.path = try container.decode(String.self, forKey: .path)
+        self.title = try container.decode(String.self, forKey: .title)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(path, forKey: .path)
+        try container.encode(title, forKey: .title)
     }
 }
 

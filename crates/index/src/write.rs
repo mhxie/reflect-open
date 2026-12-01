@@ -260,6 +260,11 @@ pub(super) fn move_note(
         .execute(params![from, to])?;
     conn.prepare_cached("UPDATE search_fts SET path = ?2 WHERE path = ?1")?
         .execute(params![from, to])?;
+    // A visit of a note deleted at `to` would collide with the moved visit.
+    conn.prepare_cached("DELETE FROM note_visits WHERE path = ?1")?
+        .execute(params![to])?;
+    conn.prepare_cached("UPDATE note_visits SET path = ?2 WHERE path = ?1")?
+        .execute(params![from, to])?;
     Ok(())
 }
 

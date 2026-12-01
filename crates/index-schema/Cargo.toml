@@ -1,6 +1,6 @@
 [package]
 name = "reflect-index-schema"
-version = "0.1.0"
+version = "0.0.0"
 description = "Shared schema + migrations for the graph's SQLite index projection"
 authors.workspace = true
 edition.workspace = true
@@ -17,6 +17,7 @@ vec = ["dep:sqlite-vec", "dep:sqlite-wasm-vec"]
 [dependencies]
 rusqlite = { workspace = true }
 rusqlite_migration = { workspace = true }
+tracing = { workspace = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 sqlite-vec = { workspace = true, optional = true }
