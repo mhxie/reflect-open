@@ -34,7 +34,7 @@ async function renderNote(path: string, content: string) {
       let shown: { from: NoteSessionSnapshot; to: NoteSessionSnapshot } | null = null
       vi.spyOn(session, 'get').mockImplementation(() => {
         const from = get()
-        if (from.status !== 'ready' || !from.initialContent.includes('Unsupported body.')) {
+        if (from.status !== 'ready' || !from.loadedContent.includes('Unsupported body.')) {
           return from
         }
         // One object per snapshot: a store's `get` answers the same value until it changes.

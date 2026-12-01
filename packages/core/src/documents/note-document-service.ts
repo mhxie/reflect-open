@@ -11,6 +11,7 @@ import {
 import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
 import type { LoggerService } from '../ports/logger-service.ts'
 import { splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
+import type { LinkedDailyNoteService } from './linked-daily-note-service.ts'
 import { frontmatterPatchToYaml, type FrontmatterPatch } from './note-session-frontmatter.ts'
 import type {
   NoteSessionCommit,
@@ -161,6 +162,7 @@ export interface NoteDocumentServiceDeps {
   readonly noteFile: WritableNoteFileService
   readonly graphSession: GraphSessionSource
   readonly indexLifecycle: IndexLifecycleService
+  readonly linkedDailyNotes: LinkedDailyNoteService
   readonly logger: LoggerService
 }
 
@@ -309,7 +311,7 @@ class NoteDocumentServiceImpl implements NoteDocumentService {
     generation: number,
     createIfMissing: boolean,
   ): Promise<NoteCommitResult> {
-    const { noteFile } = this.#deps
+    const { noteFile, linkedDailyNotes } = this.#deps
     let source = await this.#readForEdit(path, createIfMissing, generation)
     const existed = source !== null
     for (let attempt = 0; attempt < COMMIT_ATTEMPT_LIMIT; attempt += 1) {
@@ -349,6 +351,7 @@ class NoteDocumentServiceImpl implements NoteDocumentService {
           { content, hash: written.hash },
           written.modifiedMs,
         )
+        void linkedDailyNotes.ensureDailyNotesLinkedFrom(path, content, generation)
         return { content, revision: written.hash, merged: false, indexSeq }
       }
       source = { content: written.merged, hash: written.hash }

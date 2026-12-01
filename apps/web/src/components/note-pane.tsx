@@ -145,7 +145,7 @@ export function NotePaneComponent({
   })
   const editorContent =
     snapshot.status === 'ready' && !snapshot.protected && !shownReadOnly
-      ? snapshot.initialContent
+      ? snapshot.loadedContent
       : null
   // A privacy change must never remount a session's already-visible editor.
   const [shownEpoch, setShownEpoch] = useState<number | null>(null)
@@ -180,7 +180,7 @@ export function NotePaneComponent({
     generation !== null && (previewOnly || snapshot.protected)
       ? { generation, path: shownPath }
       : null,
-    snapshot.status === 'ready' ? snapshot.initialContent : null,
+    snapshot.status === 'ready' ? snapshot.loadedContent : null,
     deriveNoteState(localOnlyFolders, {
       path: shownPath,
       isPrivate: privateNote,
@@ -192,7 +192,7 @@ export function NotePaneComponent({
   const revealInPreview = useCallback(
     (fragment: string): void => {
       if (paneRef.current === null) return
-      const found = revealPreviewHeading(paneRef.current, snapshot.initialContent, fragment)
+      const found = revealPreviewHeading(paneRef.current, snapshot.loadedContent, fragment)
       if (!found && wikiClaimId(fragment) !== null) {
         toast.add({
           type: 'error',
@@ -200,7 +200,7 @@ export function NotePaneComponent({
         })
       }
     },
-    [snapshot.initialContent],
+    [snapshot.loadedContent],
   )
   const revealedKeyRef = useRef<number | null>(null)
   useEffect(() => {
@@ -250,8 +250,8 @@ export function NotePaneComponent({
 
   if (previewOnly) {
     const body = snapshot.protected
-      ? splitFrontmatter(snapshot.initialContent).body
-      : snapshot.initialContent
+      ? splitFrontmatter(snapshot.loadedContent).body
+      : snapshot.loadedContent
     return (
       <div
         ref={paneRef}
@@ -287,7 +287,7 @@ export function NotePaneComponent({
       <div ref={paneRef} className={cn(gutterClassName, className)}>
         <WikiBreadcrumb path={shownPath} className="mb-1" />
         <KnowledgeLevelLabel path={shownPath} className="mb-2 block" />
-        <ProtectedNoteView content={snapshot.initialContent} />
+        <ProtectedNoteView content={snapshot.loadedContent} />
         {showBacklinks ? (
           <div className="print:hidden">
             <BacklinksPanel path={shownPath} />

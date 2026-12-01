@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLocalOnlyFolders } from '../graph/local-only.ts'
 import { createTestClockService, type TestClockService } from '../testing/clock.ts'
-import { createTestNoteDocumentService } from '../testing/documents.ts'
+import {
+  createTestLinkedDailyNoteService,
+  createTestNoteDocumentService,
+} from '../testing/documents.ts'
 import { createTestFileChangeService, type TestFileChangeService } from '../testing/file-change.ts'
 import {
   createTestNoteCreationService,
@@ -27,6 +30,8 @@ let noteFile: TestNoteFileService
 let coordinators: Array<{ path: string; log: string[]; origins: string[] }>
 let noteSessions: NoteSessionService
 let graph: TestGraphSessionService<never>
+/** The paths whose saved text was searched for links to days without a note. */
+let linkedFrom: string[]
 
 /**
  * A session service over `files` in the open graph `openGraph` (generation 1
@@ -49,6 +54,13 @@ function setup(files: Record<string, string>, openGraph: TestOpenGraph = {}): vo
     graphSession: graph,
     fileChanges,
     noteCreation: createTestNoteCreationService(),
+    linkedDailyNotes: {
+      ...createTestLinkedDailyNoteService(),
+      ensureDailyNotesLinkedFrom: (path) => {
+        linkedFrom.push(path)
+        return Promise.resolve()
+      },
+    },
     createCoordinator: (path): SessionCoordinator => {
       const coordinator = { path, log: [] as string[], origins: [] as string[] }
       coordinators.push(coordinator)
@@ -91,6 +103,7 @@ beforeEach(() => {
   clock = createTestClockService()
   fileChanges = createTestFileChangeService()
   coordinators = []
+  linkedFrom = []
   setup({ [PATH]: '# A\n' })
 })
 
@@ -634,6 +647,20 @@ describe('local-only folders', () => {
     expect(daily.get().status).toBe('error')
     expect(untitled.get().status).toBe('error')
     expect(noteFile.writes()).toEqual([])
+  })
+
+  it('makes no daily note for the days a local-only note links to', async () => {
+    setup({ [EDITABLE]: '# A\n', [PATH]: '# A\n' }, LOCAL_ONLY)
+    const local = noteSessions.sessionFor(EDITABLE)
+    const synced = noteSessions.sessionFor(PATH)
+    await Promise.all([observe(local), observe(synced)])
+
+    local.editorChanged('# A\n\n[[2026-12-01]]\n')
+    synced.editorChanged('# A\n\n[[2026-12-01]]\n')
+    await noteSessions.flushAll()
+
+    expect(noteFile.files().get(EDITABLE)).toBe('# A\n\n[[2026-12-01]]\n')
+    expect(linkedFrom).toEqual([PATH])
   })
 
   it('never writes a note in a read-only folder, whatever asks', async () => {

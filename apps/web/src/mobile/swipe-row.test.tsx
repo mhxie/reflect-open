@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mouse } from 'vitest-browser-commands/playwright'
 import { createTestSystemPreferencesService } from '@reflect/app/testing'
 import { act } from '@/test-utils/act.ts'
 import { pointer } from '@/test-utils/swipe.ts'
@@ -145,6 +146,39 @@ describe('SwipeRow', () => {
     await vi.waitFor(() => expect(scroller.scrollLeft).toBe(0))
   })
 
+  it('keeps its position during a mouse drag, and applies the change once the press ends', async () => {
+    const view = await mount(<Harness initiallyRevealed />)
+    const scroller = getScroller(view.getByText('Row').element())
+    const box = scroller.getBoundingClientRect()
+
+    // Dragging an open row further open moves nothing, so no settle report follows.
+    await mouse.move(box.left + 200, box.top + 10)
+    await mouse.down()
+    await mouse.move(box.left + 150, box.top + 10, { steps: 5 })
+    await toggle(view)
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Delete' }).query()).toBeNull())
+    expect(scroller.scrollLeft).toBe(ACTION_WIDTH)
+
+    await mouse.up()
+    await vi.waitFor(() => expect(scroller.scrollLeft).toBe(0))
+  })
+
+  it('lets a later swipe close the row after a press moved it to a held placement', async () => {
+    const view = await mount(<Harness />)
+    const scroller = getScroller(view.getByText('Row').element())
+
+    // The row opens during a press, and the finger opens it too.
+    await touch(scroller, 'start')
+    await toggle(view)
+    await scrollElement({ element: scroller, left: ACTION_WIDTH, touch: true })
+    await expect.element(view.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+
+    // A later swipe closes it.
+    await scrollElement({ element: scroller, left: 0, touch: true })
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Delete' }).query()).toBeNull())
+    expect(scroller.scrollLeft).toBe(0)
+  })
+
   it('snaps a scroll that stops past halfway to the open position', async () => {
     const view = await mount(<Harness />)
     const scroller = getScroller(view.getByText('Row').element())
@@ -154,29 +188,33 @@ describe('SwipeRow', () => {
     await vi.waitFor(() => expect(scroller.scrollLeft).toBe(ACTION_WIDTH))
   })
 
-  it('marks the row active from a pointer down until it settles closed', async () => {
+  it('marks the row active on its first scroll until it settles closed', async () => {
     const view = await mount(<Harness />)
     const scroller = getScroller(view.getByText('Row').element())
     expect(scroller).not.toHaveAttribute('data-active')
+    let activeOnFirstScroll: boolean | undefined
+    scroller.addEventListener(
+      'scroll',
+      () => {
+        activeOnFirstScroll = scroller.hasAttribute('data-active')
+      },
+      { once: true },
+    )
 
-    await pointer(view.getByText('Row').element(), 'pointerdown', 10, 10)
-    expect(scroller).toHaveAttribute('data-active')
+    await scrollElement({ element: scroller, left: ACTION_WIDTH })
+    expect(activeOnFirstScroll).toBe(true)
 
-    await scrollElement({ element: scroller, left: ACTION_WIDTH, touch: true })
-    await expect.element(view.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
-    expect(scroller).toHaveAttribute('data-active')
-
-    await scrollElement({ element: scroller, left: 0, touch: true })
+    await scrollElement({ element: scroller, left: 0 })
     await vi.waitFor(() => expect(scroller).not.toHaveAttribute('data-active'))
   })
 
-  it('clears the active mark when a finger lifts from a closed row', async () => {
+  it('leaves a tapped row inactive', async () => {
     const view = await mount(<Harness />)
     const scroller = getScroller(view.getByText('Row').element())
 
     await pointer(view.getByText('Row').element(), 'pointerdown', 10, 10)
     await touch(scroller, 'start')
-    expect(scroller).toHaveAttribute('data-active')
+    expect(scroller).not.toHaveAttribute('data-active')
     await touch(scroller, 'end')
 
     expect(scroller).not.toHaveAttribute('data-active')
@@ -187,6 +225,16 @@ describe('SwipeRow', () => {
 
     await pointer(view.getByText('Row').element(), 'pointerdown', 10, 10)
 
+    expect(onBeginInteraction).toHaveBeenCalledOnce()
+  })
+
+  it('reports the start of a horizontal wheel, and not of a vertical one', async () => {
+    const view = await mount(<Harness />)
+    const scroller = getScroller(view.getByText('Row').element())
+
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaX: 0, deltaY: 20 }))
+    expect(onBeginInteraction).not.toHaveBeenCalled()
+    scroller.dispatchEvent(new WheelEvent('wheel', { deltaX: 20, deltaY: 2 }))
     expect(onBeginInteraction).toHaveBeenCalledOnce()
   })
 })

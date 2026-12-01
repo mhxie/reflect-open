@@ -4,7 +4,7 @@ import {
   createNoteDocumentService,
   type NoteDocumentService,
 } from '../documents/note-document-service.ts'
-import { createTestNoteSessionService } from './documents.ts'
+import { createTestNoteSessionService, createTestLinkedDailyNoteService } from './documents.ts'
 import { createGraphSession, type GraphSession } from '../graph/graph-session.ts'
 import type { LocalOnlyFolders } from '../graph/local-only.ts'
 import type { DatabaseService } from '../indexing/database-service.ts'
@@ -216,6 +216,7 @@ export class TaskHarness {
       noteFile: steppedFiles,
       graphSession,
       indexLifecycle: this.index,
+      linkedDailyNotes: createTestLinkedDailyNoteService(),
       logger,
     })
     this.progress = createTestProgressPort()

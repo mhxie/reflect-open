@@ -19,7 +19,7 @@ interface SwipeRowProps {
   onClose: () => void
   /**
    * Fires on every primary pointer down, before any scroll starts, so a tap
-   * triggers it too.
+   * triggers it too, and on every horizontal wheel event.
    */
   onBeginInteraction: () => void
   /**
@@ -58,10 +58,14 @@ export function SwipeRow({
   const scrollerRef = useRef<HTMLDivElement>(null)
   const watchRef = useRef<ScrollSettleWatch | null>(null)
   const positionedRef = useRef(false)
-  // Where the row was when a finger held back a placement, or `null`.
+  // Where the row was when a press held back a placement, or `null`.
   const heldAtRef = useRef<number | null>(null)
-  // Bumped when a still finger lifts, so the placement below runs again.
+  // Bumped when a press ends without moving the row, so the placement reruns.
   const [lifts, setLifts] = useState(0)
+
+  const beginInteraction = useEffectEvent(() => {
+    onBeginInteraction()
+  })
 
   const reportSettled = useEffectEvent((scroller: HTMLElement) => {
     const open = scroller.scrollLeft >= getOpenLeft(scroller) / 2
@@ -78,32 +82,54 @@ export function SwipeRow({
       return
     }
     const controller = new AbortController()
-    // Ends the swipe styles once the row rests closed.
-    const deactivateIfClosed = (): void => {
-      if (Math.round(scroller.scrollLeft) === 0) {
-        delete scroller.dataset.active
+    // Any horizontal scroll (finger, trackpad, keyboard) turns on the swipe
+    // styles in `swipe-row.css`.
+    scroller.addEventListener(
+      'scroll',
+      () => {
+        scroller.dataset.active = ''
+      },
+      { passive: true, signal: controller.signal },
+    )
+    // A horizontal trackpad swipe starts an interaction like a press does.
+    scroller.addEventListener(
+      'wheel',
+      (event) => {
+        if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+          beginInteraction()
+        }
+      },
+      { passive: true, signal: controller.signal },
+    )
+    // A row that rests where a press held back a placement runs that
+    // placement again. Returns whether it did.
+    const placeHeld = (): boolean => {
+      if (heldAtRef.current !== scroller.scrollLeft) {
+        return false
       }
+      setLifts((count) => count + 1)
+      return true
     }
     watchRef.current = watchScrollSettle({
       element: scroller,
       onSettle: () => {
-        deactivateIfClosed()
-        reportSettled(scroller)
+        // Ends the swipe styles once the row rests closed.
+        if (Math.round(scroller.scrollLeft) === 0) {
+          delete scroller.dataset.active
+        }
+        // A settle report can still be waiting from a scroll before the press.
+        // When the press did not move the row, the held placement wins.
+        const held = placeHeld()
+        // The settle ends the press, so its held position never applies to a
+        // later scroll.
+        heldAtRef.current = null
+        if (!held) {
+          reportSettled(scroller)
+        }
       },
-      signal: controller.signal,
-    })
-    // A finger that lifts without moving the row leaves no settle report, so
-    // the placement it held back runs again. These listeners run after the
-    // watch's own, so `isTouching` is already up to date.
-    const placeHeld = (): void => {
-      deactivateIfClosed()
-      if (heldAtRef.current === scroller.scrollLeft) {
-        setLifts((count) => count + 1)
-      }
-    }
-    scroller.addEventListener('touchend', placeHeld, { passive: true, signal: controller.signal })
-    scroller.addEventListener('touchcancel', placeHeld, {
-      passive: true,
+      // A press that ends without moving the row usually leaves no settle
+      // report, so the placement it held back runs again.
+      onPressEnd: placeHeld,
       signal: controller.signal,
     })
     return () => {
@@ -112,7 +138,7 @@ export function SwipeRow({
     }
   }, [])
 
-  // A finger on the row owns its position; the settle report reconciles later.
+  // A press on the row owns its position; the settle report reconciles later.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
     if (scroller === null) {
@@ -140,8 +166,6 @@ export function SwipeRow({
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>): void => {
       if (event.isPrimary) {
-        // Turns on the swipe styles in `swipe-row.css`.
-        event.currentTarget.dataset.active = ''
         onBeginInteraction()
       }
     },
@@ -159,7 +183,7 @@ export function SwipeRow({
     >
       <div
         className={cn(
-          // The edge shadow lies past the trailing edge, so it shows only on a moved row.
+          // The edge shadow lies past both side edges, so it shows only on a moved row.
           'swipe-row-surface relative z-10 w-full flex-none snap-start shadow-edge',
           surfaceClassName,
         )}

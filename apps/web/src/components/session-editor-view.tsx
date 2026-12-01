@@ -140,7 +140,7 @@ export function SessionEditorView({
 }: SessionEditorViewProps): ReactElement {
   // `adoptedContent` follows loads and adopted file changes, not typing.
   const {
-    initialContent: adoptedContent,
+    loadedContent: adoptedContent,
     error: saveError,
     saveBlocked,
     recovery,

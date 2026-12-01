@@ -5,7 +5,10 @@ import { createTestIndexLifecycleService } from '../testing/index-lifecycle.ts'
 import { createNoteDocumentService } from '../documents/note-document-service.ts'
 import { createNoteRowService } from '../documents/note-row-service.ts'
 import type { NoteSession } from '../documents/note-session-types.ts'
-import { createTestNoteSessionService } from '../testing/documents.ts'
+import {
+  createTestNoteSessionService,
+  createTestLinkedDailyNoteService,
+} from '../testing/documents.ts'
 import { noteBodyHash } from '../markdown/body-hash.ts'
 import { upsertFrontmatter } from '../markdown/frontmatter.ts'
 import { createPrivacyService } from '../privacy/privacy-service.ts'
@@ -103,6 +106,7 @@ function setup(options?: SetupOptions) {
       noteFile,
       graphSession: createTestGraphSessionService({ graph: { generation: 3 } }),
       indexLifecycle: createTestIndexLifecycleService(),
+      linkedDailyNotes: createTestLinkedDailyNoteService(),
       logger: createTestLoggerService(),
     }),
     noteRows,
