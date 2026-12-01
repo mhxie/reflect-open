@@ -45,7 +45,10 @@ No audio touches a Reflect server, because there isn't one.
   (`packages/core/src/audio/audio-memo-transcription-service.ts`) writes a
   transcript note, resolves or creates the `Audio memos` category note, and
   backlinks both from the daily note under `## [[Audio memos]]`. Pending
-  memos retry in the background.
+  memos retry in the background. A failed segment does not hold back other
+  memos: it is retried by the first pass after one hour, and its third failure becomes a
+  failure line in the note. Settings lists the failed memos, each with a
+  Retry that attempts the failed segments again at once.
 - **On-device engine (macOS).** Settings → Audio memos can switch the engine
   to *On this Mac*: Qwen3-ASR on Metal through candle
   (`apps/desktop/src-tauri/src/local_transcription/`), reads each segment in
@@ -58,9 +61,7 @@ No audio touches a Reflect server, because there isn't one.
   through AudioToolbox's ExtAudioFile. A file that isn't decodable audio gets
   one failure line rather than a retry every pass. The model downloads on demand from
   Hugging Face into the same cache the embedding model uses, verified against
-  its SHA-256. A downloaded model is pinned: a daily check offers newer weights
-  (toast, plus Update and Skip This Version in Settings) and never installs
-  them on its own. The engines share one seam (`SegmentTranscriber` in
+  its SHA-256. The engines share one seam (`SegmentTranscriber` in
   `@reflect/core`), and the spoken-language setting reaches both. The
   on-device engine is fully offline: its transcripts skip the text-model pass
   and are titled from their own first words.

@@ -501,6 +501,7 @@ export {
   type AudioMemoSession,
   type AudioMemoSessionState,
 } from './audio/audio-memo-service.ts'
+export { type FailedAudioMemo } from './audio/audio-memo-transcription-service.ts'
 export {
   type MobileAudioMemoService,
   type MobileAudioMemoSession,

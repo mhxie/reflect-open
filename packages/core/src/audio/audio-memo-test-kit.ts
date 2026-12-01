@@ -238,6 +238,7 @@ export async function createAudioMemoTestKit(
         engine: 'cloud',
         localModel: 'qwen3-asr-1.7b',
         transcriptionLanguages: [],
+        forced: new Set(),
         ...overrides,
       })
     },

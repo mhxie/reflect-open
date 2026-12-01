@@ -133,14 +133,6 @@ export function isSessionReady(session: AudioMemoSession, nowMs: number): boolea
 }
 
 /**
- * A segment's terminal transcription result, as cached and as stitched.
- * `segments` (on-device engine only) time the text within the part.
- */
-export type AudioMemoPartResult =
-  | { text: string; segments?: TranscriptSegment[] | undefined }
-  | { rejected: string }
-
-/**
  * Per-part transcript cache, inside the graph but under `.reflect/` so the
  * watcher, indexer, and sync never see it. Derived data: deleting it costs a
  * re-transcription, never content.
@@ -150,12 +142,36 @@ export function partTranscriptName(part: AudioMemoPart): string {
   return `${part.path.slice(part.path.lastIndexOf('/') + 1)}.json`
 }
 
-const partResultSchema = z.union([
-  z.object({ text: z.string(), segments: z.array(transcriptSegmentSchema).optional() }),
-  z.object({ rejected: z.string() }),
-])
+const partResultSchema = z.object({
+  /**
+   * The segment's transcript.
+   */
+  text: z.string().optional(),
+  /**
+   * What times the text within the part (on-device engine only).
+   */
+  segments: z.array(transcriptSegmentSchema).optional(),
+  /**
+   * Why the segment failed for good.
+   */
+  rejected: z.string().optional(),
+  /**
+   * How many transcription attempts failed so far.
+   */
+  failures: z.number().optional(),
+  /**
+   * When the last attempt failed, in epoch milliseconds.
+   */
+  failedAt: z.number().optional(),
+})
 
-/** Parse a cached result, or `null` for anything unrecognizable. */
+/**
+ * A segment's cache entry. Every field is optional: `text` wins over `rejected`, and an
+ * entry with neither is a segment still to transcribe.
+ */
+export type AudioMemoPartResult = z.infer<typeof partResultSchema>
+
+/** Parse a cache entry, or `null` for anything that is not an object of these fields. */
 export function decodePartResult(raw: string): AudioMemoPartResult | null {
   const parsed = partResultSchema.safeParse(safeParseJson(raw))
   return parsed.success ? parsed.data : null
@@ -174,13 +190,11 @@ export function encodePartResult(result: AudioMemoPartResult): string {
 export function stitchSessionTranscript(results: AudioMemoPartResult[]): string {
   if (results.length === 1) {
     const only = results[0]!
-    return 'rejected' in only ? `Transcription failed: ${only.rejected}` : only.text
+    return only.text ?? `Transcription failed: ${only.rejected}`
   }
   return results
     .map((result, index) => {
-      return 'rejected' in result
-        ? `Part ${index + 1} transcription failed: ${result.rejected}`
-        : result.text
+      return result.text ?? `Part ${index + 1} transcription failed: ${result.rejected}`
     })
     .filter((section) => section !== '')
     .join('\n\n')
