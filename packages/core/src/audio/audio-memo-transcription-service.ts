@@ -32,13 +32,14 @@ import { isSilentStop, type ReconcileStop } from '../reconcile/reconcile.ts'
 import type { BacklinkTargetService } from '../capture/backlink-target-service.ts'
 import { errorMessage, isAppError, toAppError } from '../errors.ts'
 import type { AssetStoreService } from '../graph/asset-store-service.ts'
+import type { NoteDocumentService } from '../documents/note-document-service.ts'
+import { NoteEditError } from '../documents/note-edit-error.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
-import { isNoteChangedError, patchNote } from '../graph/patch-note.ts'
 import { AUDIO_MEMOS_DIR, dailyPath } from '../graph/paths.ts'
 import type { FileChangeService } from '../indexing/file-change-service.ts'
 import { WritableStore, type Store } from '../store.ts'
 import { wikiLinkSafe } from '../markdown/edit.ts'
-import { appendListItem } from '../markdown/task-ast.ts'
+import { appendListItem } from '../markdown/list-insert.ts'
 import type { TranscriptionEngine } from '../settings/schema.ts'
 import type { SettingsService } from '../settings/settings-service.ts'
 import { returnNull } from '@ocavue/utils'
@@ -108,6 +109,7 @@ export interface ReconcileAudioMemosOutcome {
 
 export interface AudioMemoTranscriptionServiceDeps {
   readonly noteFile: NoteFileService
+  readonly noteDocuments: NoteDocumentService
   readonly assetStore: AssetStoreService
   readonly backlinkTarget: BacklinkTargetService
   readonly transcription: TranscriptionService
@@ -763,13 +765,12 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
 
   /**
    * Append the memo's wikilink once under `## [[Audio memos]]`, creating the
-   * heading and daily file as needed. The watcher reindexes the direct write;
-   * open dirty editors park a conflict instead of being clobbered.
+   * heading and daily file as needed.
    *
-   * The write is checked against the daily note it read (absent included). When
-   * the daily changes in between, it is re-read: a backlink that arrived in the
-   * meantime ends the step, otherwise the entry is appended once more. Losing
-   * that race too skips the backlink — the transcript note already holds the
+   * The entry is a commit of the daily note: an open one takes it in its
+   * editor, and a closed one only while it still holds the text that was
+   * read. A backlink that arrived in the meantime ends the step. A daily that
+   * keeps changing skips the backlink: the transcript note already holds the
    * result, and an unlinked note is the pipeline's recoverable failure mode.
    */
   async #ensureDailyBacklink(
@@ -778,27 +779,24 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
     memosNoteTitle: string,
     generation: number,
   ): Promise<void> {
-    const { noteFile } = this.#deps
     const displayTitle = wikiLinkSafe(title) || memo.title
     const entry = `[[${memo.base}|${displayTitle}]]`
     try {
-      await patchNote(
-        noteFile,
+      await this.#deps.noteDocuments.commitSourceEdit(
         dailyPath(memo.date),
         (source) => {
-          return source !== null && hasBacklink(source, memo)
-            ? null
-            : appendListItem(source ?? '', {
+          return hasBacklink(source, memo)
+            ? source
+            : appendListItem(source, {
                 kind: 'bullet',
                 markdown: entry,
                 section: { titles: [memosNoteTitle, AUDIO_MEMOS_NOTE_TITLE], linked: true },
               })
         },
-        generation,
-        { attempts: 2 },
+        { generation, createIfMissing: true },
       )
     } catch (cause) {
-      if (!isNoteChangedError(cause)) {
+      if (!(cause instanceof NoteEditError && cause.kind === 'conflict')) {
         throw cause
       }
     }

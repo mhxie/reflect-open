@@ -13,13 +13,13 @@ import {
 } from '../contacts/meeting-service.ts'
 import { errorMessage, isAppError, toAppError } from '../errors.ts'
 import type { GraphRole } from '../graph/graph-session.ts'
+import type { NoteDocumentService } from '../documents/note-document-service.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote } from '../graph/patch-note.ts'
 import { dailyPath } from '../graph/paths.ts'
 import { wikiLinkSafe } from '../markdown/edit.ts'
 import { parseNote } from '../markdown/extract.ts'
 import { sectionEnd, topLevelHeadings } from '../markdown/heading-blocks.ts'
-import { appendListItem } from '../markdown/task-ast.ts'
+import { appendListItem } from '../markdown/list-insert.ts'
 import type { LoggerService } from '../ports/logger-service.ts'
 import type { ProgressPort } from '../ports/progress-port.ts'
 import type {
@@ -173,6 +173,7 @@ export interface RecordingSession {
 export interface RecordingServiceDeps {
   readonly recorder: RecorderService
   readonly noteFile: NoteFileService
+  readonly noteDocuments: NoteDocumentService
   readonly backlinkTarget: BacklinkTargetService
   readonly calendar: CalendarService
   readonly meetings: MeetingService
@@ -693,7 +694,7 @@ class RecordingServiceImpl implements RecordingService {
     input: ReconcileRecordingsInput,
     stale: () => boolean,
   ): Promise<'written' | 'stale'> {
-    const { recorder, noteFile, meetings } = this.#deps
+    const { recorder, noteFile, noteDocuments, meetings } = this.#deps
     const event = await this.#meetingEvent(recording, identity, input)
     const eventTitle = event === null ? null : wikiLinkSafe(event.title) || null
     const attendees = event === null ? [] : defaultAttendees(event)
@@ -755,19 +756,18 @@ class RecordingServiceImpl implements RecordingService {
         input.generation,
       )
     }
-    await patchNote(
-      noteFile,
+    await noteDocuments.commitSourceEdit(
       dailyPath(identity.date),
       (source) => {
-        return source !== null && hasTranscriptLink(source, identity)
-          ? null
-          : appendListItem(source ?? '', {
+        return hasTranscriptLink(source, identity)
+          ? source
+          : appendListItem(source, {
               kind: 'bullet',
               markdown: `[[${identity.base}|${eventTitle} transcript]]`,
               section: { titles: [MEETINGS_HEADING], linked: false },
             })
       },
-      input.generation,
+      { generation: input.generation, createIfMissing: true },
     )
     return 'written'
   }
@@ -776,22 +776,21 @@ class RecordingServiceImpl implements RecordingService {
    * Link a memo under the day's `## [[Audio memos]]`, as audio memos are.
    */
   async #linkMemo(identity: RecordingIdentity, title: string, generation: number): Promise<void> {
-    const { noteFile, backlinkTarget } = this.#deps
+    const { noteDocuments, backlinkTarget } = this.#deps
     const memosNoteTitle = await backlinkTarget.ensure(AUDIO_MEMOS_NOTE_TITLE, generation)
     const entry = `[[${identity.base}|${wikiLinkSafe(title) || identity.base}]]`
-    await patchNote(
-      noteFile,
+    await noteDocuments.commitSourceEdit(
       dailyPath(identity.date),
       (source) => {
-        return source !== null && hasTranscriptLink(source, identity)
-          ? null
-          : appendListItem(source ?? '', {
+        return hasTranscriptLink(source, identity)
+          ? source
+          : appendListItem(source, {
               kind: 'bullet',
               markdown: entry,
               section: { titles: [memosNoteTitle, AUDIO_MEMOS_NOTE_TITLE], linked: true },
             })
       },
-      generation,
+      { generation, createIfMissing: true },
     )
   }
 }

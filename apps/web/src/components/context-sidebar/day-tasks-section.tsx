@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react'
-import { getTaskKey, type OpenTask } from '@reflect/core'
+import type { OpenTask } from '@reflect/core'
 import { useDayTasks } from '@/lib/tasks/use-day-tasks.ts'
-import { useTaskActions } from '@/lib/tasks/use-task-actions.ts'
 import { useToday } from '@/lib/use-today.ts'
 import { useRouterActions } from '@/routing/router.tsx'
+import { useCoreServices } from '@/services/services-provider.tsx'
 import { usePeekNavigation } from '@/components/peek/peek-provider.tsx'
 import { DayTaskRow } from './day-task-row.tsx'
 import { SidebarSection } from './sidebar-section.tsx'
@@ -46,7 +46,7 @@ export function DayTasksSection({ date }: DayTasksSectionProps): ReactElement {
   const { navigate } = useRouterActions()
   const navigateNoteLink = usePeekNavigation(date)
   const dayTasks = useDayTasks(date, today)
-  const actions = useTaskActions()
+  const { commands } = useCoreServices().tasks
   if (dayTasks === undefined) {
     // The header alone holds the place while the tasks load: the empty state
     // here would flash before the list arrives.
@@ -83,12 +83,11 @@ export function DayTasksSection({ date }: DayTasksSectionProps): ReactElement {
             <ul>
               {run.tasks.map((task) => (
                 <DayTaskRow
-                  key={getTaskKey(task)}
+                  key={task.taskId}
                   task={task}
                   day={date}
                   onNavigate={navigateNoteLink}
-                  onToggle={() => actions.checkboxToggle(task)}
-                  togglePending={actions.isPending}
+                  onToggle={() => void commands.toggle([task])}
                 />
               ))}
             </ul>

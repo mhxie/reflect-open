@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { COMMIT_ATTEMPT_LIMIT } from '../documents/note-document-service.ts'
 import { AppError } from '../errors.ts'
 import { audioMemoIdentity, audioMemoPartPath } from './audio-memo.ts'
 import { APP_REVIEW_STUB_KEY } from '../ai/app-review-demo.ts'
@@ -49,7 +50,7 @@ function raceDailyWrites(
   let remaining = times
   return vi
     .spyOn(kit.noteFile, 'write')
-    .mockImplementation(async (path, contents, generation, expected) => {
+    .mockImplementation(async (path, contents, generation, expected, onMismatch) => {
       if (remaining > 0 && path === DAILY) {
         remaining -= 1
         const next = edit(kit.noteFile.files().get(DAILY))
@@ -59,29 +60,29 @@ function raceDailyWrites(
           kit.noteFile.set(DAILY, next)
         }
       }
-      return await write(path, contents, generation, expected)
+      return await write(path, contents, generation, expected, onMismatch)
     })
 }
 
 /**
- * Stage a concurrent daily edit that Rust merges: the next daily write lands
- * as `merge(contents)` and reports it as `merged`. Returns the spy on
- * `noteFile.write`.
+ * Stage a concurrent edit of the day's note: just before the next daily write
+ * is checked, the note becomes `edit(current)`, so the commit is refused and
+ * runs again. Returns the spy on `noteFile.write`.
  */
-function mergeNextDailyWrite(
+function editBeforeNextDailyWrite(
   kit: AudioMemoTestKit,
-  merge: (contents: string) => string,
+  edit: (current: string) => string,
 ): MockInstance<TestNoteFileService['write']> {
   const write = kit.noteFile.write.bind(kit.noteFile)
   let pending = true
   return vi
     .spyOn(kit.noteFile, 'write')
-    .mockImplementation(async (path, contents, generation, expected) => {
+    .mockImplementation(async (path, contents, generation, expected, onMismatch) => {
       if (pending && path === DAILY) {
         pending = false
-        kit.noteFile.mergeNextWrite(DAILY, merge(contents))
+        kit.noteFile.set(DAILY, edit(kit.noteFile.files().get(DAILY) ?? ''))
       }
-      return await write(path, contents, generation, expected)
+      return await write(path, contents, generation, expected, onMismatch)
     })
 }
 
@@ -739,11 +740,11 @@ describe('AudioMemoTranscriptionService.reconcile never writes over a concurrent
     expect(kit.noteFile.files().get(DAILY)).toBe('morning thoughts\n')
   })
 
-  it('keeps a daily edit that Rust merged with the backlink, writing it once', async () => {
+  it('keeps a daily edit made during the backlink write, linking once', async () => {
     const kit = await createAudioMemoTestKit()
     kit.addRecording(MEMO.audioPath)
-    const write = mergeNextDailyWrite(kit, (contents) => {
-      return contents.replace('morning thoughts\n', 'morning thoughts\nlunch with Ada\n')
+    const write = editBeforeNextDailyWrite(kit, (daily) => {
+      return daily.replace('morning thoughts\n', 'morning thoughts\nlunch with Ada\n')
     })
 
     const outcome = await kit.reconcile()
@@ -752,8 +753,8 @@ describe('AudioMemoTranscriptionService.reconcile never writes over a concurrent
     const daily = kit.noteFile.files().get(DAILY) ?? ''
     expect(daily).toContain('lunch with Ada')
     expect(daily.split(`[[${MEMO.base}|`)).toHaveLength(2) // exactly one backlink
-    // The merged write landed: nothing is read back and written again.
-    expect(write.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(1)
+    // The first write was refused; the backlink was added again to the edited note.
+    expect(write.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(2)
   })
 
   it('keeps a daily note that appeared between read and write, with exactly one backlink', async () => {
@@ -783,7 +784,7 @@ describe('AudioMemoTranscriptionService.reconcile never writes over a concurrent
     expect(write.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(1)
   })
 
-  it('skips the backlink after losing the race twice, keeping the transcript', async () => {
+  it('skips the backlink after losing the race every time, keeping the transcript', async () => {
     const kit = await createAudioMemoTestKit()
     await kit.noteFile.delete(DAILY, 3)
     kit.addRecording(MEMO.audioPath)
@@ -798,8 +799,8 @@ describe('AudioMemoTranscriptionService.reconcile never writes over a concurrent
 
     expect(outcome).toEqual(DONE)
     expect(kit.noteFile.files().get(MEMO.notePath)).toContain('memo transcript')
-    expect(kit.noteFile.files().has(DAILY)).toBe(false)
-    expect(write.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(2)
+    expect(kit.noteFile.files().get(DAILY) ?? '').not.toContain(`[[${MEMO.base}|`)
+    expect(write.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(COMMIT_ATTEMPT_LIMIT)
   })
 
   it('a real write failure on the daily note still stops the pass', async () => {

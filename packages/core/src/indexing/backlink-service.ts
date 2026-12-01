@@ -287,13 +287,13 @@ class BacklinkServiceImpl implements BacklinkService {
     await Promise.all(
       pageSources.map(async ({ sourcePath }) => {
         try {
-          const content = await noteFile.read(sourcePath, generation)
+          const { content, hash } = await noteFile.readWithHash(sourcePath, generation)
           if (notePrivate(content)) {
             privateReads.add(sourcePath)
           }
           const source = prepareBlockContext(content)
           sources.set(sourcePath, source)
-          locators.set(sourcePath, createSourceTaskLocator(source))
+          locators.set(sourcePath, createSourceTaskLocator(source, hash))
         } catch {
           sources.set(sourcePath, null)
           privateReads.add(sourcePath)

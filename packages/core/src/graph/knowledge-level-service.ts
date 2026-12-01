@@ -4,8 +4,7 @@ import {
   parseKnowledgeLevels,
   type KnowledgeLevelsState,
 } from './knowledge-levels.ts'
-import type { NoteFileService } from './note-file-service.ts'
-import { readNoteOrNull } from './patch-note.ts'
+import { readNoteOrNull, type NoteFileService } from './note-file-service.ts'
 
 /**
  * The services a {@link KnowledgeLevelService} runs on.

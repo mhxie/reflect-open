@@ -1,5 +1,6 @@
 import { createDb } from '@reflect/db'
 import type { IndexReadCommand, IndexWriteCommand } from '@reflect/types'
+import { sha256HexSync } from '@reflect/utils'
 import { createWasmIndexBackend, type WasmIndexBackend } from '@reflect/index-wasm'
 import { toAppError } from '../errors.ts'
 import type { LocalOnlyFolders } from '../graph/local-only.ts'
@@ -188,7 +189,7 @@ export function seedNotes(
   for (const { path, markdown, mtime, fileHash } of notes) {
     database.applyProjection(
       buildIndexedNote(parseNote({ path, source: markdown }), {
-        fileHash: fileHash ?? `hash-${path}`,
+        fileHash: fileHash ?? sha256HexSync(markdown),
         mtime: mtime ?? 0,
         source: markdown,
         ...(options?.localOnly === undefined ? {} : { localOnly: options.localOnly }),

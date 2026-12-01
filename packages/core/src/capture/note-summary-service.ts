@@ -16,7 +16,7 @@ import {
   type GraphSessionSource,
 } from '../graph/graph-session.ts'
 import { isLocalOnlyPath, type LocalOnlyFolders } from '../graph/local-only.ts'
-import type { LocalNoteRead, NoteFileService } from '../graph/note-file-service.ts'
+import type { LocalNoteRead, WritableNoteFileService } from '../graph/note-file-service.ts'
 import { isNotePath } from '../graph/paths.ts'
 import type { DatabaseService } from '../indexing/database-service.ts'
 import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
@@ -317,7 +317,11 @@ export interface NoteSummarySession {
 
 export interface NoteSummaryServiceDeps {
   readonly database: DatabaseService
-  readonly noteFile: NoteFileService
+  /**
+   * Writable: the summary's frontmatter block is written with the note's
+   * modification time kept (`writeKeepingModified`), which no commit does.
+   */
+  readonly noteFile: WritableNoteFileService
   readonly indexLifecycle: IndexLifecycleService
   readonly openDocuments: OpenDocumentsService
   readonly aiProviderConfig: AiProviderConfigService

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isAppError } from '../errors.ts'
 import type { ClockService } from '../ports/clock-service.ts'
 import type { FileChangeService } from '../indexing/file-change-service.ts'
 import type { IpcBridgeService } from '../ipc/ipc-service.ts'
@@ -67,27 +68,50 @@ export type VaultScanStats = z.infer<typeof vaultScanStatsSchema>
 const noteWriteOutcomeSchema = z.object({
   modifiedMs: z.number().nullable(),
   merged: z.string().nullable(),
+  hash: z.string(),
 })
+
+const noteReadSchema = z.object({ content: z.string(), hash: z.string() })
+
+/**
+ * A note's markdown and the lowercase hex SHA-256 of it.
+ */
+export type NoteRead = z.infer<typeof noteReadSchema>
 
 /**
  * The outcome of {@link NoteFileService.write}.
  */
 export interface NoteWriteResult {
   /**
-   * The full text now on disk when the write merged with a newer disk text, else `null`.
+   * The full text now on disk when the disk text had moved past the expected
+   * one, else `null`: the merge of both, or the unchanged disk text when the
+   * write rejected the mismatch.
    */
   merged: string | null
+  /**
+   * Lowercase hex SHA-256 of the text now on disk.
+   */
+  hash: string
+  /**
+   * The modification time of the file after the write, in epoch milliseconds.
+   */
+  modifiedMs: number
 }
 
 /**
- * Markdown notes by graph-relative path. Every write, create and delete is
- * reported to {@link FileChangeService.reportOwnWrite} after it lands.
+ * Markdown notes by graph-relative path: reads, and the changes that cannot
+ * replace the text of a note. Every create and delete is reported to
+ * {@link FileChangeService.reportOwnWrite} after it lands.
  */
 export interface NoteFileService {
   /**
    * A note's markdown, pinned to the issuing graph session's `generation`.
    */
   read(path: string, generation: number): Promise<string>
+  /**
+   * A note's markdown and the hash of it, pinned to `generation`.
+   */
+  readWithHash(path: string, generation: number): Promise<NoteRead>
   /**
    * A note's markdown only when its bytes are local: an iCloud-evicted note
    * reports `evicted` instead of being downloaded. A missing file still
@@ -115,37 +139,6 @@ export interface NoteFileService {
    * local-only sources.
    */
   readForDevice(path: string, generation: number): Promise<DeviceNoteRead>
-  /**
-   * Write a note atomically, pinned to `generation`. Every write is checked:
-   * `expectedContents` is the source the write replaces, exactly as it was
-   * read, and `null` means the file must not exist yet. A note whose disk
-   * text moved past `expectedContents` is merged with it (see
-   * {@link NoteWriteResult.merged}); a file that appeared where `null` was
-   * named, or vanished where a revision was, is refused with an `io` error.
-   * There is no unconditional write.
-   */
-  write(
-    path: string,
-    contents: string,
-    generation: number,
-    expectedContents: string | null,
-  ): Promise<NoteWriteResult>
-  /**
-   * {@link write} for a change that is not an edit (the background AI
-   * summary's frontmatter block): the file keeps its modification time, so
-   * the note neither jumps to the top of the recency-sorted lists nor reads
-   * as "Updated just now". The note must exist and still hold
-   * `expectedContents`; a note in a local-only folder is refused
-   * (`unsupported`). The own-write report asks the index to re-read the note
-   * on every platform: with the time unchanged, the watcher's report of this
-   * write reads as already indexed.
-   */
-  writeKeepingModified(
-    path: string,
-    contents: string,
-    generation: number,
-    expectedContents: string,
-  ): Promise<void>
   /**
    * Create a note only when `path` is free. A collision is returned, never overwritten.
    */
@@ -204,13 +197,55 @@ export interface NoteFileService {
   vaultScanStats(generation: number): Promise<VaultScanStats>
 }
 
+/**
+ * A {@link NoteFileService} that can also replace the text of a file. Every
+ * write is reported to {@link FileChangeService.reportOwnWrite} after it lands.
+ */
+export interface WritableNoteFileService extends NoteFileService {
+  /**
+   * Write a note atomically, pinned to `generation`. Every write is checked:
+   * `expectedContents` is the source the write replaces, exactly as it was
+   * read, and `null` means the file must not exist yet. A note whose disk
+   * text moved past `expectedContents` is merged with it (see
+   * {@link NoteWriteResult.merged}); a file that appeared where `null` was
+   * named, or vanished where a revision was, is refused with an `io` error.
+   * There is no unconditional write. With `onMismatch: 'reject'` a write
+   * whose disk text is neither `expectedContents` nor `contents` writes
+   * nothing and resolves with the disk text as `merged`, also for a file
+   * that exists where `null` was named.
+   */
+  write(
+    path: string,
+    contents: string,
+    generation: number,
+    expectedContents: string | null,
+    onMismatch?: 'merge' | 'reject',
+  ): Promise<NoteWriteResult>
+  /**
+   * {@link write} for a change that is not an edit (the background AI
+   * summary's frontmatter block): the file keeps its modification time, so
+   * the note neither jumps to the top of the recency-sorted lists nor reads
+   * as "Updated just now". The note must exist and still hold
+   * `expectedContents`; a note in a local-only folder is refused
+   * (`unsupported`). The own-write report asks the index to re-read the note
+   * on every platform: with the time unchanged, the watcher's report of this
+   * write reads as already indexed.
+   */
+  writeKeepingModified(
+    path: string,
+    contents: string,
+    generation: number,
+    expectedContents: string,
+  ): Promise<void>
+}
+
 export interface NoteFileServiceDeps {
   readonly ipc: IpcBridgeService
   readonly clock: ClockService
   readonly fileChanges: FileChangeService
 }
 
-class NoteFileServiceImpl implements NoteFileService {
+class NoteFileServiceImpl implements WritableNoteFileService {
   readonly #deps: NoteFileServiceDeps
 
   constructor(deps: NoteFileServiceDeps) {
@@ -218,7 +253,12 @@ class NoteFileServiceImpl implements NoteFileService {
   }
 
   async read(path: string, generation: number): Promise<string> {
-    return await this.#deps.ipc.call('note_read', { path, generation }, z.string())
+    const { content } = await this.readWithHash(path, generation)
+    return content
+  }
+
+  async readWithHash(path: string, generation: number): Promise<NoteRead> {
+    return await this.#deps.ipc.call('note_read', { path, generation }, noteReadSchema)
   }
 
   async readLocal(
@@ -254,16 +294,26 @@ class NoteFileServiceImpl implements NoteFileService {
     contents: string,
     generation: number,
     expectedContents: string | null,
+    onMismatch?: 'merge' | 'reject',
   ): Promise<NoteWriteResult> {
     const { ipc, clock, fileChanges } = this.#deps
     const outcome = await ipc.call(
       'note_write',
-      { path, contents, generation, checkContents: true, expectedContents },
+      {
+        path,
+        contents,
+        generation,
+        checkContents: true,
+        expectedContents,
+        rejectMismatch: onMismatch === 'reject' ? true : null,
+      },
       noteWriteOutcomeSchema,
     )
     const modifiedMs = outcome.modifiedMs ?? clock.now()
-    fileChanges.reportOwnWrite([{ path, kind: 'upsert', modifiedMs }])
-    return { merged: outcome.merged }
+    if (onMismatch !== 'reject' || outcome.merged === null) {
+      fileChanges.reportOwnWrite([{ path, kind: 'upsert', modifiedMs }])
+    }
+    return { merged: outcome.merged, hash: outcome.hash, modifiedMs }
   }
 
   async writeKeepingModified(
@@ -364,6 +414,24 @@ class NoteFileServiceImpl implements NoteFileService {
   }
 }
 
-export function createNoteFileService(deps: NoteFileServiceDeps): NoteFileService {
+/**
+ * A note's source at `generation`, or `null` when the file does not exist.
+ */
+export async function readNoteOrNull(
+  noteFile: NoteFileService,
+  path: string,
+  generation: number,
+): Promise<string | null> {
+  try {
+    return await noteFile.read(path, generation)
+  } catch (cause) {
+    if (isAppError(cause) && cause.kind === 'notFound') {
+      return null
+    }
+    throw cause
+  }
+}
+
+export function createNoteFileService(deps: NoteFileServiceDeps): WritableNoteFileService {
   return new NoteFileServiceImpl(deps)
 }

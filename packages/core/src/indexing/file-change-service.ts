@@ -48,8 +48,7 @@ export type FileChange = z.infer<typeof fileChangeSchema>
  *
  * - `external`: observed on disk by the Rust watcher or the iCloud metadata
  *   query: another app, another device, or an echo of our own write.
- * - `own-write`: a write this app just made (the mobile write echo, a
- *   conflict resolution).
+ * - `own-write`: a write this app just made.
  * - `pull`: files a Git pull wrote.
  * - `icloud-sweep`: files the iCloud conflict sweep wrote.
  */
@@ -96,9 +95,7 @@ export interface FileChangeService {
   /**
    * Report changes a write command just made, after the write has landed.
    * Own-write listeners always hear the paths; the change stream hears the
-   * batch (tagged `own-write`) only when `echoOwnWrites` is on, and otherwise
-   * only its `reread` changes, whose kept modification time makes the
-   * watcher's own report of the write read as already indexed.
+   * batch, tagged `own-write`.
    */
   reportOwnWrite(changes: readonly FileChange[]): void
   /**
@@ -114,12 +111,6 @@ export interface FileChangeService {
 export interface FileChangeServiceDeps {
   readonly ipc: IpcBridgeService
   readonly logger: LoggerService
-  /**
-   * Echo own writes onto the change stream. Hosts without a file watcher
-   * (mobile) turn it on, so the derived layer sees local writes the way the
-   * desktop watcher reports them.
-   */
-  readonly echoOwnWrites: boolean
 }
 
 class FileChangeServiceImpl implements FileChangeService {
@@ -169,7 +160,7 @@ class FileChangeServiceImpl implements FileChangeService {
   }
 
   reportOwnWrite(changes: readonly FileChange[]): void {
-    const { logger, echoOwnWrites } = this.#deps
+    const { logger } = this.#deps
     const paths = changes.map((change) => change.path)
     for (const listener of this.#ownWriteListeners) {
       try {
@@ -179,10 +170,7 @@ class FileChangeServiceImpl implements FileChangeService {
         logger.error('own-write observer failed:', error)
       }
     }
-    const echoed = echoOwnWrites ? [...changes] : changes.filter((change) => change.reread === true)
-    if (echoed.length > 0) {
-      this.#batches.emit({ changes: echoed, source: 'own-write' })
-    }
+    this.#batches.emit({ changes: [...changes], source: 'own-write' })
   }
 
   async startWatcher(): Promise<void> {

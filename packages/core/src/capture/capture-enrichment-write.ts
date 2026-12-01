@@ -8,8 +8,9 @@ import {
   type CaptureStatus,
 } from './capture-note.ts'
 import { notePrivate } from '../privacy/privacy-service.ts'
+import { isAppError } from '../errors.ts'
+import type { NoteDocumentService } from '../documents/note-document-service.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote, readNoteOrNull } from '../graph/patch-note.ts'
 import { dailyPath } from '../graph/paths.ts'
 import { parseNote } from '../markdown/extract.ts'
 import { parseFrontmatter, splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
@@ -20,6 +21,7 @@ import type { AiProviderConfig } from '../settings/schema.ts'
  */
 export interface CaptureWriteContext {
   noteFile: NoteFileService
+  noteDocuments: NoteDocumentService
 }
 
 export interface PendingCaptureSnapshot {
@@ -60,24 +62,26 @@ export async function readPendingCaptureSnapshot(
   identity: CaptureIdentity,
   generation: number,
 ): Promise<PendingCaptureSnapshot | null> {
-  return pendingCaptureSnapshot(
-    identity,
-    await readNoteOrNull(ctx.noteFile, identity.notePath, generation),
-  )
+  let source: string
+  try {
+    source = await ctx.noteDocuments.readExisting(identity.notePath, generation)
+  } catch (cause) {
+    if (isAppError(cause) && cause.kind === 'notFound') {
+      return null
+    }
+    throw cause
+  }
+  return pendingCaptureSnapshot(identity, source)
 }
 
 /**
- * The pending form of a capture held by `source` (`null`: no file), or `null`
- * if it moved on. Checked writes re-derive it from the exact bytes they
- * replace.
+ * The pending form of a capture whose note holds `source`, or `null` if it
+ * moved on. A commit derives it again from the text it lands on.
  */
 export function pendingCaptureSnapshot(
   identity: CaptureIdentity,
-  source: string | null,
+  source: string,
 ): PendingCaptureSnapshot | null {
-  if (source === null) {
-    return null
-  }
   const split = splitFrontmatter(source)
   const frontmatter = parseFrontmatter(split.raw).data
   const meta = captureNoteMeta(frontmatter)
@@ -92,6 +96,38 @@ export function pendingCaptureSnapshot(
     isPrivate: frontmatter.private,
     meta,
   }
+}
+
+/**
+ * Replace the text of the note at `path` with `next` while the note still
+ * holds `expected`. Answers whether it did: `false` for a note that holds
+ * another text, or that is gone.
+ */
+async function replaceNoteSource(
+  ctx: CaptureWriteContext,
+  path: string,
+  expected: string,
+  next: string,
+  generation: number,
+): Promise<boolean> {
+  let replaced = false
+  try {
+    await ctx.noteDocuments.commitSourceEdit(
+      path,
+      (source) => {
+        replaced = source === expected
+        return replaced ? next : source
+      },
+      { generation },
+    )
+  } catch (cause) {
+    // A note removed meanwhile is not replaced, and is never made again.
+    if (isAppError(cause) && cause.kind === 'notFound') {
+      return false
+    }
+    throw cause
+  }
+  return replaced
 }
 
 function captureWriteTransaction(meta: CaptureNoteMeta): CaptureWriteTransaction | null {
@@ -113,15 +149,13 @@ export function hasCaptureWriteTransaction(meta: CaptureNoteMeta): boolean {
  * Finish the Daily half of a prepared capture retitle, then commit the capture
  * status. The prepared note keeps enough state for this to resume after either
  * write fails without re-scraping or guessing whether Daily text was user-made.
- * Both writes are checked: each re-validates the bytes it replaces, so a
- * concurrent edit is re-read and judged, never overwritten.
  */
 export async function finishCaptureWrite(
   ctx: CaptureWriteContext,
   identity: CaptureIdentity,
   generation: number,
 ): Promise<Exclude<CaptureStatus, 'skipped'> | null> {
-  const snapshot = await readPendingCaptureSnapshot(ctx, identity, generation)
+  let snapshot = await readPendingCaptureSnapshot(ctx, identity, generation)
   if (snapshot === null) {
     return null
   }
@@ -131,99 +165,99 @@ export async function finishCaptureWrite(
   }
   const expectedHash = snapshot.meta.captureHash
   const dailyNotePath = dailyPath(identity.date)
+  let dailySource = await noteSource(ctx.noteFile, dailyNotePath, generation)
   if (
     snapshot.isPrivate ||
-    notePrivate(await noteSource(ctx.noteFile, dailyNotePath, generation)) ||
+    notePrivate(dailySource) ||
     (await sha256Hex(snapshot.body)) !== expectedHash
   ) {
     return null
   }
-  await patchNote(
-    ctx.noteFile,
+  const { title } = snapshot
+  await ctx.noteDocuments.commitSourceEdit(
     dailyNotePath,
-    (dailySource) => {
-      return dailySource === null || notePrivate(dailySource)
-        ? null
-        : retitleDailyEntry(dailySource, identity.base, transaction.fromTitle, snapshot.title)
+    (source) => {
+      // Judged on the text the commit lands on: a daily that turned private
+      // meanwhile is left as it is.
+      return notePrivate(source)
+        ? source
+        : retitleDailyEntry(source, identity.base, transaction.fromTitle, title)
     },
-    generation,
+    { generation, createIfMissing: true },
   )
 
-  if (notePrivate(await noteSource(ctx.noteFile, dailyNotePath, generation))) {
+  snapshot = await readPendingCaptureSnapshot(ctx, identity, generation)
+  dailySource = await noteSource(ctx.noteFile, dailyNotePath, generation)
+  const currentTransaction = snapshot === null ? null : captureWriteTransaction(snapshot.meta)
+  if (
+    snapshot === null ||
+    currentTransaction === null ||
+    currentTransaction.fromTitle !== transaction.fromTitle ||
+    currentTransaction.status !== transaction.status ||
+    snapshot.isPrivate ||
+    notePrivate(dailySource) ||
+    (await sha256Hex(snapshot.body)) !== expectedHash
+  ) {
     return null
   }
-  const committed = await patchNote(
-    ctx.noteFile,
+  const finished = await replaceNoteSource(
+    ctx,
     identity.notePath,
-    async (source) => {
-      const current = pendingCaptureSnapshot(identity, source)
-      const currentTransaction = current === null ? null : captureWriteTransaction(current.meta)
-      if (
-        current === null ||
-        currentTransaction === null ||
-        currentTransaction.fromTitle !== transaction.fromTitle ||
-        currentTransaction.status !== transaction.status ||
-        current.isPrivate ||
-        (await sha256Hex(current.body)) !== expectedHash
-      ) {
-        return null
-      }
-      return upsertFrontmatter(current.source, {
-        captureStatus: transaction.status,
-        captureDailyFromTitle: undefined,
-        captureFinalizeStatus: undefined,
-      })
-    },
+    snapshot.source,
+    upsertFrontmatter(snapshot.source, {
+      captureStatus: transaction.status,
+      captureDailyFromTitle: undefined,
+      captureFinalizeStatus: undefined,
+    }),
     generation,
   )
-  return committed.patched === null ? null : transaction.status
+  return finished ? transaction.status : null
 }
 
 /**
  * Persist a metadata or AI checkpoint. Title changes are prepared in the note
  * first and committed only after the Daily alias is updated, making the
- * two-file change recoverable on the next pass. The note write re-validates
- * the bytes it replaces, so an edit landing meanwhile is judged, not lost.
+ * two-file change recoverable on the next pass.
  */
 export async function persistCaptureEnrichment(
   ctx: CaptureWriteContext,
   input: PersistCaptureEnrichmentInput,
 ): Promise<string | null> {
   const captureHash = await sha256Hex(input.body)
+  const snapshot = await readPendingCaptureSnapshot(ctx, input.identity, input.generation)
+  const dailySource = await noteSource(
+    ctx.noteFile,
+    dailyPath(input.identity.date),
+    input.generation,
+  )
   if (
-    notePrivate(await noteSource(ctx.noteFile, dailyPath(input.identity.date), input.generation))
+    snapshot === null ||
+    snapshot.title !== input.fromTitle ||
+    snapshot.isPrivate ||
+    notePrivate(dailySource) ||
+    (await sha256Hex(snapshot.body)) !== input.expectedHash
   ) {
     return null
   }
+  const reassembled = snapshot.source.slice(0, snapshot.bodyOffset) + input.body
   const titleChanged = input.toTitle !== input.fromTitle
-  const persisted = await patchNote(
-    ctx.noteFile,
+  const persisted = await replaceNoteSource(
+    ctx,
     input.identity.notePath,
-    async (source) => {
-      const snapshot = pendingCaptureSnapshot(input.identity, source)
-      if (
-        snapshot === null ||
-        snapshot.title !== input.fromTitle ||
-        snapshot.isPrivate ||
-        (await sha256Hex(snapshot.body)) !== input.expectedHash
-      ) {
-        return null
-      }
-      const reassembled = snapshot.source.slice(0, snapshot.bodyOffset) + input.body
-      return upsertFrontmatter(reassembled, {
-        captureStatus: titleChanged ? 'pending' : input.status,
-        captureMetadataStatus: 'done',
-        captureHash,
-        captureProvider: input.provider?.provider,
-        captureModel: input.provider?.model,
-        ...(input.screenshot === undefined ? {} : { captureScreenshot: input.screenshot }),
-        captureDailyFromTitle: titleChanged ? input.fromTitle : undefined,
-        captureFinalizeStatus: titleChanged ? input.status : undefined,
-      })
-    },
+    snapshot.source,
+    upsertFrontmatter(reassembled, {
+      captureStatus: titleChanged ? 'pending' : input.status,
+      captureMetadataStatus: 'done',
+      captureHash,
+      captureProvider: input.provider?.provider,
+      captureModel: input.provider?.model,
+      ...(input.screenshot === undefined ? {} : { captureScreenshot: input.screenshot }),
+      captureDailyFromTitle: titleChanged ? input.fromTitle : undefined,
+      captureFinalizeStatus: titleChanged ? input.status : undefined,
+    }),
     input.generation,
   )
-  if (persisted.patched === null) {
+  if (!persisted) {
     return null
   }
   if (titleChanged && (await finishCaptureWrite(ctx, input.identity, input.generation)) === null) {

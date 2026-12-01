@@ -1,18 +1,25 @@
+import { NoteEditError } from './note-edit-error.ts'
 import { requireGraphSession, type GraphSessionSource } from '../graph/graph-session.ts'
-import { AppError } from '../errors.ts'
+import { AppError, isAppError } from '../errors.ts'
 import { isLocalOnlyReadOnlyPath } from '../graph/local-only.ts'
-import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote, readNoteOrNull } from '../graph/patch-note.ts'
+import {
+  readNoteOrNull,
+  type NoteRead,
+  type NoteWriteResult,
+  type WritableNoteFileService,
+} from '../graph/note-file-service.ts'
+import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
+import type { LoggerService } from '../ports/logger-service.ts'
 import { splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
 import { frontmatterPatchToYaml, type FrontmatterPatch } from './note-session-frontmatter.ts'
+import type { NoteSessionCommit, NoteSourceTransform } from './note-session-types.ts'
 import type { OpenDocumentsService } from './open-documents-service.ts'
 import { noop } from '@ocavue/utils'
 
 /**
  * The single safe way to read and write a note from an in-app action (pin,
  * private, gist publish): the open session when there is one, otherwise the
- * disk. Each action used to hand-roll the same session-or-disk dance; the two
- * sharp edges live here once:
+ * disk. It handles two sharp edges:
  *
  * - **Reads** prefer the open session's *loaded* buffer, never a still-loading
  *   one. A loading session reports `liveContent() === null` (its empty buffer
@@ -20,7 +27,7 @@ import { noop } from '@ocavue/utils'
  *   placeholder — the trap behind empty publishes and mis-read toggle states.
  * - **Writes** go through the session when it can take the patch (so our own
  *   write never races a dirty buffer), else a checked read-patch-write on
- *   disk (`patchNote`) that a loading/clean session reconciles like any
+ *   disk (`commitSourceEdit`) that a loading/clean session reconciles like any
  *   external edit. Both encode the flag through {@link frontmatterPatchToYaml},
  *   so a value lands identically whichever channel wins.
  */
@@ -44,9 +51,11 @@ export interface NoteDocumentService {
   /**
    * Land `patch` on the note's frontmatter, returning once it has persisted.
    * Routes through the live session when one can take the patch; otherwise
-   * patches disk directly, checked against the bytes the patch was computed
-   * from and re-applied to a concurrent change (`patchNote`). A patch that
-   * changes nothing is a no-op.
+   * patches the file with the disk rules of
+   * {@link NoteDocumentService.commitSourceEdit}. A patch that changes
+   * nothing is a no-op. The index holds the patched note before the promise
+   * resolves. A {@link FrontmatterPatcher} makes the patch from
+   * the text it lands on.
    *
    * A missing note (a daily before its first keystroke) is created holding just
    * the frontmatter, but only while it is still missing: a file that appears in
@@ -54,21 +63,31 @@ export interface NoteDocumentService {
    * deleted while the patch is in flight stays deleted, and the patch fails
    * rather than bringing it back as a frontmatter-only file.
    */
-  commitFrontmatter(path: string, patch: FrontmatterPatch, generation: number): Promise<void>
+  commitFrontmatter(
+    path: string,
+    patch: FrontmatterPatch | FrontmatterPatcher,
+    generation: number,
+  ): Promise<void>
   /**
-   * Apply a synchronous full-source `transform` to the note and persist it,
+   * Apply a synchronous full-source `transform` ({@link NoteSourceTransform}) to the note and persist it,
    * routing the same way every time: when the note is **open** in a session of
    * `options.generation`, through that live session, which transforms its
    * in-memory buffer synchronously, so unsaved edits survive and there's no
-   * read-then-write gap for a concurrent keystroke. The session declines (and
-   * we refuse rather than clobber via disk) only when it can't persist now
-   * (failed to load, protected/read-only, or disposed); a session still
-   * loading waits for its load instead. A decline is surfaced as
-   * {@link NoteBusyError}. When the note is **not** open, disk is the source of
-   * truth: the transform applies to the bytes on disk and the result is written
-   * back checked against them, re-applied to a concurrent change rather than
-   * clobbering it (`patchNote`). A transform that changes nothing writes
-   * nothing.
+   * read-then-write gap for a concurrent keystroke. The session declines only
+   * when it can't persist now (failed to load, protected/read-only, or
+   * disposed); a session still loading waits for its load instead. A decline
+   * of a session with unsaved edits is surfaced as `notWritable`
+   * {@link NoteEditError}. When the note is **not** open, or its session
+   * declined and holds no unsaved edits, disk is the source of truth: read,
+   * transform, and write only while the file still holds the text that was
+   * read. A file that changed in between runs `transform` again on its new
+   * text, and `conflict` {@link NoteEditError} is thrown after three
+   * attempts. A `transform` that returns its input writes nothing.
+   *
+   * A note inside a read-only local-only folder refuses every edit
+   * (`unsupported`).
+   *
+   * The index holds the committed text before the result resolves.
    *
    * A note inside a read-only local-only folder refuses every edit, without
    * reading or writing it. Edits to one path of one file generation are
@@ -79,13 +98,35 @@ export interface NoteDocumentService {
    */
   commitSourceEdit(
     path: string,
-    transform: (source: string) => string,
+    transform: NoteSourceTransform,
     options: CommitSourceEditOptions,
-  ): Promise<void>
+  ): Promise<NoteCommitResult>
   /**
    * {@link isOstensiblyEmptyNoteSource}.
    */
   isOstensiblyEmpty(source: string): boolean
+}
+
+/**
+ * The frontmatter patch for a note that holds `source`, or `null` to leave
+ * the note as it is. `source` is `null` for a note with no file.
+ */
+export type FrontmatterPatcher = (source: string | null) => FrontmatterPatch | null
+
+/**
+ * How many times a disk commit runs its transform against a file that keeps changing.
+ */
+export const COMMIT_ATTEMPT_LIMIT = 3
+
+/**
+ * What {@link NoteDocumentService.commitSourceEdit} left on disk.
+ */
+export interface NoteCommitResult extends NoteSessionCommit {
+  /**
+   * The seq of an index commit that holds `content`. `null` when the commit
+   * wrote nothing, the index is closed or suspended, or the index write failed.
+   */
+  readonly indexSeq: number | null
 }
 
 export interface CommitSourceEditOptions {
@@ -101,20 +142,6 @@ export interface CommitSourceEditOptions {
 }
 
 /**
- * A note couldn't be written because it is open with unsaved edits that
- * the session can't persist right now: it's read-only/protected or disposed.
- * Distinct from `TaskStaleError` (a stale index): the
- * recovery is "save or resolve the note", not "reindex". We refuse rather than
- * write to disk, which would clobber the live buffer.
- */
-export class NoteBusyError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'NoteBusyError'
-  }
-}
-
-/**
  * Whether a note's visible markdown body has no authored content. Frontmatter
  * is metadata and does not count; a bare unordered-list marker is also empty
  * because daily notes can open on a starter bullet before the user types.
@@ -126,8 +153,10 @@ export function isOstensiblyEmptyNoteSource(source: string): boolean {
 
 export interface NoteDocumentServiceDeps {
   readonly openDocuments: OpenDocumentsService
-  readonly noteFile: NoteFileService
+  readonly noteFile: WritableNoteFileService
   readonly graphSession: GraphSessionSource
+  readonly indexLifecycle: IndexLifecycleService
+  readonly logger: LoggerService
 }
 
 class NoteDocumentServiceImpl implements NoteDocumentService {
@@ -174,41 +203,47 @@ class NoteDocumentServiceImpl implements NoteDocumentService {
     return await noteFile.read(path, generation)
   }
 
-  async commitFrontmatter(
+  commitFrontmatter(
     path: string,
-    patch: FrontmatterPatch,
+    patch: FrontmatterPatch | FrontmatterPatcher,
     generation: number,
   ): Promise<void> {
-    const { openDocuments, noteFile } = this.#deps
-    const owner = openDocuments.sessionFor(path)
-    if (owner !== null && (await owner.commitFrontmatter(patch))) {
-      return
-    }
-    const yaml = frontmatterPatchToYaml(patch)
-    let firstRead = true
-    await patchNote(
-      noteFile,
-      path,
-      (source) => {
-        const missingFromStart = firstRead
-        firstRead = false
-        if (source === null && !missingFromStart) {
-          throw new AppError('notFound', `${path} was deleted`)
+    const { openDocuments } = this.#deps
+    const patchOf = typeof patch === 'function' ? patch : () => patch
+    return this.#serializeByPath(path, generation, async () => {
+      const owner = openDocuments.sessionFor(path, generation)
+      // Only a patcher reads the buffer of the session.
+      const live = typeof patch === 'function' ? (owner?.liveContent() ?? null) : ''
+      if (owner !== null && live !== null) {
+        const livePatch = patchOf(live)
+        if (livePatch === null) {
+          return
         }
-        const onDisk = source ?? ''
-        const patched = upsertFrontmatter(onDisk, yaml)
-        return patched === onDisk ? null : patched
-      },
-      generation,
-    )
+        if (await owner.commitFrontmatter(livePatch)) {
+          await this.#indexCommit(path, generation, undefined)
+          return
+        }
+      }
+      await this.#commitToDisk(
+        path,
+        (source) => {
+          const diskPatch = patchOf(source)
+          return diskPatch === null
+            ? (source ?? '')
+            : upsertFrontmatter(source ?? '', frontmatterPatchToYaml(diskPatch))
+        },
+        generation,
+        true,
+      )
+    })
   }
 
   commitSourceEdit(
     path: string,
-    transform: (source: string) => string,
+    transform: NoteSourceTransform,
     options: CommitSourceEditOptions,
-  ): Promise<void> {
-    const { openDocuments, noteFile, graphSession } = this.#deps
+  ): Promise<NoteCommitResult> {
+    const { openDocuments, graphSession } = this.#deps
     const { generation } = options
     // Every in-app source edit funnels through here, so this is where a note
     // inside a read-only local-only folder refuses them all. An editable
@@ -225,31 +260,115 @@ class NoteDocumentServiceImpl implements NoteDocumentService {
     }
     // Serialize per note: a concurrent change to the same note must not read the
     // pre-write source and clobber this one.
-    return this.#serializeByPath(path, generation, async (): Promise<void> => {
+    return this.#serializeByPath(path, generation, async (): Promise<NoteCommitResult> => {
       const owner = openDocuments.sessionFor(path, generation)
       if (owner !== null) {
-        const applied = await owner.commitSourceEdit(transform)
-        if (!applied) {
-          throw new NoteBusyError('This note can’t be updated right now — try again in a moment.')
+        const commit = await owner.commitSourceEdit(transform)
+        if (commit !== null) {
+          const indexSeq =
+            commit.revision === null
+              ? null
+              : await this.#indexCommit(path, options.generation, {
+                  content: commit.content,
+                  hash: commit.revision,
+                })
+          return { ...commit, indexSeq }
         }
-        return
+        if (owner.isDirty()) {
+          throw new NoteEditError(
+            'notWritable',
+            'This note can’t be updated right now — try again in a moment.',
+          )
+        }
       }
-      await patchNote(
-        noteFile,
+      return await this.#commitToDisk(
         path,
-        (source) => {
-          if (source === null && options.createIfMissing !== true) {
-            throw new AppError('notFound', `${path} does not exist`)
-          }
-          return transform(source ?? '')
-        },
+        (source, revision) => transform(source ?? '', revision),
         generation,
+        options.createIfMissing === true,
       )
     })
   }
 
   isOstensiblyEmpty(source: string): boolean {
     return isOstensiblyEmptyNoteSource(source)
+  }
+
+  /**
+   * Read the note file, apply `transform`, and write only while the file
+   * still holds the text that was read; a file that changed runs `transform`
+   * again on its new text. `transform` takes `null` for a missing note, which
+   * the write creates when `createIfMissing` is set. A note that was there
+   * and went missing during the commit stays missing: the commit fails with
+   * `notFound`.
+   */
+  async #commitToDisk(
+    path: string,
+    transform: (source: string | null, revision: string | null) => string,
+    generation: number,
+    createIfMissing: boolean,
+  ): Promise<NoteCommitResult> {
+    const { noteFile } = this.#deps
+    let source = await this.#readForEdit(path, createIfMissing, generation)
+    const existed = source !== null
+    for (let attempt = 0; attempt < COMMIT_ATTEMPT_LIMIT; attempt += 1) {
+      if (source === null && existed) {
+        throw new AppError('notFound', `${path} was deleted`)
+      }
+      const content = transform(source?.content ?? null, source?.hash ?? null)
+      if (content === (source?.content ?? '')) {
+        return { content, revision: source?.hash ?? null, merged: false, indexSeq: null }
+      }
+      let written: NoteWriteResult
+      try {
+        written = await noteFile.write(path, content, generation, source?.content ?? null, 'reject')
+      } catch (refusal) {
+        // Rust refuses a write whose file went missing with an `io` error,
+        // so the file itself is the evidence.
+        const current = await this.#rereadAfterRefusal(path, generation, refusal)
+        if (current !== null && current.content === content) {
+          // The write landed and failed only afterwards (a change listener
+          // that threw), or another writer left the same text. The note holds
+          // the commit either way, and the transform must not run on it again.
+          const indexSeq = await this.#indexCommit(path, generation, current)
+          return { content, revision: current.hash, merged: false, indexSeq }
+        }
+        // The text that was read means the write failed for its own reason.
+        // Any other text is a change to run the transform on again.
+        if ((current?.content ?? null) === (source?.content ?? null)) {
+          throw refusal
+        }
+        source = current
+        continue
+      }
+      if (written.merged === null) {
+        const indexSeq = await this.#indexCommit(
+          path,
+          generation,
+          { content, hash: written.hash },
+          written.modifiedMs,
+        )
+        return { content, revision: written.hash, merged: false, indexSeq }
+      }
+      source = { content: written.merged, hash: written.hash }
+    }
+    throw new NoteEditError('conflict', `${path} kept changing on disk; the edit was not saved.`)
+  }
+
+  /**
+   * The note's text after a write was refused, or `null` when it has no
+   * file. A file that cannot be read surfaces the refusal.
+   */
+  async #rereadAfterRefusal(
+    path: string,
+    generation: number,
+    refusal: unknown,
+  ): Promise<NoteRead | null> {
+    try {
+      return await this.#readForEdit(path, true, generation)
+    } catch {
+      throw refusal
+    }
   }
 
   #serializeByPath<T>(path: string, generation: number, op: () => Promise<T>): Promise<T> {
@@ -267,6 +386,53 @@ class NoteDocumentServiceImpl implements NoteDocumentService {
       }
     })
     return result
+  }
+
+  /**
+   * Write the text a commit left in the note file to the index of the graph
+   * session that `generation` belongs to. `note` is that text, or `undefined`
+   * to read it from the file.
+   */
+  async #indexCommit(
+    path: string,
+    generation: number,
+    note: NoteRead | undefined,
+    mtime?: number,
+  ): Promise<number | null> {
+    const { graphSession, indexLifecycle, logger } = this.#deps
+    const { session } = graphSession.get()
+    if (session === null || session.generation !== generation || session.indexGeneration === null) {
+      return null
+    }
+    try {
+      return await indexLifecycle.indexNote(path, {
+        generation: session.indexGeneration,
+        fileGeneration: generation,
+        note,
+        mtime,
+      })
+    } catch (error) {
+      logger.error(`failed to index the commit of ${path}:`, error)
+      return null
+    }
+  }
+
+  /**
+   * The note's text, or `null` for a missing note that the edit may create.
+   */
+  async #readForEdit(
+    path: string,
+    createIfMissing: boolean,
+    generation: number,
+  ): Promise<NoteRead | null> {
+    try {
+      return await this.#deps.noteFile.readWithHash(path, generation)
+    } catch (cause) {
+      if (createIfMissing && isAppError(cause) && cause.kind === 'notFound') {
+        return null
+      }
+      throw cause
+    }
   }
 }
 

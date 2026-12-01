@@ -1,7 +1,7 @@
 import type { PinnedNoteRow } from '@reflect/types'
 import { describe, expect, it, vi } from 'vitest'
 import { AppError } from '../errors.ts'
-import type { NoteFileService } from '../graph/note-file-service.ts'
+import type { WritableNoteFileService } from '../graph/note-file-service.ts'
 import { createTestClockService } from '../testing/clock.ts'
 import { createPathService, createPosixPathTransport } from '../ports/path-service.ts'
 import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
@@ -53,7 +53,7 @@ function recordingIndexLifecycle(
   const indexLifecycle = createTestIndexLifecycleService()
   vi.spyOn(indexLifecycle, 'indexNote').mockImplementation((path, indexOptions) => {
     log.push({ path, generation: indexOptions.generation })
-    return Promise.resolve()
+    return Promise.resolve(null)
   })
   return indexLifecycle
 }
@@ -61,7 +61,7 @@ function recordingIndexLifecycle(
 /**
  * An index lifecycle whose `indexNote` runs `indexNote`.
  */
-function indexLifecycleWith(indexNote: () => Promise<void>): IndexLifecycleService {
+function indexLifecycleWith(indexNote: () => Promise<never>): IndexLifecycleService {
   const indexLifecycle = createTestIndexLifecycleService()
   vi.spyOn(indexLifecycle, 'indexNote').mockImplementation(indexNote)
   return indexLifecycle
@@ -71,7 +71,7 @@ function indexLifecycleWith(indexNote: () => Promise<void>): IndexLifecycleServi
  * The real service; without `indexLifecycle`, an indexer that only records its calls.
  */
 function createNoteActions(deps: {
-  noteFile: NoteFileService
+  noteFile: WritableNoteFileService
   sessions: readonly NoteSession[]
   progress?: ReturnType<typeof createTestProgressPort>
   indexLifecycle?: IndexLifecycleService
@@ -91,11 +91,12 @@ function createNoteActions(deps: {
     noteDocuments: createNoteDocumentService({
       openDocuments,
       noteFile,
-      graphSession: createTestGraphSessionService({ graph: { generation: 3 } }),
+      graphSession: graph,
+      indexLifecycle: deps.indexLifecycle ?? recordingIndexLifecycle(indexLog),
+      logger: createTestLoggerService(),
     }),
     noteFile,
     openDocuments,
-    indexLifecycle: deps.indexLifecycle ?? recordingIndexLifecycle(indexLog),
     indexQuery:
       deps.indexQuery ?? createIndexQueryService({ database: createTestDatabaseService() }),
     noteRows: deps.noteRows ?? createNoteRowService({ graphSession: graph }),
@@ -118,8 +119,8 @@ function setup(options?: {
   /**
    * Wraps the in-memory files, e.g. to make a call fail.
    */
-  wrapNoteFile?: (files: NoteFileService) => NoteFileService
-  indexNote?: () => Promise<void>
+  wrapNoteFile?: (files: WritableNoteFileService) => WritableNoteFileService
+  indexNote?: () => Promise<never>
   /**
    * The pinned shelf the index lists.
    */
@@ -132,9 +133,17 @@ function setup(options?: {
   const files = createTestNoteFileService(
     options?.files === undefined ? {} : { files: options.files },
   )
-  const session = options?.session === undefined ? null : createTestNoteSession(options.session)
   const progress = createTestProgressPort()
   const graph = createTestGraph(options?.graph)
+  // A session of the open graph's file generation, as a pane's is: a commit
+  // only uses a session of the generation it was issued for.
+  const session =
+    options?.session === undefined
+      ? null
+      : createTestNoteSession({
+          generation: graph.get().session?.generation ?? null,
+          ...options.session,
+        })
   const noteRows = createNoteRowService({ graphSession: graph })
   const pinned = options?.pinned ?? []
   const indexQuery = createIndexQueryService({ database: createTestDatabaseService() })
@@ -160,7 +169,7 @@ function shelfNote(path: string, pinnedOrder: number | null): PinnedNoteRow {
 }
 
 function failing(method: 'read' | 'write' | 'delete', error: unknown) {
-  return (files: NoteFileService): NoteFileService => {
+  return (files: WritableNoteFileService): WritableNoteFileService => {
     return overrideNoteFileService(files, {
       [method]: () => {
         return Promise.try(() => {
@@ -889,7 +898,7 @@ describe('hasUnreadableLock', () => {
  * A session of a note with no file yet; `beforeWrite` runs before each write lands.
  */
 function lazySession(
-  files: NoteFileService,
+  files: WritableNoteFileService,
   beforeWrite: () => Promise<void>,
 ): { readonly session: NoteSession; readonly snapshots: NoteSessionSnapshot[] } {
   const snapshots: NoteSessionSnapshot[] = []
@@ -1126,7 +1135,7 @@ describe('trashOne', () => {
   })
 })
 
-function setupWith(files: NoteFileService, session: NoteSession) {
+function setupWith(files: WritableNoteFileService, session: NoteSession) {
   const { actions } = createNoteActions({ noteFile: files, sessions: [session] })
   return { actions }
 }
@@ -1162,7 +1171,7 @@ describe('trashMany', () => {
   })
 
   it('says when the system Trash refused notes and the graph’s trash kept them', async () => {
-    const graphTrash = (inner: NoteFileService): NoteFileService => {
+    const graphTrash = (inner: WritableNoteFileService): WritableNoteFileService => {
       return overrideNoteFileService(inner, {
         delete: async (path, generation) => {
           const outcome = await inner.delete(path, generation)
@@ -1418,10 +1427,42 @@ describe('togglePodcast', () => {
     expect(files.writes()).toEqual([])
   })
 
-  it('fails, and writes nothing, for a note whose editor cannot rewrite its source', async () => {
-    const { actions, files, progress } = setup({
+  it('edits the file of a saved note whose editor cannot rewrite its source', async () => {
+    const { actions, files } = setup({
       files: { 'notes/a.md': '# A\n' },
       session: { path: 'notes/a.md', content: '# A\n', generation: 3, accepts: false },
+    })
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({
+      status: 'done',
+      kept: true,
+    })
+
+    expect(files.getWrites('notes/a.md')).toEqual(['---\npodcast: true\n---\n\n# A\n'])
+  })
+
+  it('judges the flag on the file it edits, not on the buffer of an editor that declined', async () => {
+    // The buffer shows no flag; the file's is not the app's to write.
+    const { actions, files } = setup({
+      files: { 'notes/a.md': '---\npodcast: The Daily\n---\n# A\n' },
+      session: { path: 'notes/a.md', content: '# A\n', generation: 3, accepts: false },
+    })
+
+    await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({ status: 'failed' })
+
+    expect(files.writes()).toEqual([])
+  })
+
+  it('fails, and writes nothing, while a note with unsaved edits cannot take the edit', async () => {
+    const { actions, files, progress } = setup({
+      files: { 'notes/a.md': '# A\n' },
+      session: {
+        path: 'notes/a.md',
+        content: '# A\nunsaved\n',
+        generation: 3,
+        accepts: false,
+        dirty: true,
+      },
     })
 
     await expect(actions.togglePodcast('notes/a.md')).resolves.toEqual({ status: 'failed' })

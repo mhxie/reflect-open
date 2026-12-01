@@ -1,22 +1,26 @@
 import { describe, expect, it, vi } from 'vitest'
 import { upsertFrontmatter } from '../markdown/frontmatter.ts'
-import { createTestNoteSession } from '../testing/documents.ts'
+import { createTestNoteDocumentService, createTestNoteSession } from '../testing/documents.ts'
 import { createTestFileChangeService } from '../testing/file-change.ts'
-import { createTestNoteFileService } from '../testing/graph.ts'
+import {
+  createTestNoteFileService,
+  overrideNoteFileService,
+  type TestNoteFileService,
+} from '../testing/graph.ts'
 import { moveDeclaredTitle, placeOldTitleAlias } from './alias-placement.ts'
 import { createOpenDocumentsService } from './open-documents-service.ts'
 
 /**
  * The pure helpers (`parseNote`, `nextAliases`, `upsertFrontmatter`) stay real
  * so the alias math is exercised, not restated — the same split as the
- * coordinator tests. The note-file double refuses a write whose expected
- * bytes the file no longer holds, so a landed disk write is a checked one.
+ * coordinator tests. Placement is a frontmatter commit of the real document
+ * service over a note-file double that lands a write only on the text it
+ * names, so a landed disk write is a checked one.
  */
 
 const PATH = 'notes/subject.md'
 const RENAME = { from: 'Old Title', to: 'New Title', previousAutoAliases: [] }
 const GENERATION = 7
-const CHANGED_ON_DISK = { kind: 'io', message: 'Note changed on disk; reload before retrying' }
 
 function setup(options?: {
   /**
@@ -40,6 +44,10 @@ function setup(options?: {
    * The file generation the graph is on; reads pinned to another reject.
    */
   graphGeneration?: number
+  /**
+   * Runs before each disk write is checked, e.g. to land a concurrent change.
+   */
+  beforeWrite?: (files: TestNoteFileService) => void
 }) {
   const disk = options?.disk === undefined ? '# Old Title\n\nbody\n' : options.disk
   const noteFile = createTestNoteFileService({
@@ -59,7 +67,20 @@ function setup(options?: {
   if (session !== null) {
     openDocuments.register({ session })
   }
-  return { deps: { noteFile, openDocuments }, noteFile, session }
+  const beforeWrite = options?.beforeWrite
+  const noteDocuments = createTestNoteDocumentService({
+    noteFile:
+      beforeWrite === undefined
+        ? noteFile
+        : overrideNoteFileService(noteFile, {
+            write: (...args) => {
+              beforeWrite(noteFile)
+              return noteFile.write(...args)
+            },
+          }),
+    openDocuments,
+  })
+  return { deps: noteDocuments, noteFile, session }
 }
 
 describe('placeOldTitleAlias', () => {
@@ -75,8 +96,7 @@ describe('placeOldTitleAlias', () => {
       placeOldTitleAlias(deps, PATH, { ...RENAME, from: 'Private account title' }, GENERATION),
     ).rejects.toThrow('the graph changed since this command was issued')
 
-    expect(session!.getCalls('updateFrontmatter')).toEqual([])
-    expect(session!.getCalls('flush')).toEqual([])
+    expect(session!.getCalls('commitFrontmatter')).toEqual([])
     expect(noteFile.writes()).toEqual([])
   })
 
@@ -99,11 +119,15 @@ describe('placeOldTitleAlias', () => {
 
   it('recomputes the aliases over a concurrent change instead of clobbering it', async () => {
     const gained = '---\naliases:\n  - Gained Elsewhere\n---\n# Old Title\n\nbody\n'
-    const { deps, noteFile } = setup()
-    vi.spyOn(noteFile, 'read').mockImplementationOnce(() => {
-      // Another writer lands between this read and the write it feeds.
-      noteFile.set(PATH, gained)
-      return Promise.resolve('# Old Title\n\nbody\n')
+    let raced = false
+    const { deps, noteFile } = setup({
+      // Another writer lands between the read and the write it feeds.
+      beforeWrite: (files) => {
+        if (!raced) {
+          raced = true
+          files.set(PATH, gained)
+        }
+      },
     })
     const writes = vi.spyOn(noteFile, 'write')
 
@@ -119,28 +143,30 @@ describe('placeOldTitleAlias', () => {
   })
 
   it('surfaces the conflict after three refused writes', async () => {
-    const { deps, noteFile } = setup()
     let version = 0
-    // Every read sees a newer version than the file the write is checked against.
-    vi.spyOn(noteFile, 'read').mockImplementation(() => {
-      return Promise.resolve(`# Old Title\n\nv${version++}\n`)
+    const { deps, noteFile } = setup({
+      // The file changes again before every write is checked.
+      beforeWrite: (files) => {
+        version += 1
+        files.set(PATH, `# Old Title\n\nv${version}\n`)
+      },
     })
     const writes = vi.spyOn(noteFile, 'write')
 
-    await expect(placeOldTitleAlias(deps, PATH, RENAME, GENERATION)).rejects.toMatchObject(
-      CHANGED_ON_DISK,
-    )
+    await expect(placeOldTitleAlias(deps, PATH, RENAME, GENERATION)).rejects.toMatchObject({
+      kind: 'conflict',
+    })
     expect(writes).toHaveBeenCalledTimes(3)
     expect(noteFile.writes()).toEqual([])
   })
 
-  it('routes through a live session: frontmatter channel, then flush, no disk write', async () => {
+  it('routes through a live session: frontmatter channel, no disk write', async () => {
     const { deps, noteFile, session } = setup({ disk: null, session: '# Old Title\n\nbody\n' })
 
     await placeOldTitleAlias(deps, PATH, RENAME, GENERATION)
 
-    expect(session!.getCalls('updateFrontmatter')).toEqual([[{ aliases: ['Old Title'] }]])
-    expect(session!.getCalls('flush')).toHaveLength(1)
+    // The session's commit resolves once the patch has persisted.
+    expect(session!.getCalls('commitFrontmatter')).toEqual([[{ aliases: ['Old Title'] }]])
     expect(noteFile.writes()).toEqual([])
   })
 
@@ -152,7 +178,8 @@ describe('placeOldTitleAlias', () => {
 
     await placeOldTitleAlias(deps, PATH, RENAME, GENERATION)
 
-    expect(session!.getCalls('flush')).toHaveLength(0)
+    // The session was asked first, and declined.
+    expect(session!.getCalls('commitFrontmatter')).toEqual([[{ aliases: ['Old Title'] }]])
     expect(noteFile.writes()).toHaveLength(1)
   })
 
@@ -163,7 +190,7 @@ describe('placeOldTitleAlias', () => {
     // Waits for the write to land: links are rewritten to this title next.
     expect(session!.getCalls('commitFrontmatter')).toEqual([[{ title: 'New Title' }]])
     await placeOldTitleAlias(deps, PATH, RENAME, GENERATION)
-    expect(session!.getCalls('updateFrontmatter').at(-1)).toEqual([{ aliases: ['Old Title'] }])
+    expect(session!.getCalls('commitFrontmatter').at(-1)).toEqual([{ aliases: ['Old Title'] }])
   })
 
   it('moves a declared title on disk, and reports none to move without one', async () => {
@@ -212,8 +239,7 @@ describe('placeOldTitleAlias', () => {
 
     await placeOldTitleAlias(deps, PATH, { ...RENAME, from: 'new title' }, GENERATION)
 
-    expect(session!.getCalls('updateFrontmatter')).toEqual([])
-    expect(session!.getCalls('flush')).toHaveLength(0)
+    expect(session!.getCalls('commitFrontmatter')).toEqual([])
     expect(noteFile.writes()).toEqual([])
   })
 
@@ -230,7 +256,7 @@ describe('placeOldTitleAlias', () => {
     )
 
     expect(added).toEqual(['Tim MacCaw', 'Tim MacCaw // Dad'])
-    expect(session!.getCalls('updateFrontmatter')).toEqual([
+    expect(session!.getCalls('commitFrontmatter')).toEqual([
       [{ aliases: ['Dad', 'Tim MacCaw', 'Tim MacCaw // Dad'] }],
     ])
   })
@@ -251,7 +277,7 @@ describe('placeOldTitleAlias', () => {
     )
 
     expect(added).toEqual(['Bob', 'Dad', 'Bob // Dad'])
-    expect(session!.getCalls('updateFrontmatter')).toEqual([
+    expect(session!.getCalls('commitFrontmatter')).toEqual([
       [{ aliases: ['Bob', 'Dad', 'Bob // Dad'] }],
     ])
   })
@@ -276,7 +302,7 @@ describe('placeOldTitleAlias', () => {
 
     await placeOldTitleAlias(deps, PATH, RENAME, GENERATION)
 
-    expect(session!.getCalls('updateFrontmatter')).toEqual([
+    expect(session!.getCalls('commitFrontmatter')).toEqual([
       [{ aliases: ['Gained Elsewhere', 'Old Title'] }],
     ])
   })

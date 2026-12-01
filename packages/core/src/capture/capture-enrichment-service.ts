@@ -26,8 +26,8 @@ import type { ReconcileStop } from '../reconcile/reconcile.ts'
 import type { WebFetchService } from '../link-preview/web-fetch-service.ts'
 import { errorMessage, isAppError, toAppError } from '../errors.ts'
 import type { AssetStoreService } from '../graph/asset-store-service.ts'
+import type { NoteDocumentService } from '../documents/note-document-service.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote } from '../graph/patch-note.ts'
 import { dailyPath } from '../graph/paths.ts'
 import type { PageMeta } from '../link-preview/metadata.ts'
 import { parseFrontmatter, splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
@@ -99,6 +99,7 @@ interface GenerateEnrichmentInput {
 
 export interface CaptureEnrichmentServiceDeps {
   readonly noteFile: NoteFileService
+  readonly noteDocuments: NoteDocumentService
   readonly assetStore: AssetStoreService
   readonly webFetch: WebFetchService
   readonly pageMeta: PageMetaService
@@ -133,7 +134,7 @@ class CaptureEnrichmentServiceImpl implements CaptureEnrichmentService {
 
   constructor(deps: CaptureEnrichmentServiceDeps) {
     this.#deps = deps
-    this.#writes = { noteFile: deps.noteFile }
+    this.#writes = { noteFile: deps.noteFile, noteDocuments: deps.noteDocuments }
   }
 
   async listPending(generation: number): Promise<CaptureIdentity[]> {
@@ -165,7 +166,7 @@ class CaptureEnrichmentServiceImpl implements CaptureEnrichmentService {
   async reconcile(
     input: ReconcileCaptureEnrichmentInput,
   ): Promise<ReconcileCaptureEnrichmentOutcome> {
-    const { noteFile, assetStore, aiProviderConfig, aiCredentials } = this.#deps
+    const { noteFile, noteDocuments, assetStore, aiProviderConfig, aiCredentials } = this.#deps
     const pageMetaService = this.#deps.pageMeta
     const writes = this.#writes
     let pending: CaptureIdentity[]
@@ -213,24 +214,26 @@ class CaptureEnrichmentServiceImpl implements CaptureEnrichmentService {
       skipped,
       stopped,
     })
-    // Stamps only a capture that is still pending in the bytes the write
-    // replaces: one another device finished meanwhile keeps its status.
+    // Stamps only a capture that is still pending in the text the commit
+    // lands on: one another device finished meanwhile keeps its status. A
+    // capture whose note is gone is not stamped, and no file is made for it.
     const skipPending = async (identity: CaptureIdentity): Promise<void> => {
-      const stamped = await patchNote(
-        noteFile,
+      let stamped = false
+      await noteDocuments.commitSourceEdit(
         identity.notePath,
         (source) => {
-          return source !== null && pendingCaptureSnapshot(identity, source) !== null
+          stamped = pendingCaptureSnapshot(identity, source) !== null
+          return stamped
             ? upsertFrontmatter(source, {
                 captureStatus: 'skipped',
                 captureDailyFromTitle: undefined,
                 captureFinalizeStatus: undefined,
               })
-            : null
+            : source
         },
-        input.generation,
+        { generation: input.generation, createIfMissing: true },
       )
-      if (stamped.patched !== null) {
+      if (stamped) {
         skipped += 1
       }
     }

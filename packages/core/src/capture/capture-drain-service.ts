@@ -21,22 +21,17 @@ import {
 } from './capture-note.ts'
 import { notePrivate } from '../privacy/privacy-service.ts'
 import type { ClockService } from '../ports/clock-service.ts'
-import type { LoggerService } from '../ports/logger-service.ts'
 import type { ReconcileStop } from '../reconcile/reconcile.ts'
 import { errorMessage, isAppError, toAppError } from '../errors.ts'
 import type { CaptureInboxService } from '../graph/capture-inbox-service.ts'
-import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote } from '../graph/patch-note.ts'
+import type { NoteDocumentService } from '../documents/note-document-service.ts'
+import type { WritableNoteFileService } from '../graph/note-file-service.ts'
 import { dailyPath, notePath } from '../graph/paths.ts'
 import { parseNote } from '../markdown/extract.ts'
 import { parseFrontmatter, splitFrontmatter } from '../markdown/frontmatter.ts'
 import { headingNamesSection, sectionEnd, topLevelHeadings } from '../markdown/heading-blocks.ts'
-import {
-  appendListItem,
-  applyTaskEdits,
-  linkSectionHeading,
-  type SectionTarget,
-} from '../markdown/task-ast.ts'
+import { appendListItem, linkSectionHeading, type SectionTarget } from '../markdown/list-insert.ts'
+import { applyTaskEdits } from '../markdown/task-edit.ts'
 import { createArchivedPost, type XArchiveService } from '../embeds/x-archive-service.ts'
 import type { BacklinkTargetService } from './backlink-target-service.ts'
 
@@ -118,11 +113,15 @@ function parseEnvelope(raw: string): InboxEnvelope | null {
 
 export interface CaptureDrainServiceDeps {
   readonly captureInbox: CaptureInboxService
-  readonly noteFile: NoteFileService
+  /**
+   * Writable for the refresh of a matched capture note, the one write here
+   * that merges with a newer text instead of running again.
+   */
+  readonly noteFile: WritableNoteFileService
+  readonly noteDocuments: NoteDocumentService
   readonly xArchive: XArchiveService
   readonly backlinkTarget: BacklinkTargetService
   readonly clock: ClockService
-  readonly logger: LoggerService
 }
 
 /**
@@ -143,7 +142,7 @@ class CaptureDrainServiceImpl implements CaptureDrainService {
   }
 
   async drain(input: DrainCaptureInboxInput): Promise<DrainCaptureInboxOutcome> {
-    const { captureInbox, noteFile, xArchive, backlinkTarget } = this.#deps
+    const { captureInbox, noteFile, noteDocuments, xArchive, backlinkTarget } = this.#deps
     let entries
     try {
       entries = await captureInbox.list(input.generation)
@@ -264,16 +263,19 @@ class CaptureDrainServiceImpl implements CaptureDrainService {
           // that file and finish linking it.
           await noteFile.create(identity.notePath, captureSource, input.generation)
         } else {
-          // A refresh replaces only the note it matched; if that changed since,
-          // the write is refused and the kept spool retries on the next pass.
+          // A refresh replaces the note it matched, in a write that names
+          // the matched text: Rust merges an edit made since into it, and
+          // refuses when the note is gone, so the kept spool retries on the
+          // next pass. A commit would only run again or give up; neither
+          // keeps both texts. The index follows through the echo of the write.
           await noteFile.write(identity.notePath, captureSource, input.generation, existing.source)
         }
         const freshTitle = displayTitle(envelope)
-        await patchNote(
-          noteFile,
+        const section: SectionTarget = { titles: [linksNoteTitle, LINKS_NOTE_TITLE], linked: true }
+        await noteDocuments.commitSourceEdit(
           daily,
-          (current) => {
-            let updatedDaily = current ?? ''
+          (source) => {
+            let updatedDaily = source
             if (existing !== null) {
               // The refresh reset the note's H1 to the fresh tab title; keep the
               // daily's link text in step.
@@ -284,10 +286,6 @@ class CaptureDrainServiceImpl implements CaptureDrainService {
                 freshTitle,
               )
             }
-            const section: SectionTarget = {
-              titles: [linksNoteTitle, LINKS_NOTE_TITLE],
-              linked: true,
-            }
             updatedDaily = linkSectionHeading(updatedDaily, section)
             if (!updatedDaily.includes(`[[${identity.base}`)) {
               updatedDaily = appendListItem(updatedDaily, {
@@ -296,9 +294,9 @@ class CaptureDrainServiceImpl implements CaptureDrainService {
                 section,
               })
             }
-            return updatedDaily === (current ?? '') ? null : updatedDaily
+            return updatedDaily
           },
-          input.generation,
+          { generation: input.generation, createIfMissing: true },
         )
         await captureInbox.remove(name, input.generation)
         if (envelope.screenshotRef) {
@@ -380,27 +378,25 @@ class CaptureDrainServiceImpl implements CaptureDrainService {
    * which re-appends one line once on retry.
    */
   async #drainTextCapture(envelope: TextCaptureEnvelope, generation: number): Promise<void> {
-    const { noteFile, logger } = this.#deps
+    const { noteDocuments } = this.#deps
     const daily = dailyPath(formatIsoDate(new Date(envelope.capturedAt)))
     // `task` is Reflect's round `+` checkbox, the only marker the Tasks
     // projection reads, and lands in the `## Tasks` section; `checkbox` is the
     // square `- [ ]`, an inert daily item appended at the end.
-    await patchNote(
-      noteFile,
+    await noteDocuments.commitSourceEdit(
       daily,
-      (current) => {
-        const dailySource = current ?? ''
+      (source, revision) => {
         return envelope.kind === 'task'
-          ? applyTaskEdits({ logger }, dailySource, [
+          ? applyTaskEdits(source, revision, [
               { kind: 'insert', at: { kind: 'tasksSection' }, markdown: envelope.text },
             ]).source
-          : appendListItem(dailySource, {
+          : appendListItem(source, {
               kind: envelope.kind === 'append' ? 'bullet' : 'checkbox',
               markdown: envelope.text,
               parent: envelope.parent,
             })
       },
-      generation,
+      { generation, createIfMissing: true },
     )
   }
 

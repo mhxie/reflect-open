@@ -71,7 +71,6 @@ function createCore(storage: TestStorageService = createTestStorageService()) {
   vi.spyOn(core.dailyNotes, 'dailyDatesInRange').mockImplementation(dailyDatesInRange)
   vi.spyOn(core.dailyActivity, 'listDailyActivity').mockImplementation(listDailyActivity)
   vi.spyOn(core.dailyActivity, 'listDailyEditCounts').mockImplementation(listDailyEditCounts)
-  vi.spyOn(core.tasks, 'getOpenTasks').mockResolvedValue([])
   vi.spyOn(core.indexQuery, 'getNote').mockImplementation(() => {
     return Promise.resolve(noteRowAnswer ?? undefined)
   })

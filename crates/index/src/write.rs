@@ -449,3 +449,13 @@ pub(super) fn record_local_only_folders(
     .execute(params![LOCAL_ONLY_FOLDERS_KEY, names])?;
     Ok(())
 }
+
+/// Upsert one `index_meta` key.
+pub(super) fn set_meta(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
+    conn.prepare_cached(
+        "INSERT INTO index_meta(key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )?
+    .execute(params![key, value])?;
+    Ok(())
+}

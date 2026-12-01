@@ -1,31 +1,28 @@
 import { page, userEvent } from 'vitest/browser'
-import { beforeEach, describe, expect, it, onTestFinished, vi, type MockInstance } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest'
 import type { ReactNode } from 'react'
-import type { OpenTask, TaskService, TaskWriteResult } from '@reflect/core'
+import type { OpenTask } from '@reflect/core'
 import {
   createTestCoreServices,
   makeOpenTask,
+  TestTaskIndex,
   type TestCoreServices,
   createTestDatabaseService,
 } from '@reflect/core/testing'
 import { useRouterState } from '@/routing/router.tsx'
 import '@/test-utils/locator.ts'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
+import { spyOnTaskWrites, type TaskWriteSpies } from '@/test-utils/task-writes.ts'
 import { DayTasksSection } from './day-tasks-section.tsx'
 import { noop } from '@ocavue/utils'
 
 const TODAY = '2026-10-03'
 
-/**
- * The result of a write that changed nothing the rows need to re-address.
- */
-const WRITTEN: TaskWriteResult = { source: '', moved: [], inserted: [], tasks: [], updatedAt: 0 }
-
 // The section runs on the real `TaskService` of the test app services; each
-// test steers its reads and writes through these spies.
+// test steers the index reads and the note writes through these spies.
 let app: TestCoreServices
-let getOpenTasks: MockInstance<TaskService['getOpenTasks']>
-let writeTask: MockInstance<TaskService['writeTask']>
+let getOpenTasks: Mock<() => Promise<OpenTask[]>>
+let writeTask: TaskWriteSpies['writeTask']
 
 function dailyTask(date: string, markdown: string, astPath: number[] = [0]): OpenTask {
   return makeOpenTask({ notePath: `daily/${date}.md`, dailyDate: date, markdown, astPath })
@@ -65,8 +62,9 @@ beforeEach(() => {
   app = createTestCoreServices({ database: createTestDatabaseService() })
   onTestFinished(() => app.database.close())
   app.clock.setNow(new Date(`${TODAY}T12:00:00`).getTime())
-  getOpenTasks = vi.spyOn(app.tasks, 'getOpenTasks').mockResolvedValue([])
-  writeTask = vi.spyOn(app.tasks, 'writeTask').mockResolvedValue(WRITTEN)
+  getOpenTasks = vi.fn<() => Promise<OpenTask[]>>().mockResolvedValue([])
+  const taskIndex = new TestTaskIndex(app.database, getOpenTasks, () => Promise.resolve([]))
+  writeTask = spyOnTaskWrites(app.tasks.commands, taskIndex).writeTask
 })
 
 describe('DayTasksSection', () => {
@@ -74,11 +72,11 @@ describe('DayTasksSection', () => {
     getOpenTasks.mockResolvedValue([
       dailyTask('2026-09-28', 'stale task'),
       dailyTask(TODAY, 'write the review'),
+      // The index stores no due date: the row's comes from its Markdown.
       makeOpenTask({
         notePath: 'notes/plan.md',
         noteTitle: 'Plan',
-        markdown: 'send invoice',
-        dueDate: '2026-09-30',
+        markdown: 'send invoice [[2026-09-30]]',
       }),
       dailyTask('2026-10-05', 'future task'),
       makeOpenTask({ notePath: 'notes/someday.md', markdown: 'undated task' }),
@@ -137,7 +135,7 @@ describe('DayTasksSection', () => {
 
   it('keeps the checkbox inert for a task in a read-only local-only note', async () => {
     getOpenTasks.mockResolvedValue([
-      makeOpenTask({ notePath: 'archive/vault.md', markdown: 'rotate keys', dueDate: TODAY }),
+      makeOpenTask({ notePath: 'archive/vault.md', markdown: `rotate keys [[${TODAY}]]` }),
     ])
     await renderSection(TODAY)
 
@@ -146,7 +144,7 @@ describe('DayTasksSection', () => {
 
   it('toggles a task in an editable local-only note', async () => {
     getOpenTasks.mockResolvedValue([
-      makeOpenTask({ notePath: 'secure/vault.md', markdown: 'rotate keys', dueDate: TODAY }),
+      makeOpenTask({ notePath: 'secure/vault.md', markdown: `rotate keys [[${TODAY}]]` }),
     ])
     await renderSection(TODAY)
 

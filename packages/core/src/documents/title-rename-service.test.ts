@@ -9,6 +9,7 @@ import {
   createTestNoteMoveService,
   createTestNoteSession,
   type TestNoteSession,
+  createTestNoteDocumentService,
 } from '../testing/documents.ts'
 import { createTestFileChangeService } from '../testing/file-change.ts'
 import { createTestGraphSessionService, type TestOpenGraph } from '../testing/graph-session.ts'
@@ -160,34 +161,34 @@ function setup(options?: SetupOptions) {
   const graph = createTestGraphSessionService(
     options?.graph === null ? {} : { graph: options?.graph ?? { generation: 7 } },
   )
+  const failingNoteFile =
+    readError === undefined && writeError === undefined
+      ? noteFile
+      : overrideNoteFileService(noteFile, {
+          read: async (forPath, generation) => {
+            if (readError !== undefined && forPath === path) {
+              throw readError
+            }
+            return await noteFile.read(forPath, generation)
+          },
+          write: async (forPath, contents, generation, expectedContents, onMismatch) => {
+            if (
+              writeError !== undefined &&
+              forPath === path &&
+              writeFailures < (writeError.times ?? Infinity)
+            ) {
+              writeFailures += 1
+              throw writeError.error
+            }
+            return await noteFile.write(forPath, contents, generation, expectedContents, onMismatch)
+          },
+        })
   const titleRename = createTitleRenameService({
-    noteFile:
-      readError === undefined && writeError === undefined
-        ? noteFile
-        : overrideNoteFileService(noteFile, {
-            read: async (forPath, generation) => {
-              if (readError !== undefined && forPath === path) {
-                throw readError
-              }
-              return await noteFile.read(forPath, generation)
-            },
-            write: async (forPath, contents, generation, expectedContents) => {
-              if (
-                writeError !== undefined &&
-                forPath === path &&
-                writeFailures < (writeError.times ?? Infinity)
-              ) {
-                writeFailures += 1
-                throw writeError.error
-              }
-              return await noteFile.write(forPath, contents, generation, expectedContents)
-            },
-          }),
+    noteDocuments: createTestNoteDocumentService({ noteFile: failingNoteFile, openDocuments }),
     wikiResolver,
     backlinks,
     notePath: createNotePathService({ database, noteFile }),
     noteMove,
-    openDocuments,
     progress,
     clock,
     logger,
@@ -288,6 +289,51 @@ describe('rename coordinator', () => {
     ])
   })
 
+  it('rewrites a link source edited mid-rename again instead of clobbering the edit', async () => {
+    const content = managed('# New Title\n')
+    const { coordinator, noteFile } = setup({
+      files: { [PATH]: content, [LINKER]: 'see [[Old Title]]\n' },
+    })
+    const write = noteFile.write.bind(noteFile)
+    let raced = false
+    vi.spyOn(noteFile, 'write').mockImplementation(async (path, ...rest) => {
+      if (path === LINKER && !raced) {
+        raced = true
+        // Typed in another window after the rewrite read the note.
+        noteFile.set(LINKER, 'see [[Old Title]]\nalso [[Old Title]] here\n')
+      }
+      return await write(path, ...rest)
+    })
+
+    await renameOnce(coordinator, 'Old Title', 'New Title')
+
+    expect(noteFile.files().get(LINKER)).toBe('see [[New Title]]\nalso [[New Title]] here\n')
+  })
+
+  it('leaves a link source that keeps changing at its latest text, behind the alias', async () => {
+    const content = managed('# New Title\n')
+    const { coordinator, noteFile } = setup({
+      files: { [PATH]: content, [LINKER]: '[[Old Title]] v0\n' },
+    })
+    const write = noteFile.write.bind(noteFile)
+    let version = 0
+    vi.spyOn(noteFile, 'write').mockImplementation(async (path, ...rest) => {
+      if (path === LINKER) {
+        version += 1
+        noteFile.set(LINKER, `[[Old Title]] v${version}\n`)
+      }
+      return await write(path, ...rest)
+    })
+
+    await renameOnce(coordinator, 'Old Title', 'New Title')
+
+    // Three writes were refused; nothing of the source was overwritten.
+    expect(version).toBe(3)
+    expect(noteFile.files().get(LINKER)).toBe('[[Old Title]] v3\n')
+    // The old title still resolves to the renamed note.
+    expect(noteFile.files().get(PATH)).toBe(upsertFrontmatter(content, { aliases: ['Old Title'] }))
+  })
+
   it('writes with its own graph generation after another graph opened', async () => {
     const content = managed('# New Title\n')
     const { coordinator, graph, noteFile } = setup({
@@ -325,8 +371,7 @@ describe('rename coordinator', () => {
     })
     await renameOnce(coordinator, 'Old Title', 'New Title')
 
-    expect(session!.getCalls('updateFrontmatter')).toEqual([[{ aliases: ['Old Title'] }]])
-    expect(session!.getCalls('flush')).toHaveLength(1)
+    expect(session!.getCalls('commitFrontmatter')).toEqual([[{ aliases: ['Old Title'] }]])
     expect(noteFile.writes()).toEqual([])
     expect((await operationOutcomes())[0]!.outcome).toBe('done')
   })

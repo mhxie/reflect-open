@@ -15,7 +15,8 @@
 //! enumerates the descendants of a renamed or removed folder, so the watcher
 //! only reports "something structural changed" (`index:reconcile`) and the
 //! frontend answers with its ordinary full reconcile pass — re-list, hash
-//! gate, prune. One coarse signal instead of a shadow manifest.
+//! gate, prune. One coarse signal instead of a shadow manifest. A watch error
+//! reports the same signal.
 //!
 //! A graph's local-only folders live outside its root (symlinks into a raw
 //! store), where a watch on the root never sees them. Their targets get
@@ -372,6 +373,24 @@ fn collect_changes(paths: &[PathBuf], root: &Path) -> BatchEffects {
     }
 }
 
+/// The paths of one debouncer delivery, and whether it demands a reconcile.
+/// A watch error means events were lost, so it demands one.
+fn batch_paths(result: DebounceEventResult) -> (Vec<PathBuf>, bool) {
+    match result {
+        Ok(events) => (
+            events
+                .iter()
+                .flat_map(|event| event.paths.clone())
+                .collect(),
+            events.iter().any(|event| event.need_rescan()),
+        ),
+        Err(errors) => {
+            tracing::warn!(?errors, "file watcher reported errors");
+            (Vec::new(), true)
+        }
+    }
+}
+
 /// Event paths routed for [`collect_changes`]: graph paths as they are,
 /// raw-store paths translated back under the link reaching them, plus
 /// whether a local-only link itself — or a link target's root — changed.
@@ -582,14 +601,7 @@ impl Core {
                 if !handler_live.load(Ordering::SeqCst) {
                     return; // replaced or stopped; kept alive only by a refresh
                 }
-                let Ok(events) = result else {
-                    return; // watch errors are transient; the next batch recovers
-                };
-                let rescan_demanded = events.iter().any(|event| event.need_rescan());
-                let paths: Vec<PathBuf> = events
-                    .iter()
-                    .flat_map(|event| event.paths.clone())
-                    .collect();
+                let (paths, rescan_demanded) = batch_paths(result);
                 let Some(strong) = core.upgrade() else {
                     return;
                 };
@@ -881,6 +893,14 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(batch.iter().any(|event| event.paths.contains(&written)));
+    }
+
+    #[test]
+    fn a_watch_error_demands_a_reconcile() {
+        assert_eq!(
+            batch_paths(Err(vec![notify::Error::generic("overflow")])),
+            (Vec::new(), true)
+        );
     }
 
     #[test]

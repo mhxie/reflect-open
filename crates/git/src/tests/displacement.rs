@@ -1281,6 +1281,7 @@ fn a_patch_in_flight_never_clobbers_a_displaced_note() {
                     patched,
                     Some(read_before),
                     None,
+                    false,
                     || Ok(()),
                 )
             };
@@ -1347,7 +1348,9 @@ fn save(
     contents: &str,
     expected: &str,
 ) -> AppResult<reflect_graph_io::NoteWriteOutcome> {
-    reflect_graph_io::write_note_revision(root, path, contents, Some(expected), None, || Ok(()))
+    reflect_graph_io::write_note_revision(root, path, contents, Some(expected), None, false, || {
+        Ok(())
+    })
 }
 
 /// An editor still holding the displaced revision saves at the old path:

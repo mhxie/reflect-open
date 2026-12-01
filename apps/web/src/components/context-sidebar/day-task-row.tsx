@@ -21,8 +21,6 @@ interface DayTaskRowProps {
   onNavigate: NoteLinkNavigation
   /** Toggle this task's checkbox through the Tasks view's edit-and-toggle write. */
   onToggle: () => void
-  /** Whether a task write is already in flight. */
-  togglePending: boolean
 }
 
 /**
@@ -30,13 +28,7 @@ interface DayTaskRowProps {
  * write-back and, as there, stays inert for a task in a read-only local-only
  * note.
  */
-export function DayTaskRow({
-  task,
-  day,
-  onNavigate,
-  onToggle,
-  togglePending,
-}: DayTaskRowProps): ReactElement {
+export function DayTaskRow({ task, day, onNavigate, onToggle }: DayTaskRowProps): ReactElement {
   const settings = useSettingsStore()
   const localOnly = useLocalOnlyFolders()
   const label = task.text || 'Empty task'
@@ -52,7 +44,7 @@ export function DayTaskRow({
       <button
         type="button"
         aria-label={task.checked ? `Reopen: ${label}` : `Complete: ${label}`}
-        disabled={togglePending || isLocalOnlyReadOnlyPath(localOnly, task.notePath)}
+        disabled={isLocalOnlyReadOnlyPath(localOnly, task.notePath)}
         onClick={onToggle}
         className="flex h-5 shrink-0 items-center text-text-muted transition-colors hover:text-text focus-visible:text-text focus-visible:outline-none disabled:cursor-default"
       >

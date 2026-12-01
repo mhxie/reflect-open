@@ -4,7 +4,6 @@ import {
   isLocalOnlyReadOnlyPath,
   type LocalOnlyFolders,
 } from '../graph/local-only.ts'
-import { patchNoteWith } from '../graph/patch-note.ts'
 import { foldGraphPath } from '../graph/paths.ts'
 import { wikiLinkSafe } from '../markdown/edit.ts'
 import { foldKey } from '../markdown/keys.ts'
@@ -28,13 +27,11 @@ export interface RenameIo {
   sources: (targetKey: string) => MaybePromise<string[]>
   /** Links that currently resolve to the renamed note's subject path. */
   backlinks: (path: string) => MaybePromise<RenameBacklink[]>
-  read: (path: string) => MaybePromise<string>
   /**
-   * A checked write with the graph generation pre-bound: `expectedContents`
-   * names the source the rewrite was computed from, so a concurrent change is
-   * merged or refused, never overwritten.
+   * Replace the text of the note at `path` with what `transform` returns for
+   * it.
    */
-  write: (path: string, content: string, expectedContents: string | null) => MaybePromise<void>
+  edit: (path: string, transform: (content: string) => string) => MaybePromise<void>
   resolve: (target: string) => MaybePromise<Resolution>
 }
 
@@ -93,9 +90,9 @@ export interface TitleRenameRewriteResult {
  * note's old title, and update pipe displays that still mirror the old title
  * on any link resolving to the same subject. Serialized (ordering stays
  * deterministic and progress means something); a failing source is skipped,
- * not fatal. The old-title alias keeps its links resolving. Each write names
- * the text it rewrote (`patchNoteWith`): a source edited meanwhile is merged
- * or rewritten again, never overwritten.
+ * not fatal. The old-title alias keeps its links resolving. Each rewrite is a
+ * commit of the source (`RenameIo.edit`): a source edited meanwhile is
+ * rewritten again on its new text, never overwritten.
  *
  * Local-only notes bound the rewrite both ways. A source in a read-only
  * local-only folder is never written. When the renamed note itself is
@@ -218,12 +215,13 @@ export async function rewriteLinksForTitleChange(
   let done = 0
   for (const source of sources) {
     try {
-      const result = await patchNoteWith(io, source, (content) => {
-        return content === null
-          ? null
-          : retitleWikiLinks(content, { repoint, display, subjectTargetKeys })
+      let changed = false
+      await io.edit(source, (content) => {
+        const next = retitleWikiLinks(content, { repoint, display, subjectTargetKeys })
+        changed = next !== content
+        return next
       })
-      if (result.written) {
+      if (changed) {
         rewritten.push(source)
       }
     } catch {
@@ -275,9 +273,11 @@ function aliasFamily(title: string): string[] {
 export interface PathLinkRewriteIo {
   /** Distinct source paths of links whose folded target path key matches. */
   pathLinkSources: (targetPathKey: string) => MaybePromise<string[]>
-  read: (path: string) => MaybePromise<string>
-  /** A checked write, as {@link RenameIo.write}. */
-  write: (path: string, content: string, expectedContents: string | null) => MaybePromise<void>
+  /**
+   * Replace the text of the note at `path` with what `transform` returns for
+   * it.
+   */
+  edit: (path: string, transform: (content: string) => string) => MaybePromise<void>
 }
 
 /** What {@link rewritePathLinksForMove} touched, mirroring the title result. */
@@ -321,10 +321,13 @@ export async function rewritePathLinksForMove(
   const failed: string[] = []
   for (const source of sources) {
     try {
-      const result = await patchNoteWith(io, source, (content) => {
-        return content === null ? null : repointPathWikiLinks(content, { fromPathKey, to })
+      let changed = false
+      await io.edit(source, (content) => {
+        const next = repointPathWikiLinks(content, { fromPathKey, to })
+        changed = next !== content
+        return next
       })
-      if (result.written) {
+      if (changed) {
         rewritten.push(source)
       }
     } catch {

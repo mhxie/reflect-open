@@ -22,6 +22,8 @@ pub use reflect_types::{
     VaultScanStats,
 };
 
+use reflect_utils::note_hash;
+
 use crate::graph_lock::with_graph_lock;
 use crate::io::{self, AtomicCreateOutcome, atomic_write, modified_ms};
 use crate::own_writes;
@@ -436,7 +438,12 @@ pub fn ensure_shareable_note_path(path: &str) -> AppResult<()> {
 /// note follow its copy, so that write is refused like one whose file
 /// appeared or went missing, as [`CHANGED_ON_DISK`]. A note in an editable
 /// local-only folder (never displaced) takes the same rules through directory
-/// descriptors that never follow a link (`local_only_edit`). `still_current`
+/// descriptors that never follow a link (`local_only_edit`).
+///
+/// With `reject_mismatch` a write whose file does not hold `expected` writes
+/// nothing and reports the file's text as `merged`, also for a file that
+/// exists where none is expected; the caller reads that text and decides
+/// again, so no merge and no displaced-note refusal applies. `still_current`
 /// runs under the graph lock before any write.
 pub fn write_note_revision(
     root: &Path,
@@ -444,19 +451,35 @@ pub fn write_note_revision(
     contents: &str,
     expected: Option<&str>,
     local_only: Option<&LocalOnlyFolders>,
+    reject_mismatch: bool,
     still_current: impl FnOnce() -> AppResult<()>,
 ) -> AppResult<NoteWriteOutcome> {
     with_graph_lock(root, || {
         still_current()?;
         match resolve_note_edit(root, rel, local_only, TargetKind::Note)? {
             EditTarget::Graph(target) => {
+                let moved = |text: String| MovedNote {
+                    modified_ms: fs::metadata(&target).ok().as_ref().and_then(modified_ms),
+                    text,
+                };
                 match (expected, read_current(root, &target)?) {
                     (None, None) => {}
+                    (None, Some(current)) if reject_mismatch => {
+                        return Ok(moved(current).rejected());
+                    }
                     (Some(base), Some(current)) if current != base => {
+                        let moved = moved(current);
+                        if reject_mismatch {
+                            return Ok(if moved.text == contents {
+                                moved.kept(None)
+                            } else {
+                                moved.rejected()
+                            });
+                        }
                         if crate::displaced_revisions::names(root, rel, base) {
                             return Err(AppError::io(CHANGED_ON_DISK));
                         }
-                        return merge_into_moved_note(root, rel, &target, contents, base, current);
+                        return merge_into_moved_note(root, rel, &target, contents, base, moved);
                     }
                     (Some(_), Some(_)) => {}
                     _ => return Err(AppError::io(CHANGED_ON_DISK)),
@@ -464,7 +487,12 @@ pub fn write_note_revision(
                 write_own(root, rel, &target, contents)
             }
             EditTarget::LocalOnly(entry) => {
-                let outcome = crate::local_only_edit::write_note(&entry, contents, expected)?;
+                let outcome = crate::local_only_edit::write_note(
+                    &entry,
+                    contents,
+                    expected,
+                    reject_mismatch,
+                )?;
                 let landed = outcome.merged.as_deref().unwrap_or(contents);
                 own_writes::record(root, rel, landed.as_bytes());
                 Ok(outcome)
@@ -565,7 +593,30 @@ fn write_own(root: &Path, rel: &str, target: &Path, contents: &str) -> AppResult
     Ok(NoteWriteOutcome {
         modified_ms,
         merged: None,
+        hash: note_hash(contents),
     })
+}
+
+/// A note file whose text moved past the revision a checked write expected.
+struct MovedNote {
+    text: String,
+    modified_ms: Option<u64>,
+}
+
+impl MovedNote {
+    /// The outcome of a write that left the file as it is.
+    fn kept(&self, merged: Option<String>) -> NoteWriteOutcome {
+        NoteWriteOutcome {
+            modified_ms: self.modified_ms,
+            merged,
+            hash: note_hash(&self.text),
+        }
+    }
+
+    /// The outcome of a write that rejected the mismatch.
+    fn rejected(&self) -> NoteWriteOutcome {
+        self.kept(Some(self.text.clone()))
+    }
 }
 
 fn merge_into_moved_note(
@@ -574,23 +625,18 @@ fn merge_into_moved_note(
     target: &Path,
     contents: &str,
     base: &str,
-    current: String,
+    moved: MovedNote,
 ) -> AppResult<NoteWriteOutcome> {
-    let disk_ms = fs::metadata(target).ok().as_ref().and_then(modified_ms);
-    let unchanged = |merged: Option<String>| NoteWriteOutcome {
-        modified_ms: disk_ms,
-        merged,
+    let Some(content) = merged_text(base, contents, &moved.text, moved.modified_ms)? else {
+        return Ok(moved.kept(None));
     };
-    let Some(content) = merged_text(base, contents, &current, disk_ms)? else {
-        return Ok(unchanged(None));
-    };
-    if content == current {
-        return Ok(unchanged(Some(content)));
+    if content == moved.text {
+        return Ok(moved.kept(Some(content)));
     }
-    let modified_ms = write_own(root, rel, target, &content)?.modified_ms;
+    let written = write_own(root, rel, target, &content)?;
     Ok(NoteWriteOutcome {
-        modified_ms,
         merged: Some(content),
+        ..written
     })
 }
 
@@ -1312,7 +1358,7 @@ mod note_revision_tests {
         contents: &str,
         expected: Option<&str>,
     ) -> AppResult<NoteWriteOutcome> {
-        write_note_revision(root, rel, contents, expected, None, || Ok(()))
+        write_note_revision(root, rel, contents, expected, None, false, || Ok(()))
     }
 
     #[test]
@@ -1334,6 +1380,7 @@ mod note_revision_tests {
         fs::write(&target, "a\r\nb\r\n").unwrap();
         let outcome = write(directory.path(), "note.md", "a\nb!\n", Some("a\nb\n")).unwrap();
         assert_eq!(outcome.merged, None);
+        assert_eq!(outcome.hash, reflect_utils::sha256_hex(b"a\nb!\n"));
         assert_eq!(fs::read_to_string(target).unwrap(), "a\nb!\n");
     }
 
@@ -1368,6 +1415,7 @@ mod note_revision_tests {
         fs::write(&target, "a\nb\nc\nd\n").unwrap();
         let outcome = write(directory.path(), "note.md", "A\nb\nc\n", Some("a\nb\nc\n")).unwrap();
         assert_eq!(outcome.merged, Some("A\nb\nc\nd\n".to_string()));
+        assert_eq!(outcome.hash, reflect_utils::sha256_hex(b"A\nb\nc\nd\n"));
         assert_eq!(fs::read_to_string(&target).unwrap(), "A\nb\nc\nd\n");
         assert_eq!(
             outcome.modified_ms,
@@ -1378,6 +1426,43 @@ mod note_revision_tests {
             "note.md",
             b"A\nb\nc\nd\n"
         ));
+    }
+
+    #[test]
+    fn a_rejecting_write_against_a_moved_file_writes_nothing() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("note.md");
+        fs::write(&target, "a\nb\nc\nd\n").unwrap();
+        let outcome = write_note_revision(
+            directory.path(),
+            "note.md",
+            "A\nb\nc\n",
+            Some("a\nb\nc\n"),
+            None,
+            true,
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(
+            outcome,
+            NoteWriteOutcome {
+                modified_ms: fs::metadata(&target).ok().as_ref().and_then(modified_ms),
+                merged: Some("a\nb\nc\nd\n".to_string()),
+                hash: note_hash("a\nb\nc\nd\n"),
+            }
+        );
+        assert_eq!(fs::read_to_string(&target).unwrap(), "a\nb\nc\nd\n");
+        assert!(!own_writes::is_own(
+            directory.path(),
+            "note.md",
+            b"a\nb\nc\nd\n"
+        ));
+        let unexpected =
+            write_note_revision(directory.path(), "note.md", "new", None, None, true, || {
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(unexpected, outcome);
     }
 
     #[test]
@@ -1412,6 +1497,7 @@ mod note_revision_tests {
             NoteWriteOutcome {
                 modified_ms: before,
                 merged: None,
+                hash: note_hash("a\nb\n"),
             }
         );
         assert!(!directory.path().join(".reflect").exists());
@@ -1445,9 +1531,10 @@ mod note_revision_tests {
             serde_json::to_value(NoteWriteOutcome {
                 modified_ms: Some(7),
                 merged: None,
+                hash: "ab".to_string(),
             })
             .unwrap(),
-            serde_json::json!({ "modifiedMs": 7, "merged": null })
+            serde_json::json!({ "modifiedMs": 7, "merged": null, "hash": "ab" })
         );
     }
 
@@ -1559,7 +1646,7 @@ mod graph_delete_race_tests {
             });
             locked_rx.recv().unwrap();
             let writer = scope.spawn(move || {
-                write_note_revision(root, "notes/late.md", "# Late\n", None, None, || {
+                write_note_revision(root, "notes/late.md", "# Late\n", None, None, false, || {
                     root_for_generation(graph, 1).map(drop)
                 })
             });

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { NoteFileService } from '../graph/note-file-service.ts'
 import { overrideNoteFileService } from '../testing/graph.ts'
+import { createTestIndexLifecycleService } from '../testing/index-lifecycle.ts'
 import { createNoteDocumentService } from '../documents/note-document-service.ts'
 import { createNoteRowService } from '../documents/note-row-service.ts'
 import type { NoteSession } from '../documents/note-session-types.ts'
@@ -20,6 +21,7 @@ import {
 } from '../testing/index.ts'
 import { createGistPublishService } from './gist-publish-service.ts'
 import { createGistService } from './gist-service.ts'
+import { createTestLoggerService } from '../testing/logger.ts'
 
 const GISTS_URL = 'https://api.github.com/gists'
 const PUBLISHED = { id: 'g1', htmlUrl: 'https://gist.github.com/alex/g1' }
@@ -101,6 +103,8 @@ function setup(options?: SetupOptions) {
       openDocuments,
       noteFile,
       graphSession: createTestGraphSessionService({ graph: { generation: 3 } }),
+      indexLifecycle: createTestIndexLifecycleService(),
+      logger: createTestLoggerService(),
     }),
     noteRows,
     privacy: createPrivacyService({
@@ -198,7 +202,7 @@ describe('GistPublishService.publish', () => {
   })
 
   it('routes the frontmatter write through the live session when the note is open', async () => {
-    const session = createTestNoteSession({ path: PATH, content: BODY })
+    const session = createTestNoteSession({ generation: 3, path: PATH, content: BODY })
     const { service, files } = setup({ source: null, session })
     await expect(service.publish(PATH)).resolves.toEqual({
       url: PUBLISHED.htmlUrl,
@@ -212,7 +216,12 @@ describe('GistPublishService.publish', () => {
   })
 
   it('falls back to disk when the session cannot take the patch', async () => {
-    const session = createTestNoteSession({ path: PATH, content: BODY, accepts: false })
+    const session = createTestNoteSession({
+      generation: 3,
+      path: PATH,
+      content: BODY,
+      accepts: false,
+    })
     const { service, files } = setup({ session })
     await expect(service.publish(PATH)).resolves.toEqual({
       url: PUBLISHED.htmlUrl,
@@ -224,7 +233,12 @@ describe('GistPublishService.publish', () => {
   it('reads disk, not the empty buffer, when the open session is still loading', async () => {
     // liveContent === null means the buffer isn't the truth yet: publish must
     // read the real body from disk, not publish an empty gist.
-    const session = createTestNoteSession({ path: PATH, loaded: false, accepts: false })
+    const session = createTestNoteSession({
+      generation: 3,
+      path: PATH,
+      loaded: false,
+      accepts: false,
+    })
     const { service, files, sent } = setup({ session })
 
     await expect(service.publish(PATH)).resolves.toEqual({
@@ -275,7 +289,7 @@ describe('GistPublishService.publish', () => {
   })
 
   it('publishes a note that is not on disk yet once Rust has cleared its path', async () => {
-    const session = createTestNoteSession({ path: PATH, content: BODY })
+    const session = createTestNoteSession({ generation: 3, path: PATH, content: BODY })
     const { service } = setup({ source: null, session })
 
     await expect(service.publish(PATH)).resolves.toEqual({
@@ -435,7 +449,7 @@ describe('GistPublishService.unpublish', () => {
   })
 
   it('routes the gist removal through the live session when the note is open', async () => {
-    const session = createTestNoteSession({ path: PATH, content: REPUBLISH_SOURCE })
+    const session = createTestNoteSession({ generation: 3, path: PATH, content: REPUBLISH_SOURCE })
     const { service, files } = setup({ source: null, session })
 
     await expect(service.unpublish(PATH)).resolves.toEqual({ url: null, stale: false })

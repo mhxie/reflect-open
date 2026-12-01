@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { NoteFileService } from '../graph/note-file-service.ts'
+import type { WritableNoteFileService } from '../graph/note-file-service.ts'
 import { createTestDatabaseService, seedNotes, type TestNote } from '../testing/database.ts'
 import { createIndexQueryService } from '../indexing/index-query-service.ts'
 import { createNotePathService } from '../indexing/note-path-service.ts'
-import { createTestNoteMoveService, createTestNoteSession } from '../testing/documents.ts'
+import {
+  createTestNoteDocumentService,
+  createTestNoteMoveService,
+  createTestNoteSession,
+} from '../testing/documents.ts'
 import { createTestFileChangeService } from '../testing/file-change.ts'
 import {
   createTestNoteFileService,
@@ -24,7 +28,7 @@ function setup(options?: {
    * Wraps the files the template service writes through (the path probes still
    * see the plain files), e.g. to land a concurrent change before a write.
    */
-  wrapNoteFile?: (files: TestNoteFileService) => NoteFileService
+  wrapNoteFile?: (files: TestNoteFileService) => WritableNoteFileService
 }) {
   const noteFile = createTestNoteFileService({ files: options?.files ?? {} })
   const database = createTestDatabaseService()
@@ -53,6 +57,10 @@ function setup(options?: {
   const graph = createTestGraphSessionService({ graph: { generation: 7 } })
   const templates = createTemplateService({
     noteFile: options?.wrapNoteFile?.(noteFile) ?? noteFile,
+    noteDocuments: createTestNoteDocumentService({
+      noteFile: options?.wrapNoteFile?.(noteFile) ?? noteFile,
+      openDocuments,
+    }),
     indexQuery: createIndexQueryService({ database }),
     notePath: createNotePathService({ database, noteFile }),
     noteMove,
@@ -274,6 +282,7 @@ describe('renameTemplate', () => {
       files: { 'templates/journal.md': '# Journal\n\nMood:\n' },
     })
     const session = createTestNoteSession({
+      generation: 7,
       path: 'templates/journal.md',
       content: '# Journal\n\nMood:\n',
     })
@@ -343,8 +352,7 @@ describe('renameTemplate', () => {
     })
 
     await expect(templates.renameTemplate('templates/journal.md', 'Log')).rejects.toMatchObject({
-      kind: 'io',
-      message: 'Note changed on disk; reload before retrying',
+      kind: 'conflict',
     })
     expect(edits).toBe(3)
     expect(noteFile.files().get('templates/log.md')).toBe('# Journal\n\nedit 3\n')

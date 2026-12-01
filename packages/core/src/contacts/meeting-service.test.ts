@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { PATCH_NOTE_ATTEMPTS } from '../graph/patch-note.ts'
+import { COMMIT_ATTEMPT_LIMIT } from '../documents/note-document-service.ts'
 import { createPersonNoteService, type PersonNoteService } from './person-note-service.ts'
 import {
   createMeetingService,
@@ -10,6 +10,7 @@ import {
   type MeetingService,
 } from './meeting-service.ts'
 import type { ContactMatch } from './commands.ts'
+import { createOpenDocumentsService } from '../documents/open-documents-service.ts'
 import { createSuggestionService } from '../indexing/suggestion-service.ts'
 import { createWikiResolverService } from '../indexing/wiki-resolver-service.ts'
 import {
@@ -17,8 +18,11 @@ import {
   createTestDatabaseService,
   createTestGraphSessionService,
   createTestLoggerService,
+  createTestFileChangeService,
   createTestNoteCreationService,
+  createTestNoteDocumentService,
   createTestNoteFileService,
+  createTestNoteSession,
   createTestSettingsService,
   seedNotes,
   type NoteFileWrite,
@@ -98,12 +102,12 @@ function raceDailyWrites(
   let remaining = times
   return vi
     .spyOn(noteFile, 'write')
-    .mockImplementation(async (path, contents, generation, expected) => {
+    .mockImplementation(async (path, contents, generation, expected, onMismatch) => {
       if (remaining > 0 && path === DAILY) {
         remaining -= 1
         noteFile.set(DAILY, edit(noteFile.files().get(DAILY) ?? ''))
       }
-      return await write(path, contents, generation, expected)
+      return await write(path, contents, generation, expected, onMismatch)
     })
 }
 
@@ -115,6 +119,7 @@ function meetingService(
 ): MeetingService {
   return createMeetingService({
     noteFile,
+    noteDocuments: createTestNoteDocumentService({ noteFile }),
     noteCreation,
     wikiResolver: createWikiResolverService({ database }),
     suggestions: createSuggestionService({ database }),
@@ -389,6 +394,24 @@ describe('addMeetingToDaily', () => {
     })
   })
 
+  it('appends to the buffer of an open daily', async () => {
+    const openDocuments = createOpenDocumentsService({ fileChanges: createTestFileChangeService() })
+    const daily = createTestNoteSession({
+      generation: GENERATION,
+      path: DAILY,
+      content: 'Unsaved draft\n',
+    })
+    openDocuments.register({ session: daily })
+    const service = meetingService({
+      noteDocuments: createTestNoteDocumentService({ noteFile, openDocuments }),
+    })
+
+    await service.addMeetingToDaily(input())
+
+    expect(daily.content()).toBe('Unsaved draft\n\n## Meetings\n\n- [[Standup]]\n')
+    expect(dailyWrites()).toEqual([])
+  })
+
   it('appends to an existing Meetings section of a non-empty daily', async () => {
     noteFile.set(DAILY, 'Some notes\n\n## Meetings\n\n- [[Kickoff]]\n\n## Later\n\nx\n')
     await meetings.addMeetingToDaily(input())
@@ -567,21 +590,18 @@ describe('addMeetingToDaily', () => {
     expect(noteCreation.created()).toEqual([])
   })
 
-  it(`surfaces a daily that keeps changing after ${PATCH_NOTE_ATTEMPTS} writes, creating nothing`, async () => {
+  it(`surfaces a daily that keeps changing after ${COMMIT_ATTEMPT_LIMIT} writes, creating nothing`, async () => {
     noteFile.set(DAILY, '## Meetings\n\n- [[Kickoff]]\n')
     let edits = 0
     const write = raceDailyWrites((daily) => {
       edits += 1
       return `${daily}\nedit ${edits}\n`
-    }, PATCH_NOTE_ATTEMPTS)
+    }, COMMIT_ATTEMPT_LIMIT)
 
     await expect(
       meetings.addMeetingToDaily(input({ attendees: [{ name: 'Carol' }] })),
-    ).rejects.toMatchObject({
-      kind: 'io',
-      message: 'Note changed on disk; reload before retrying',
-    })
-    expect(write).toHaveBeenCalledTimes(PATCH_NOTE_ATTEMPTS)
+    ).rejects.toMatchObject({ kind: 'conflict' })
+    expect(write).toHaveBeenCalledTimes(COMMIT_ATTEMPT_LIMIT)
     expect(dailyWrites()).toEqual([])
     expect(noteCreation.created()).toEqual([])
   })

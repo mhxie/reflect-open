@@ -4,6 +4,7 @@ import type { CaptureEnvelope } from './capture-envelope.ts'
 import { captureIdentity } from './capture-identity.ts'
 import { DescriptionRejectedError } from '../ai/page-describer-service.ts'
 import { AppError } from '../errors.ts'
+import type { NoteWriteResult } from '../graph/note-file-service.ts'
 import {
   API_KEY_SECRET,
   CAPTURE_URL,
@@ -14,6 +15,8 @@ import {
   NO_PROVIDERS,
   type CaptureTestKit,
 } from './capture-test-kit.ts'
+
+const UNMERGED_WRITE: NoteWriteResult = { merged: null, hash: '', modifiedMs: 0 }
 
 let kit: CaptureTestKit
 
@@ -848,13 +851,13 @@ describe('CaptureEnrichmentService', () => {
     expect(daily).toContain('|A Cleaned Up Article]]')
   })
 
-  it('keeps a daily edit that Rust merged into the retitle write, writing it once', async () => {
+  it('keeps a daily edit made during the retitle write', async () => {
     await drainOne()
     kit.describeMock.mockResolvedValue({
       title: 'A Cleaned Up Article',
       description: 'An AI description of the page.',
     })
-    kit.mergeNextWrite(DAILY, (contents) => `${contents}\n- typed during the write\n`)
+    kit.editBeforeNextWrite(DAILY, (daily) => `${daily}\n- typed during the write\n`)
 
     const outcome = await kit.reconcile()
 
@@ -862,7 +865,8 @@ describe('CaptureEnrichmentService', () => {
     const daily = kit.noteFile.files().get(DAILY) ?? ''
     expect(daily).toContain('- typed during the write')
     expect(daily).toContain('|A Cleaned Up Article]]')
-    expect(kit.writeNoteMock.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(1)
+    // The first write was refused; the retitle ran again on the edited note.
+    expect(kit.writeNoteMock.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(2)
   })
 
   it('a failed retitle write stops the pass; the next pass resumes it', async () => {
@@ -891,9 +895,11 @@ describe('CaptureEnrichmentService', () => {
     expect(kit.describeMock).toHaveBeenCalledTimes(1)
   })
 
-  it('judges a capture edit that Rust merged into a checkpoint write, never overwriting it', async () => {
+  it('judges a capture edit made during a checkpoint write, never overwriting it', async () => {
     await drainOne()
-    kit.mergeNextWrite(IDENTITY.notePath, (contents) => contents.replace('# An article', '# Mine'))
+    kit.editBeforeNextWrite(IDENTITY.notePath, (contents) => {
+      return contents.replace('# An article', '# Mine')
+    })
 
     const outcome = await kit.reconcile()
 
@@ -926,7 +932,7 @@ describe('CaptureEnrichmentService', () => {
     kit.writeNoteMock
       .mockImplementationOnce((path, contents) => {
         kit.noteFile.set(path, contents)
-        return Promise.resolve({ merged: null })
+        return Promise.resolve(UNMERGED_WRITE)
       })
       .mockRejectedValueOnce(new AppError('io', 'disk full'))
 
@@ -969,7 +975,7 @@ describe('CaptureEnrichmentService', () => {
     kit.writeNoteMock
       .mockImplementationOnce((path, contents) => {
         kit.noteFile.set(path, contents)
-        return Promise.resolve({ merged: null })
+        return Promise.resolve(UNMERGED_WRITE)
       })
       .mockRejectedValueOnce(new AppError('io', 'disk full'))
 
@@ -1027,13 +1033,13 @@ describe('CaptureEnrichmentService', () => {
     kit.writeNoteMock
       .mockImplementationOnce((path, contents) => {
         kit.noteFile.set(path, contents)
-        return Promise.resolve({ merged: null })
+        return Promise.resolve(UNMERGED_WRITE)
       })
       .mockImplementationOnce((path, contents) => {
         kit.noteFile.set(path, contents)
         const prepared = kit.noteFile.files().get(IDENTITY.notePath) ?? ''
         kit.noteFile.set(IDENTITY.notePath, prepared.replace('---\n', '---\nprivate: true\n'))
-        return Promise.resolve({ merged: null })
+        return Promise.resolve(UNMERGED_WRITE)
       })
 
     const outcome = await kit.reconcile({ providers: NO_PROVIDERS })

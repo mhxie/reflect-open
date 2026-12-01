@@ -13,7 +13,6 @@ import { isLocalOnlyPath, isLocalOnlyReadOnlyPath } from '../graph/local-only.ts
 import type { NoteFileService } from '../graph/note-file-service.ts'
 import { dateFromDailyPath, isDaily } from '../graph/paths.ts'
 import type { NoteDeleteOutcome } from '../graph/schemas.ts'
-import type { IndexLifecycleService } from '../indexing/index-lifecycle-service.ts'
 import type { IndexQueryService } from '../indexing/index-query-service.ts'
 import { parseNote } from '../markdown/extract.ts'
 import { splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
@@ -284,7 +283,6 @@ export interface NoteActionsServiceDeps {
   readonly noteDocuments: NoteDocumentService
   readonly noteFile: NoteFileService
   readonly openDocuments: OpenDocumentsService
-  readonly indexLifecycle: IndexLifecycleService
   readonly indexQuery: IndexQueryService
   readonly noteRows: NoteRowService
   readonly progress: ProgressPort
@@ -686,10 +684,10 @@ class NoteActionsServiceImpl implements NoteActionsService {
     try {
       // One edit of the note as it is in this graph, never created: keeping
       // is offered wherever the audio shows, and audio can outlive its note's
-      // path (a rename or a delete while it plays). A note whose editor
-      // cannot rewrite its source declines the edit, and the toggle fails
-      // with that reason: a second, frontmatter-only write would check one
-      // copy of the note and change another.
+      // path (a rename or a delete while it plays). An open note whose
+      // editor cannot rewrite its source is edited on disk while it holds no
+      // unsaved text, and the toggle fails otherwise. Either way `decide`
+      // judges the text the edit changes.
       await noteDocuments.commitSourceEdit(
         path,
         (source) => {
@@ -766,7 +764,7 @@ class NoteActionsServiceImpl implements NoteActionsService {
   }
 
   async #deepLinkFor(path: string, session: GraphSession): Promise<string> {
-    const { noteDocuments, id, indexLifecycle } = this.#deps
+    const { noteDocuments, id } = this.#deps
     if (isDaily(path)) {
       const date = dateFromDailyPath(path)
       // Calendar-validated like the router: a daily/ file with an impossible
@@ -785,19 +783,6 @@ class NoteActionsServiceImpl implements NoteActionsService {
     }
     const minted = id.noteId()
     await noteDocuments.commitFrontmatter(path, { id: minted }, session.generation)
-    // Resolution reads the index, which trails local writes by a watcher
-    // debounce: index the mint now so the copied link resolves immediately.
-    // Best-effort: the watcher pass covers this on its own schedule anyway.
-    if (session.indexGeneration !== null) {
-      try {
-        await indexLifecycle.indexNote(path, {
-          generation: session.indexGeneration,
-          fileGeneration: session.generation,
-        })
-      } catch {
-        // the copied link still works once the watcher reindexes the note
-      }
-    }
     return noteDeepLink(minted)
   }
 }

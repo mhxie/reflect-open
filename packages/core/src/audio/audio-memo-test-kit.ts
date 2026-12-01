@@ -41,6 +41,7 @@ import {
   createTestIpcBridgeService,
   createTestLocalTranscriptionService,
   createTestNoteCreationService,
+  createTestNoteDocumentService,
   createTestNoteFileService,
   createTestPlatformService,
   createTestProgressPort,
@@ -186,6 +187,7 @@ export async function createAudioMemoTestKit(
 
   const service = createAudioMemoTranscriptionService({
     noteFile,
+    noteDocuments: createTestNoteDocumentService({ noteFile }),
     assetStore,
     backlinkTarget: { ensure: ensureBacklinkTargetMock },
     transcription,
@@ -281,13 +283,16 @@ export function createTestRecordingStack(deps: TestRecordingStackDeps): {
   const contacts = createTestContactsService()
   const noteCreation = createTestNoteCreationService({ noteFile })
   const wikiResolver = createWikiResolverService({ database })
+  const noteDocuments = createTestNoteDocumentService({ noteFile })
   const recordings = createRecordingService({
     recorder,
     noteFile,
+    noteDocuments,
     backlinkTarget: createBacklinkTargetService({ noteFile, noteCreation }),
     calendar: createTestCalendarService(),
     meetings: createMeetingService({
       noteFile,
+      noteDocuments,
       noteCreation,
       wikiResolver,
       suggestions: createSuggestionService({ database }),

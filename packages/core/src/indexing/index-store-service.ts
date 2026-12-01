@@ -1,11 +1,11 @@
 import { isIsoDate, type MaybePromise } from '@reflect/utils'
 import { z } from 'zod'
-import { errorMessage } from '../errors.ts'
 import { noteBasenameKey } from '../graph/note-reference.ts'
 import { dateFromDailyPath, foldGraphPath } from '../graph/paths.ts'
 import type { IpcBridgeService } from '../ipc/ipc-service.ts'
 import type { DatabaseService } from './database-service.ts'
 
+import type { IndexCommit, IndexCommitted } from '@reflect/types'
 import type { IndexedNote } from './indexed-note.ts'
 
 /**
@@ -71,15 +71,24 @@ export interface IndexedNoteTouch {
 }
 
 /**
- * Notes per `index_apply_batch` transaction in the bulk passes (rebuild,
- * reconcile, and large watcher batches). Bounds the IPC payload and
- * transaction size on large graphs while keeping the transaction/round-trip
- * count far below one-per-note.
+ * The name upstream gives {@link IndexedNoteTouch}.
+ */
+export type IndexTouch = IndexedNoteTouch
+
+export type { IndexCommit, IndexCommitted }
+
+const indexCommitSchema = z.object({ seq: z.number().nullable() })
+
+/**
+ * Notes per `index_apply_batch` transaction, and re-stamps per `index_touch`
+ * transaction, of the index writer. Bounds the IPC payload and transaction
+ * size on large graphs while keeping the transaction/round-trip count far
+ * below one-per-note.
  */
 export const INDEX_APPLY_BATCH_SIZE = 256
 
 /**
- * One note omitted from a bulk write because its projection could not be written.
+ * One note omitted from an index pass because its projection could not be written.
  */
 export interface SkippedIndexedNote {
   /**
@@ -90,42 +99,6 @@ export interface SkippedIndexedNote {
    * Displayable reason from the failed write.
    */
   message: string
-}
-
-/**
- * A shared accumulator for bulk index writes; see {@link IndexStoreService.createApplyBatch}.
- */
-export interface IndexApplyBatch {
-  /**
-   * Queue a projection; flushes automatically at the transaction cap.
-   */
-  add: (note: IndexedNote) => Promise<void>
-  /**
-   * Apply everything still queued. Safe to call repeatedly.
-   */
-  flush: () => Promise<void>
-  /**
-   * Projections actually written so far (skipped notes excluded).
-   */
-  applied: () => number
-}
-
-/**
- * A shared accumulator for mtime re-stamps; see {@link IndexStoreService.createTouchBatch}.
- */
-export interface MtimeTouchBatch {
-  /**
-   * Queue a re-stamp; flushes automatically at the transaction cap.
-   */
-  add: (entry: IndexedNoteTouch) => Promise<void>
-  /**
-   * Apply everything still queued. Safe to call repeatedly.
-   */
-  flush: () => Promise<void>
-  /**
-   * Re-stamps actually written so far.
-   */
-  applied: () => number
 }
 
 /**
@@ -140,23 +113,6 @@ export interface IndexStoreService {
    */
   open(): MaybePromise<number>
   /**
-   * Apply one note's projection in a single Rust transaction.
-   */
-  apply(note: IndexedNote, generation: number): Promise<void>
-  /**
-   * Apply many notes' projections in one Rust transaction. An empty batch never reaches the backend.
-   */
-  applyBatch(notes: IndexedNote[], generation: number): Promise<void>
-  /**
-   * Remove a note (deleted on disk) from the index.
-   */
-  remove(path: string, generation: number): Promise<void>
-  /**
-   * Move a note's index rows only: the file already lives at `to` (an external
-   * rename observed after the fact). Embeddings ride along.
-   */
-  move(from: string, to: string, generation: number): Promise<void>
-  /**
    * Move a note file and its index rows in one Rust transaction. Pinned
    * state, conflict flags, and embedding vectors survive the rename. Unlike
    * the other writes, `fileGeneration` is the graph generation (the
@@ -170,23 +126,6 @@ export interface IndexStoreService {
    */
   reconcileScan(generation: number): MaybePromise<ReconcileScan>
   /**
-   * Re-stamp stored mtimes for notes whose content already matches disk. One
-   * Rust transaction per call; an empty batch never reaches the backend.
-   */
-  touch(entries: readonly IndexedNoteTouch[], generation: number): MaybePromise<void>
-  /**
-   * Wipe all derived tables (precedes a full rebuild); `chat_*`, `note_visits`
-   * and `index_meta` stay. `keepEmbeddings` spares the embedding tables when only
-   * the projection's derivation changed: their chunks are keyed by content
-   * hash and stay valid.
-   */
-  clear(generation: number, options?: { readonly keepEmbeddings?: boolean }): Promise<void>
-  /**
-   * Drop embeddings whose note no longer has a row, sparing `keep` (notes a
-   * rebuild couldn't read); resolves with how many chunks went.
-   */
-  pruneEmbeddings(generation: number, keep: readonly string[]): Promise<number>
-  /**
    * One `index_meta` value, or `null` when the key has never been written.
    */
   getMeta(key: string): Promise<string | null>
@@ -194,20 +133,50 @@ export interface IndexStoreService {
    * Upsert one `index_meta` key; a stale generation drops the write.
    */
   setMeta(key: string, value: string, generation: number): Promise<void>
+}
+
+/**
+ * An {@link IndexStoreService} that can also write the note projections and
+ * announce their commits.
+ */
+export interface WritableIndexStoreService extends IndexStoreService {
   /**
-   * Accumulate projections and apply them in shared `index_apply_batch`
-   * transactions of {@link INDEX_APPLY_BATCH_SIZE}. A refused batch splits in
-   * half until the failing note stands alone; that note reports through
-   * `onSkippedNote`, or its error is thrown without one.
+   * Apply many notes' projections in one Rust transaction. Every index write
+   * resolves with its commit `seq`, `null` when `generation` is stale. An
+   * empty batch never reaches the backend and resolves with a `null` seq.
    */
-  createApplyBatch(
-    generation: number,
-    onSkippedNote?: (note: SkippedIndexedNote) => void,
-  ): IndexApplyBatch
+  applyBatch(notes: IndexedNote[], generation: number): Promise<IndexCommit>
   /**
-   * Accumulate mtime re-stamps and apply them in shared `index_touch` transactions.
+   * Remove a note (deleted on disk) from the index.
    */
-  createTouchBatch(generation: number): MtimeTouchBatch
+  remove(path: string, generation: number): Promise<IndexCommit>
+  /**
+   * Move a note's index rows only: the file already lives at `to` (an external
+   * rename observed after the fact). Embeddings ride along.
+   */
+  move(from: string, to: string, generation: number): Promise<IndexCommit>
+  /**
+   * Re-stamp stored mtimes for notes whose content already matches disk. One
+   * Rust transaction per call; an empty batch never reaches the backend and
+   * resolves with a `null` seq.
+   */
+  touch(entries: readonly IndexedNoteTouch[], generation: number): MaybePromise<IndexCommit>
+  /**
+   * Wipe all derived tables (precedes a full rebuild); `chat_*`, `note_visits`
+   * and `index_meta` stay. `keepEmbeddings` spares the embedding tables when only
+   * the projection's derivation changed: their chunks are keyed by content
+   * hash and stay valid.
+   */
+  clear(generation: number, options?: { readonly keepEmbeddings?: boolean }): Promise<IndexCommit>
+  /**
+   * Drop embeddings whose note no longer has a row, sparing `keep` (notes a
+   * rebuild couldn't read); resolves with how many chunks went.
+   */
+  pruneEmbeddings(generation: number, keep: readonly string[]): Promise<number>
+  /**
+   * Broadcast `index:committed` to every window; a stale generation broadcasts nothing.
+   */
+  announce(commit: IndexCommitted, generation: number): Promise<void>
 }
 
 /**
@@ -224,101 +193,12 @@ function movedNoteAddress(path: string) {
   }
 }
 
-async function applySplitBatch(
-  applyBatch: IndexStoreService['applyBatch'],
-  notes: IndexedNote[],
-  generation: number,
-  onSkippedNote: ((note: SkippedIndexedNote) => void) | undefined,
-): Promise<number> {
-  if (notes.length === 0) {
-    return 0
-  }
-  try {
-    await applyBatch(notes, generation)
-    return notes.length
-  } catch (cause) {
-    if (notes.length === 1) {
-      if (onSkippedNote === undefined) {
-        throw cause
-      }
-      onSkippedNote({ path: notes[0]!.path, message: errorMessage(cause) })
-      return 0
-    }
-    const midpoint = Math.ceil(notes.length / 2)
-    const first = await applySplitBatch(
-      applyBatch,
-      notes.slice(0, midpoint),
-      generation,
-      onSkippedNote,
-    )
-    return (
-      first + (await applySplitBatch(applyBatch, notes.slice(midpoint), generation, onSkippedNote))
-    )
-  }
-}
-
-class BatchWriter<Item> {
-  readonly #write: (items: Item[]) => Promise<number>
-  #batch: Item[] = []
-  #appliedCount = 0
-
-  constructor(write: (items: Item[]) => Promise<number>) {
-    this.#write = write
-  }
-
-  async add(item: Item): Promise<void> {
-    this.#batch.push(item)
-    if (this.#batch.length >= INDEX_APPLY_BATCH_SIZE) {
-      await this.flush()
-    }
-  }
-
-  async flush(): Promise<void> {
-    if (this.#batch.length === 0) {
-      return
-    }
-    const items = this.#batch
-    this.#batch = []
-    this.#appliedCount += await this.#write(items)
-  }
-
-  applied(): number {
-    return this.#appliedCount
-  }
-}
-
-/**
- * {@link IndexStoreService.createApplyBatch} over any `applyBatch`.
- */
-export function createIndexApplyBatchWriter(
-  applyBatch: IndexStoreService['applyBatch'],
-  generation: number,
-  onSkippedNote?: (note: SkippedIndexedNote) => void,
-): IndexApplyBatch {
-  return new BatchWriter((notes: IndexedNote[]) => {
-    return applySplitBatch(applyBatch, notes, generation, onSkippedNote)
-  })
-}
-
-/**
- * {@link IndexStoreService.createTouchBatch} over any `touch`.
- */
-export function createMtimeTouchBatchWriter(
-  touch: IndexStoreService['touch'],
-  generation: number,
-): MtimeTouchBatch {
-  return new BatchWriter(async (entries: IndexedNoteTouch[]) => {
-    await touch(entries, generation)
-    return entries.length
-  })
-}
-
 export interface IndexStoreServiceDeps {
   readonly ipc: IpcBridgeService
   readonly database: DatabaseService
 }
 
-class IndexStoreServiceImpl implements IndexStoreService {
+class IndexStoreServiceImpl implements WritableIndexStoreService {
   readonly #deps: IndexStoreServiceDeps
 
   constructor(deps: IndexStoreServiceDeps) {
@@ -329,26 +209,22 @@ class IndexStoreServiceImpl implements IndexStoreService {
     return this.#deps.ipc.call('index_open', {}, z.number())
   }
 
-  async apply(note: IndexedNote, generation: number): Promise<void> {
-    await this.#deps.ipc.call('index_apply', { note, generation }, voidSchema)
-  }
-
-  async applyBatch(notes: IndexedNote[], generation: number): Promise<void> {
+  async applyBatch(notes: IndexedNote[], generation: number): Promise<IndexCommit> {
     if (notes.length === 0) {
-      return
+      return { seq: null }
     }
-    await this.#deps.ipc.call('index_apply_batch', { notes, generation }, voidSchema)
+    return await this.#deps.ipc.call('index_apply_batch', { notes, generation }, indexCommitSchema)
   }
 
-  async remove(path: string, generation: number): Promise<void> {
-    await this.#deps.ipc.call('index_remove', { path, generation }, voidSchema)
+  async remove(path: string, generation: number): Promise<IndexCommit> {
+    return await this.#deps.ipc.call('index_remove', { path, generation }, indexCommitSchema)
   }
 
-  async move(from: string, to: string, generation: number): Promise<void> {
-    await this.#deps.ipc.call(
+  async move(from: string, to: string, generation: number): Promise<IndexCommit> {
+    return await this.#deps.ipc.call(
       'index_move',
       { from, to, generation, toAddress: movedNoteAddress(to) },
-      voidSchema,
+      indexCommitSchema,
     )
   }
 
@@ -372,18 +248,21 @@ class IndexStoreServiceImpl implements IndexStoreService {
     return this.#deps.ipc.call('index_reconcile_scan', { generation }, reconcileScanSchema)
   }
 
-  async touch(entries: readonly IndexedNoteTouch[], generation: number): Promise<void> {
+  async touch(entries: readonly IndexedNoteTouch[], generation: number): Promise<IndexCommit> {
     if (entries.length === 0) {
-      return
+      return { seq: null }
     }
-    await this.#deps.ipc.call('index_touch', { entries, generation }, voidSchema)
+    return await this.#deps.ipc.call('index_touch', { entries, generation }, indexCommitSchema)
   }
 
-  async clear(generation: number, options?: { readonly keepEmbeddings?: boolean }): Promise<void> {
-    await this.#deps.ipc.call(
+  async clear(
+    generation: number,
+    options?: { readonly keepEmbeddings?: boolean },
+  ): Promise<IndexCommit> {
+    return await this.#deps.ipc.call(
       'index_clear',
       { generation, keepEmbeddings: options?.keepEmbeddings ?? false },
-      voidSchema,
+      indexCommitSchema,
     )
   }
 
@@ -395,6 +274,10 @@ class IndexStoreServiceImpl implements IndexStoreService {
     )
   }
 
+  async announce(commit: IndexCommitted, generation: number): Promise<void> {
+    await this.#deps.ipc.call('index_announce', { ...commit, generation }, voidSchema)
+  }
+
   async getMeta(key: string): Promise<string | null> {
     return await this.#deps.database.read('index_meta_get', { key })
   }
@@ -402,26 +285,11 @@ class IndexStoreServiceImpl implements IndexStoreService {
   async setMeta(key: string, value: string, generation: number): Promise<void> {
     await this.#deps.ipc.call('index_meta_set', { key, value, generation }, voidSchema)
   }
-
-  createApplyBatch(
-    generation: number,
-    onSkippedNote?: (note: SkippedIndexedNote) => void,
-  ): IndexApplyBatch {
-    return createIndexApplyBatchWriter(
-      (notes, gen) => this.applyBatch(notes, gen),
-      generation,
-      onSkippedNote,
-    )
-  }
-
-  createTouchBatch(generation: number): MtimeTouchBatch {
-    return createMtimeTouchBatchWriter((entries, gen) => this.touch(entries, gen), generation)
-  }
 }
 
 /**
  * An {@link IndexStoreService} over the `index_*` commands, reading `index_meta` through `database`.
  */
-export function createIndexStoreService(deps: IndexStoreServiceDeps): IndexStoreService {
+export function createIndexStoreService(deps: IndexStoreServiceDeps): WritableIndexStoreService {
   return new IndexStoreServiceImpl(deps)
 }

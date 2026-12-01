@@ -1,9 +1,6 @@
 import { requireGraphSession } from '../graph/graph-session.ts'
 import type { NoteDocumentService } from '../documents/note-document-service.ts'
-import type { OpenDocumentsService } from '../documents/open-documents-service.ts'
 import type { GraphSessionService } from '../graph/graph-session-service.ts'
-import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote } from '../graph/patch-note.ts'
 import type { LoggerService } from '../ports/logger-service.ts'
 import { isDaily } from '../graph/paths.ts'
 import { parseNote } from '../markdown/extract.ts'
@@ -132,10 +129,6 @@ export function canPromptForContacts(authorization: ContactsAuthorization | null
 
 const TITLE_MISMATCH = 'The note title no longer matches this contact.'
 
-function titleMatches(path: string, source: string, contact: ContactMatch): boolean {
-  return matchContactForTitle(parseNote({ path, source }).title, [contact]) !== null
-}
-
 /**
  * The details block `contact` would add to `source`, or `null` when there is
  * nothing to add. The same content gate the card renders through: a body that
@@ -153,11 +146,17 @@ function contactBlock(source: string, contact: ContactMatch): string | null {
 export interface ContactSuggestionServiceDeps {
   readonly contacts: ContactsService
   readonly noteDocuments: NoteDocumentService
-  readonly openDocuments: OpenDocumentsService
-  readonly noteFile: NoteFileService
   readonly settings: SettingsService
   readonly graphSession: GraphSessionService
   readonly logger: LoggerService
+}
+
+/**
+ * Whether the note still carries the name of `contact`: a card is a cached
+ * answer, and the title may have changed since it resolved.
+ */
+function isStillMatching(path: string, source: string, contact: ContactMatch): boolean {
+  return matchContactForTitle(parseNote({ path, source }).title, [contact]) !== null
 }
 
 class ContactSuggestionServiceImpl implements ContactSuggestionService {
@@ -189,55 +188,39 @@ class ContactSuggestionServiceImpl implements ContactSuggestionService {
   }
 
   async addToNote(path: string, contact: ContactMatch): Promise<void> {
-    const { openDocuments, noteFile, graphSession } = this.#deps
+    const { noteDocuments, graphSession } = this.#deps
     const { generation } = requireGraphSession(graphSession)
-    const source = await this.#sourceIfStillMatching(path, contact)
-    if (source === null) {
-      throw new Error(TITLE_MISMATCH)
-    }
-    const details = contactBlock(source, contact)
-    if (details === null) {
-      return
-    }
-    const owner = openDocuments.sessionFor(path)
-    if (owner !== null) {
-      if (!(await owner.commitBodyAppend(details))) {
-        throw new Error('This note can’t be updated right now — try again in a moment.')
-      }
-      return
-    }
-    // A closed note is patched on disk, re-validated against the exact bytes
-    // the checked write replaces: a change landing since the card's read is
+    // Judged on the text the commit lands on: a title edited since the card
+    // resolved (even unsaved) is refused, and a change made meanwhile is
     // judged again, never overwritten.
-    await patchNote(
-      noteFile,
+    await noteDocuments.commitSourceEdit(
       path,
-      (current) => {
-        if (current === null || !titleMatches(path, current, contact)) {
+      (source) => {
+        if (!isStillMatching(path, source, contact)) {
           throw new Error(TITLE_MISMATCH)
         }
-        return contactBlock(current, contact) === null
-          ? null
-          : appendContactDetails(current, contact)
+        return contactBlock(source, contact) === null
+          ? source
+          : appendContactDetails(source, contact)
       },
-      generation,
+      { generation },
     )
   }
 
   async ignore(path: string, contact: ContactMatch): Promise<void> {
     const { noteDocuments, graphSession } = this.#deps
     const { generation } = requireGraphSession(graphSession)
-    const source = await this.#sourceIfStillMatching(path, contact)
-    if (source === null) {
-      return
-    }
-    const ignored = parseNote({ path, source }).frontmatter.ignoredContacts
-    if (ignored.some((name) => contactNamesEqual(name, contact.fullName))) {
-      return
-    }
     await noteDocuments.commitFrontmatter(
       path,
-      { ignoredContacts: [...ignored, contact.fullName] },
+      (source) => {
+        if (source === null || !isStillMatching(path, source, contact)) {
+          return null
+        }
+        const ignored = parseNote({ path, source }).frontmatter.ignoredContacts
+        return ignored.some((name) => contactNamesEqual(name, contact.fullName))
+          ? null
+          : { ignoredContacts: [...ignored, contact.fullName] }
+      },
       generation,
     )
   }
@@ -253,18 +236,6 @@ class ContactSuggestionServiceImpl implements ContactSuggestionService {
       // A failed request leaves the access status unchanged.
       this.#deps.logger.warn('requesting contacts access failed:', error)
     }
-  }
-
-  /**
-   * Action-time revalidation: the card's suggestion is a cached answer, but the
-   * title may have been edited (even unsaved) since it resolved. Returns the
-   * live source when the note still carries the contact's name, else null —
-   * a stale card must neither merge the wrong details nor dismiss the new
-   * title's own suggestion.
-   */
-  async #sourceIfStillMatching(path: string, contact: ContactMatch): Promise<string | null> {
-    const source = await this.#deps.noteDocuments.readSource(path)
-    return titleMatches(path, source, contact) ? source : null
   }
 
   /**

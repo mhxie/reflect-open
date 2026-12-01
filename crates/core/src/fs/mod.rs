@@ -28,9 +28,10 @@ use reflect_graph_io::*;
 use reflect_graph_paths::{eviction_placeholder, is_dataless};
 use reflect_types::{
     AppError, AppResult, FileMeta, GraphImportProgress, GraphImportStage, GraphImportSummary,
-    GraphInfo, LocalNoteRead, NoteCreateOutcome, NoteDeleteOutcome, NoteWriteOutcome,
+    GraphInfo, LocalNoteRead, NoteCreateOutcome, NoteDeleteOutcome, NoteRead, NoteWriteOutcome,
     ShareableNoteRead, Trashed, VaultScanStats,
 };
+use reflect_utils::note_hash;
 
 use crate::{Core, Host};
 
@@ -149,11 +150,15 @@ impl Core {
     /// [`Core::note_read_local`]), and an on-demand download from a sync
     /// command would freeze the whole app for its duration, exactly like the
     /// old synchronous asset protocol.
-    pub async fn note_read(&self, path: String, generation: Option<u64>) -> AppResult<String> {
+    pub async fn note_read(&self, path: String, generation: Option<u64>) -> AppResult<NoteRead> {
         let (root, local_only) = graph_for(&self.graph, generation)?;
         let target = resolve_read(&root, &path, local_only.as_deref())?;
-        self.spawn_blocking(move || Ok(io::read_note_no_follow(&target.base, &target.rest)?))
-            .await
+        self.spawn_blocking(move || {
+            let content = io::read_note_no_follow(&target.base, &target.rest)?;
+            let hash = note_hash(&content);
+            Ok(NoteRead { content, hash })
+        })
+        .await
     }
 
     /// Command: read a note bound for somewhere beyond this machine (the AI
@@ -258,7 +263,8 @@ impl Core {
     /// `expected_contents` is compared with the note as [`Core::note_read`]
     /// returns it, with `\n` line endings. When it matches, `contents` is
     /// written as given; when the file moved past it, the outcome's `merged`
-    /// holds the text the file holds now (see [`write_note_revision`]).
+    /// holds the text the file holds now (see [`write_note_revision`]). With
+    /// `reject_mismatch` a moved file is left as it is.
     pub fn note_write(
         &self,
         path: String,
@@ -266,6 +272,7 @@ impl Core {
         generation: u64,
         check_contents: Option<bool>,
         expected_contents: Option<String>,
+        reject_mismatch: Option<bool>,
     ) -> AppResult<NoteWriteOutcome> {
         // Every write is checked: a writer that skipped the check could put
         // back text over bytes a sync pull or another device just wrote.
@@ -281,6 +288,7 @@ impl Core {
             &contents,
             expected_contents.as_deref(),
             local_only.as_deref(),
+            reject_mismatch == Some(true),
             || root_for_generation(&self.graph, generation).map(drop),
         )?;
         invalidate_file_catalog(&self.graph, &root);
@@ -931,6 +939,7 @@ mod graph_delete_race_tests {
                     "# Late\n".to_string(),
                     1,
                     Some(true),
+                    None,
                     None,
                 )
             });

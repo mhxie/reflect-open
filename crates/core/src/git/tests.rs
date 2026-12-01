@@ -501,6 +501,7 @@ fn a_save_naming_a_displaced_note_is_refused_and_lands_on_the_copy() {
             generation,
             Some(true),
             Some(grown.to_string()),
+            None,
         )
     };
     let refused = save("notes/a.md").unwrap_err();

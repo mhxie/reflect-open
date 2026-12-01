@@ -1,7 +1,7 @@
 import { returnNull } from '@ocavue/utils'
 import { describe, expect, it } from 'vitest'
 import { AppError } from '../errors.ts'
-import type { NoteFileService } from '../graph/note-file-service.ts'
+import type { WritableNoteFileService } from '../graph/note-file-service.ts'
 import { buildIndexedNote } from '../indexing/indexed-note.ts'
 import { parseNote } from '../markdown/extract.ts'
 import { createTestDatabaseService, type TestDatabaseService } from '../testing/database.ts'
@@ -113,7 +113,7 @@ interface Setup {
   /**
    * Wraps the graph's files, as a failing disk would.
    */
-  readonly noteFile?: (inner: NoteFileService) => NoteFileService
+  readonly noteFile?: (inner: WritableNoteFileService) => WritableNoteFileService
   readonly ipc?: TestIpcBridgeService
 }
 

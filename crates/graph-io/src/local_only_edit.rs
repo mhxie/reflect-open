@@ -43,6 +43,7 @@ mod imp {
     use crate::resolve::LocalOnlyEntry;
     use crate::{CHANGED_ON_DISK, NoteCreateOutcome, NoteWriteOutcome};
     use reflect_types::{AppError, AppResult};
+    use reflect_utils::note_hash;
 
     use super::NoteRecovery;
 
@@ -82,13 +83,29 @@ mod imp {
         entry: &LocalOnlyEntry,
         contents: &str,
         expected: Option<&str>,
+        reject_mismatch: bool,
     ) -> AppResult<NoteWriteOutcome> {
         let root = graph_root(&entry.graph_root)?;
+        // The outcome of a write that left the file, which holds `text`, as it is.
+        let kept = |text: &str, disk_ms: u64, merged: Option<String>| NoteWriteOutcome {
+            modified_ms: Some(disk_ms),
+            merged,
+            hash: note_hash(text),
+        };
         let (dir, name, persist, landing) = match expected {
             None => {
                 let (dir, name) = parent_and_name(entry, true)?;
                 if beneath::occupied_beneath(&dir, name)? {
-                    return Err(changed_on_disk());
+                    if !reject_mismatch {
+                        return Err(changed_on_disk());
+                    }
+                    let current = beneath::read_beneath(&dir, name)?;
+                    let disk_ms = current.identity.modified_ms();
+                    let text = String::from_utf8(current.bytes).map_err(|error| {
+                        std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+                    })?;
+                    let text = crate::io::normalize_note_text(text);
+                    return Ok(kept(&text, disk_ms, Some(text.clone())));
                 }
                 (dir, name, Persist::NoClobber, None)
             }
@@ -112,18 +129,16 @@ mod imp {
                     None
                 } else {
                     let disk_ms = current.identity.modified_ms();
+                    if reject_mismatch {
+                        // Nothing is written: the caller reads the text and
+                        // decides again.
+                        let merged = (text != contents).then(|| text.clone());
+                        return Ok(kept(&text, disk_ms, merged));
+                    }
                     match merged_text(expected, contents, &text, Some(disk_ms))? {
-                        None => {
-                            return Ok(NoteWriteOutcome {
-                                modified_ms: Some(disk_ms),
-                                merged: None,
-                            });
-                        }
+                        None => return Ok(kept(&text, disk_ms, None)),
                         Some(merged) if merged == text => {
-                            return Ok(NoteWriteOutcome {
-                                modified_ms: Some(disk_ms),
-                                merged: Some(merged),
-                            });
+                            return Ok(kept(&text, disk_ms, Some(merged)));
                         }
                         Some(merged) => Some(merged),
                     }
@@ -131,12 +146,14 @@ mod imp {
                 (dir, name, Persist::Replace(current.identity), landing)
             }
         };
-        let bytes = landing.as_deref().unwrap_or(contents).as_bytes();
-        match beneath::persist_beneath(&root, &dir, name, bytes, persist)? {
+        let landed = landing.as_deref().unwrap_or(contents);
+        let hash = note_hash(landed);
+        match beneath::persist_beneath(&root, &dir, name, landed.as_bytes(), persist)? {
             Persisted::Replaced(modified_ms) | Persisted::Created(modified_ms) => {
                 Ok(NoteWriteOutcome {
                     modified_ms,
                     merged: landing,
+                    hash,
                 })
             }
             Persisted::ChangedOnDisk | Persisted::Collision => Err(changed_on_disk()),
@@ -316,6 +333,7 @@ mod imp {
         _entry: &LocalOnlyEntry,
         _contents: &str,
         _expected: Option<&str>,
+        _reject_mismatch: bool,
     ) -> AppResult<NoteWriteOutcome> {
         Err(unsupported())
     }

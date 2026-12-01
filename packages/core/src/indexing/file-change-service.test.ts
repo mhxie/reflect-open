@@ -9,10 +9,10 @@ import {
 } from './file-change-service.ts'
 import { returnNull } from '@ocavue/utils'
 
-function setup(echoOwnWrites = false) {
+function setup() {
   const ipc = createTestIpcBridgeService()
   const logger = createTestLoggerService()
-  const fileChanges = createFileChangeService({ ipc, logger, echoOwnWrites })
+  const fileChanges = createFileChangeService({ ipc, logger })
   return { ipc, logger, fileChanges }
 }
 
@@ -81,7 +81,7 @@ describe('createFileChangeService', () => {
       },
       logger,
     })
-    const fileChanges = createFileChangeService({ ipc, logger, echoOwnWrites: false })
+    const fileChanges = createFileChangeService({ ipc, logger })
     const listener = vi.fn()
     const reconcile = vi.fn()
 
@@ -123,8 +123,8 @@ describe('createFileChangeService', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
-  it('tells own-write observers but not the change stream when echo is off', () => {
-    const { fileChanges } = setup(false)
+  it('tells own-write observers and the change stream of an own write', () => {
+    const { fileChanges } = setup()
     const changes = vi.fn()
     const ownWrites: (readonly string[])[] = []
     fileChanges.subscribe(changes)
@@ -135,11 +135,11 @@ describe('createFileChangeService', () => {
     fileChanges.reportOwnWrite([{ path: 'notes/a.md', kind: 'upsert', modifiedMs: 1 }])
 
     expect(ownWrites).toEqual([['notes/a.md']])
-    expect(changes).not.toHaveBeenCalled()
+    expect(changes).toHaveBeenCalledTimes(1)
   })
 
-  it('echoes own writes onto the change stream when echo is on', () => {
-    const { fileChanges } = setup(true)
+  it('echoes own writes onto the change stream', () => {
+    const { fileChanges } = setup()
     const seen: FileChangeBatch[] = []
     const ownWrites: (readonly string[])[] = []
     fileChanges.subscribe((batch) => {
@@ -157,10 +157,11 @@ describe('createFileChangeService', () => {
     ])
   })
 
-  it('echoes a write that kept its mtime with echo off, marked for a reread', () => {
+  it('echoes a write that kept its mtime marked for a reread', () => {
     // The watcher reports such a write with the mtime the index already holds,
-    // which reads as "unchanged": only the echo gets it (an AI summary) indexed.
-    const { fileChanges } = setup(false)
+    // which reads as "unchanged": only the echo's mark gets it (an AI summary)
+    // indexed.
+    const { fileChanges } = setup()
     const seen: FileChangeBatch[] = []
     fileChanges.subscribe((batch) => {
       seen.push(batch)
@@ -178,11 +179,12 @@ describe('createFileChangeService', () => {
         source: 'own-write',
       },
       { changes: [{ path: 'notes/b.md', kind: 'upsert', reread: true }], source: 'own-write' },
+      { changes: [{ path: 'notes/c.md', kind: 'upsert', modifiedMs: 2_000 }], source: 'own-write' },
     ])
   })
 
   it('logs a failing own-write observer and still notifies the rest', () => {
-    const { logger, fileChanges } = setup(true)
+    const { logger, fileChanges } = setup()
     const seen = vi.fn()
     fileChanges.subscribeOwnWrites(() => {
       throw new Error('boom')

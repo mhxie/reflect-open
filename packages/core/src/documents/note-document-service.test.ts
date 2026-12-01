@@ -1,6 +1,7 @@
-import type { MaybePromise } from '@reflect/utils'
-import { describe, expect, it } from 'vitest'
-import type { NoteFileService } from '../graph/note-file-service.ts'
+import { sha256HexSync, type MaybePromise } from '@reflect/utils'
+import { describe, expect, it, vi } from 'vitest'
+import { AppError } from '../errors.ts'
+import type { WritableNoteFileService } from '../graph/note-file-service.ts'
 import { createTestNoteSession, type TestNoteSessionOptions } from '../testing/documents.ts'
 import { createTestFileChangeService } from '../testing/file-change.ts'
 import {
@@ -9,9 +10,11 @@ import {
   type TestNoteFileService,
   type TestNoteFileServiceOptions,
 } from '../testing/graph.ts'
-import { createNoteDocumentService, NoteBusyError } from './note-document-service.ts'
+import { createTestIndexLifecycleService } from '../testing/index-lifecycle.ts'
+import { createNoteDocumentService } from './note-document-service.ts'
 import { createTestGraphSessionService, type TestOpenGraph } from '../testing/graph-session.ts'
 import { createOpenDocumentsService } from './open-documents-service.ts'
+import { createTestLoggerService } from '../testing/logger.ts'
 import { noop } from '@ocavue/utils'
 
 function setup(options?: {
@@ -19,14 +22,26 @@ function setup(options?: {
   generation?: number
   session?: Omit<TestNoteSessionOptions, 'path'> & { path?: string }
   graph?: TestOpenGraph
+  indexGeneration?: number | null
   /**
    * Wraps the file double, e.g. to interleave a concurrent change with a write.
    */
-  noteFile?: (files: TestNoteFileService) => NoteFileService
+  noteFile?: (files: TestNoteFileService) => WritableNoteFileService
 }) {
-  const files = createTestNoteFileService({
+  const noteFile = createTestNoteFileService({
     files: options?.files,
     generation: options?.generation,
+  })
+  // Each queued text lands in `notes/a.md` right before one write, like an external writer.
+  const externalWrites: string[] = []
+  const racedNoteFile = overrideNoteFileService(noteFile, {
+    write: (path, ...rest) => {
+      const external = externalWrites.shift()
+      if (external !== undefined) {
+        noteFile.set(path, external)
+      }
+      return noteFile.write(path, ...rest)
+    },
   })
   const session =
     options?.session === undefined
@@ -36,12 +51,23 @@ function setup(options?: {
   if (session !== null) {
     openDocuments.register({ session })
   }
+  const indexLifecycle = createTestIndexLifecycleService()
+  const indexNote = vi.spyOn(indexLifecycle, 'indexNote').mockResolvedValue(12)
+  const logger = createTestLoggerService()
   const noteDocuments = createNoteDocumentService({
     openDocuments,
-    noteFile: options?.noteFile?.(files) ?? files,
-    graphSession: createTestGraphSessionService({ graph: { generation: 3, ...options?.graph } }),
+    noteFile: options?.noteFile?.(noteFile) ?? racedNoteFile,
+    graphSession: createTestGraphSessionService({
+      graph: {
+        generation: 3,
+        indexGeneration: options?.indexGeneration === undefined ? 5 : options.indexGeneration,
+        ...options?.graph,
+      },
+    }),
+    indexLifecycle,
+    logger,
   })
-  return { noteDocuments, noteFile: files, session, openDocuments }
+  return { noteDocuments, noteFile, session, openDocuments, externalWrites, indexNote, logger }
 }
 
 /**
@@ -50,16 +76,16 @@ function setup(options?: {
  */
 function interleaveFirstWrite(
   before: (files: TestNoteFileService) => MaybePromise<void>,
-): (files: TestNoteFileService) => NoteFileService {
+): (files: TestNoteFileService) => WritableNoteFileService {
   return (files) => {
     let first = true
     return overrideNoteFileService(files, {
-      write: async (path, contents, generation, expectedContents) => {
+      write: async (path, contents, generation, expectedContents, onMismatch) => {
         if (first) {
           first = false
           await before(files)
         }
-        return await files.write(path, contents, generation, expectedContents)
+        return await files.write(path, contents, generation, expectedContents, onMismatch)
       },
     })
   }
@@ -97,7 +123,7 @@ describe('commitFrontmatter', () => {
   it('lands the patch through the live session when it can take it', async () => {
     const { noteDocuments, noteFile, session } = setup({
       files: { 'notes/a.md': '# A\n' },
-      session: { content: '# A\n' },
+      session: { content: '# A\n', generation: 3 },
     })
 
     await noteDocuments.commitFrontmatter('notes/a.md', { pinned: true }, 3)
@@ -106,10 +132,23 @@ describe('commitFrontmatter', () => {
     expect(noteFile.writes()).toEqual([])
   })
 
+  it('writes a session patch through to the index', async () => {
+    const { noteDocuments, indexNote } = setup({
+      files: { 'notes/a.md': '# A\n' },
+      session: { content: '# A\n', generation: 3 },
+    })
+
+    await noteDocuments.commitFrontmatter('notes/a.md', { pinned: true }, 3)
+
+    expect(indexNote.mock.calls).toEqual([
+      ['notes/a.md', { generation: 5, fileGeneration: 3, note: undefined, mtime: undefined }],
+    ])
+  })
+
   it('falls back to a disk patch when the session declines the patch', async () => {
     const { noteDocuments, noteFile } = setup({
       files: { 'notes/a.md': '# A\n' },
-      session: { content: '# A\n', accepts: false },
+      session: { content: '# A\n', accepts: false, generation: 3 },
     })
 
     await noteDocuments.commitFrontmatter('notes/a.md', { pinned: true }, 3)
@@ -137,6 +176,15 @@ describe('commitFrontmatter', () => {
     await noteDocuments.commitFrontmatter('notes/a.md', { pinned: true }, 3)
 
     expect(noteFile.writes()).toEqual([])
+  })
+
+  it('patches the text of a concurrent external write instead of overwriting it', async () => {
+    const { noteDocuments, noteFile, externalWrites } = setup({ files: { 'notes/a.md': '# A\n' } })
+    externalWrites.push('# A\n\ntheirs\n')
+
+    await noteDocuments.commitFrontmatter('notes/a.md', { pinned: true }, 3)
+
+    expect(noteFile.files().get('notes/a.md')).toBe('---\npinned: true\n---\n\n# A\n\ntheirs\n')
   })
 
   it('creates a missing file from the patch', async () => {
@@ -177,7 +225,7 @@ describe('commitFrontmatter', () => {
 
     await expect(
       noteDocuments.commitFrontmatter('notes/a.md', { pinned: true }, 3),
-    ).rejects.toMatchObject({ kind: 'io', message: 'Note changed on disk; reload before retrying' })
+    ).rejects.toMatchObject({ kind: 'conflict' })
     expect(version).toBe(3)
     expect(noteFile.writes()).toEqual([])
   })
@@ -215,19 +263,37 @@ describe('commitSourceEdit', () => {
       files: { 'notes/a.md': 'disk\n' },
       session: { content: 'live\n', generation: 7 },
     })
-    await noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 })
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 }),
+    ).resolves.toEqual({
+      content: 'LIVE\n',
+      revision: sha256HexSync('LIVE\n'),
+      merged: false,
+      indexSeq: null,
+    })
     expect(session!.content()).toBe('LIVE\n')
     expect(noteFile.writes()).toEqual([])
   })
 
-  it('refuses with NoteBusyError when the session declines, without touching disk', async () => {
+  it('writes disk when a session without unsaved edits declines', async () => {
     const { noteDocuments, noteFile } = setup({
       files: { 'notes/a.md': 'disk\n' },
-      session: { content: 'live\n', accepts: false, generation: 7 },
+      session: { content: 'disk\n', accepts: false, generation: 7 },
     })
     await expect(
       noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 }),
-    ).rejects.toBeInstanceOf(NoteBusyError)
+    ).resolves.toMatchObject({ content: 'DISK\n', revision: sha256HexSync('DISK\n') })
+    expect(noteFile.writes()).toEqual([{ path: 'notes/a.md', contents: 'DISK\n', generation: 7 }])
+  })
+
+  it('refuses as not writable when a session with unsaved edits declines', async () => {
+    const { noteDocuments, noteFile } = setup({
+      files: { 'notes/a.md': 'disk\n' },
+      session: { content: 'live\n', accepts: false, dirty: true, generation: 7 },
+    })
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 }),
+    ).rejects.toMatchObject({ kind: 'notWritable' })
     expect(noteFile.writes()).toEqual([])
   })
 
@@ -243,13 +309,101 @@ describe('commitSourceEdit', () => {
 
   it('reads, transforms and writes disk when no session is open', async () => {
     const { noteDocuments, noteFile } = setup({ files: { 'notes/a.md': 'disk\n' } })
-    await noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 })
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 }),
+    ).resolves.toEqual({
+      content: 'DISK\n',
+      revision: sha256HexSync('DISK\n'),
+      merged: false,
+      indexSeq: null,
+    })
     expect(noteFile.writes()).toEqual([{ path: 'notes/a.md', contents: 'DISK\n', generation: 7 }])
+  })
+
+  it('reruns the transform on a concurrent external write instead of overwriting it', async () => {
+    const { noteDocuments, noteFile, externalWrites } = setup({ files: { 'notes/a.md': 'disk\n' } })
+    externalWrites.push('disk\ntheirs\n')
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 }),
+    ).resolves.toMatchObject({ content: 'DISK\nTHEIRS\n', merged: false })
+    expect(noteFile.files().get('notes/a.md')).toBe('DISK\nTHEIRS\n')
+    expect(noteFile.getWrites('notes/a.md')).toEqual(['DISK\nTHEIRS\n'])
+  })
+
+  it('gives up with a conflict when the file changes during every attempt', async () => {
+    const { noteDocuments, noteFile, externalWrites } = setup({ files: { 'notes/a.md': 'disk\n' } })
+    externalWrites.push('one\n', 'two\n', 'three\n')
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 }),
+    ).rejects.toMatchObject({ kind: 'conflict' })
+    expect(noteFile.files().get('notes/a.md')).toBe('three\n')
+    expect(noteFile.writes()).toEqual([])
+  })
+
+  it('writes a disk commit through to the index of its graph session', async () => {
+    const { noteDocuments, indexNote } = setup({ files: { 'notes/a.md': 'disk\n' } })
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 3 }),
+    ).resolves.toMatchObject({ content: 'DISK\n', indexSeq: 12 })
+    expect(indexNote.mock.calls).toEqual([
+      [
+        'notes/a.md',
+        {
+          generation: 5,
+          fileGeneration: 3,
+          note: { content: 'DISK\n', hash: sha256HexSync('DISK\n') },
+          mtime: 1,
+        },
+      ],
+    ])
+  })
+
+  it('writes a session commit through to the index', async () => {
+    const { noteDocuments, indexNote } = setup({ session: { content: 'live\n', generation: 3 } })
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 3 }),
+    ).resolves.toMatchObject({ content: 'LIVE\n', indexSeq: 12 })
+    expect(indexNote.mock.calls).toEqual([
+      [
+        'notes/a.md',
+        {
+          generation: 5,
+          fileGeneration: 3,
+          note: { content: 'LIVE\n', hash: sha256HexSync('LIVE\n') },
+          mtime: undefined,
+        },
+      ],
+    ])
+  })
+
+  it('returns a null indexSeq while the index is closed', async () => {
+    const { noteDocuments, indexNote } = setup({
+      files: { 'notes/a.md': 'disk\n' },
+      indexGeneration: null,
+    })
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 3 }),
+    ).resolves.toMatchObject({ content: 'DISK\n', indexSeq: null })
+    expect(indexNote).not.toHaveBeenCalled()
+  })
+
+  it('keeps the commit and logs when the index write fails', async () => {
+    const { noteDocuments, noteFile, indexNote, logger } = setup({
+      files: { 'notes/a.md': 'disk\n' },
+    })
+    indexNote.mockRejectedValue(new Error('index on fire'))
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 3 }),
+    ).resolves.toMatchObject({ content: 'DISK\n', indexSeq: null })
+    expect(noteFile.files().get('notes/a.md')).toBe('DISK\n')
+    expect(logger.getErrors()).toHaveLength(1)
   })
 
   it('writes nothing when the transform changes nothing', async () => {
     const { noteDocuments, noteFile } = setup({ files: { 'notes/a.md': 'disk\n' } })
-    await noteDocuments.commitSourceEdit('notes/a.md', (source) => source, { generation: 7 })
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', (source) => source, { generation: 7 }),
+    ).resolves.toMatchObject({ content: 'disk\n', revision: sha256HexSync('disk\n') })
     expect(noteFile.writes()).toEqual([])
   })
 
@@ -263,6 +417,115 @@ describe('commitSourceEdit', () => {
     const toggleFirst = (source: string): string => source.replace('+ [ ]', '+ [x]')
     await noteDocuments.commitSourceEdit('notes/a.md', toggleFirst, { generation: 7 })
     expect(noteFile.files().get('notes/a.md')).toBe('+ [x] do it\n+ [ ] synced\n')
+  })
+
+  it('never applies a transform twice when its write fails only after landing', async () => {
+    // A write whose text is already on disk can still reject: a change
+    // listener that throws after the write landed.
+    const { noteDocuments, noteFile, indexNote } = setup({
+      files: { 'notes/a.md': '# Plan\n' },
+      noteFile: (files) => {
+        return overrideNoteFileService(files, {
+          write: async (...args) => {
+            await files.write(...args)
+            throw new Error('listener failed')
+          },
+        })
+      },
+    })
+    const append = (source: string): string => `${source}- step\n`
+
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', append, { generation: 3 }),
+    ).resolves.toMatchObject({ content: '# Plan\n- step\n', merged: false, indexSeq: 12 })
+
+    expect(noteFile.getWrites('notes/a.md')).toEqual(['# Plan\n- step\n'])
+    expect(noteFile.files().get('notes/a.md')).toBe('# Plan\n- step\n')
+    // The index gets the text the note holds.
+    expect(indexNote.mock.calls.map(([path, options]) => [path, options.note?.content])).toEqual([
+      ['notes/a.md', '# Plan\n- step\n'],
+    ])
+  })
+
+  it('takes a concurrent writer that left the same text as the commit as written', async () => {
+    const { noteDocuments, noteFile } = setup({
+      files: { 'notes/a.md': '# Plan\n' },
+      noteFile: interleaveFirstWrite((files) => {
+        files.set('notes/a.md', '# Plan\n- step\n')
+      }),
+    })
+    const append = (source: string): string => `${source}- step\n`
+
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', append, { generation: 7 }),
+    ).resolves.toMatchObject({ content: '# Plan\n- step\n', merged: false })
+
+    expect(noteFile.files().get('notes/a.md')).toBe('# Plan\n- step\n')
+    expect(noteFile.writes()).toEqual([])
+  })
+
+  it('stops once the transform finds nothing left to do on a concurrent change', async () => {
+    const { noteDocuments, noteFile } = setup({
+      files: { 'notes/a.md': '# Plan\n' },
+      noteFile: interleaveFirstWrite((files) => {
+        files.set('notes/a.md', '# Plan\n- step\n- more\n')
+      }),
+    })
+    // Adds the step only to a note that has none.
+    const addOnce = (source: string): string => {
+      return source.includes('- step\n') ? source : `${source}- step\n`
+    }
+
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', addOnce, { generation: 7 }),
+    ).resolves.toMatchObject({ content: '# Plan\n- step\n- more\n' })
+
+    expect(noteFile.writes()).toEqual([])
+  })
+
+  it('surfaces a write failure at once when the file did not change', async () => {
+    let attempts = 0
+    const { noteDocuments, noteFile } = setup({
+      files: { 'notes/a.md': 'disk\n' },
+      noteFile: (files) => {
+        return overrideNoteFileService(files, {
+          write: () => {
+            attempts += 1
+            return Promise.reject(new AppError('io', 'disk full'))
+          },
+        })
+      },
+    })
+
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 }),
+    ).rejects.toMatchObject({ kind: 'io', message: 'disk full' })
+
+    expect(attempts).toBe(1)
+    expect(noteFile.files().get('notes/a.md')).toBe('disk\n')
+  })
+
+  it('surfaces the refusal when the note cannot be read again', async () => {
+    let reads = 0
+    const { noteDocuments } = setup({
+      files: { 'notes/a.md': 'disk\n' },
+      noteFile: (files) => {
+        return overrideNoteFileService(files, {
+          readWithHash: async (path, generation) => {
+            reads += 1
+            if (reads > 1) {
+              throw new AppError('io', 'stream did not contain valid UTF-8')
+            }
+            return await files.readWithHash(path, generation)
+          },
+          write: () => Promise.reject(new AppError('io', 'the graph changed')),
+        })
+      },
+    })
+
+    await expect(
+      noteDocuments.commitSourceEdit('notes/a.md', shout, { generation: 7 }),
+    ).rejects.toMatchObject({ kind: 'io', message: 'the graph changed' })
   })
 
   it('refuses every edit in a read-only local-only folder without reading or writing the note', async () => {
@@ -301,6 +564,18 @@ describe('commitSourceEdit', () => {
       createIfMissing: true,
     })
     expect(noteFile.getWrites('notes/a.md')).toEqual(['new\n'])
+  })
+
+  it('keeps both texts when another writer creates the note first', async () => {
+    const { noteDocuments, noteFile, externalWrites } = setup()
+    externalWrites.push('theirs\n')
+
+    await noteDocuments.commitSourceEdit('notes/a.md', (source) => `${source}mine\n`, {
+      generation: 7,
+      createIfMissing: true,
+    })
+
+    expect(noteFile.files().get('notes/a.md')).toBe('theirs\nmine\n')
   })
 
   it('propagates a transform error and writes nothing', async () => {

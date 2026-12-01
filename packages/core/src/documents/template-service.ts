@@ -1,14 +1,14 @@
 import { requireGraphSession, type GraphSessionSource } from '../graph/graph-session.ts'
 import type { ProgressPort } from '../ports/progress-port.ts'
-import { AppError, errorMessage } from '../errors.ts'
+import { errorMessage } from '../errors.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote } from '../graph/patch-note.ts'
 import type { IndexQueryService } from '../indexing/index-query-service.ts'
 import type { NotePathService } from '../indexing/note-path-service.ts'
 import { splitFrontmatter, upsertFrontmatter } from '../markdown/frontmatter.ts'
 import { displayNoteTitle } from '../markdown/note-title.ts'
 import { hasAuthoredTitle, parseNote } from '../markdown/extract.ts'
 import { slugForTitle } from '../markdown/slug.ts'
+import type { NoteDocumentService } from './note-document-service.ts'
 import type { NoteMoveService } from './note-move-service.ts'
 import type { OpenDocumentsService } from './open-documents-service.ts'
 
@@ -98,6 +98,7 @@ export interface TemplateService {
 
 export interface TemplateServiceDeps {
   readonly noteFile: NoteFileService
+  readonly noteDocuments: NoteDocumentService
   readonly indexQuery: IndexQueryService
   readonly notePath: NotePathService
   readonly noteMove: NoteMoveService
@@ -194,21 +195,14 @@ class TemplateServiceImpl implements TemplateService {
   }
 
   /**
-   * Rewrite the file's authored title to `title`, if it authors one — a checked
-   * write over the bytes the rewrite came from, re-applied to a concurrent
-   * edit (`patchNote`).
+   * Rewrite the file's authored title to `title`, if it authors one: a commit
+   * of the note, made again over a concurrent edit.
    */
   async #retitleTemplate(path: string, title: string, generation: number): Promise<void> {
-    await patchNote(
-      this.#deps.noteFile,
+    await this.#deps.noteDocuments.commitSourceEdit(
       path,
-      (source) => {
-        if (source === null) {
-          throw new AppError('notFound', `${path} does not exist`)
-        }
-        return retitledSource(path, source, title)
-      },
-      generation,
+      (source) => retitledSource(path, source, title) ?? source,
+      { generation },
     )
   }
 }

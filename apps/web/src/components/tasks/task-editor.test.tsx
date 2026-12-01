@@ -1,18 +1,52 @@
+import { noop, sleep } from '@ocavue/utils'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import type { NoteRow, OpenTask } from '@reflect/core'
 import {
   createTestCoreServices,
-  makeOpenTask,
   createTestDatabaseService,
+  makeOpenTask,
 } from '@reflect/core/testing'
-import { page } from 'vitest/browser'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { NoteRow, OpenTask } from '@reflect/core'
 import type { ResolvedArchivedPost } from '@reflect/core/x-archive'
 import { queryKeys } from '@/lib/query-client.ts'
 import { act } from '@/test-utils/act.ts'
 import '@/test-utils/locator.ts'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { TaskEditor } from './task-editor.tsx'
-import { sleep, noop } from '@ocavue/utils'
+
+describe('TaskEditor', () => {
+  it('keeps the typed text and leaves the row on Escape', async () => {
+    const core = createTestCoreServices({ database: createTestDatabaseService() })
+    const setDraft = vi.spyOn(core.tasks.commands, 'setDraft')
+    const commit = vi.spyOn(core.tasks.commands, 'commit').mockResolvedValue()
+    const task = makeOpenTask({ notePath: 'notes/a.md', astPath: [2], markdown: 'one' })
+    const onCancel = vi.fn()
+    const view = await renderInApp(
+      <TaskEditor
+        task={task}
+        onContinue={noop}
+        onCancel={onCancel}
+        onComplete={noop}
+        onConvertToBullet={noop}
+        onDelete={noop}
+        onDeleteEmpty={noop}
+        onNavigate={noop}
+      />,
+      { core },
+    )
+
+    await expect.element(page.locate('.ProseMirror')).toHaveFocus()
+    await userEvent.keyboard('more ')
+    await userEvent.keyboard('{Escape}')
+
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(setDraft).toHaveBeenLastCalledWith(task, 'more one')
+    expect(commit).not.toHaveBeenCalled()
+
+    await view.unmount()
+    await expect.poll(() => commit.mock.calls).toEqual([[task]])
+  })
+})
 
 const X_URL = 'https://x.com/jack/status/101'
 /** What reaches the network, or writes the X archive, on a note's behalf. */
@@ -63,15 +97,12 @@ async function renderTaskEditor(task: OpenTask) {
   const view = await renderInApp(
     <TaskEditor
       task={task}
-      onCommit={noop}
       onContinue={noop}
-      onDelete={noop}
-      onDeleteEmpty={noop}
       onCancel={noop}
       onComplete={noop}
-      onCheckboxToggle={noop}
       onConvertToBullet={noop}
-      onFlush={noop}
+      onDelete={noop}
+      onDeleteEmpty={noop}
       onNavigate={noop}
     />,
     {

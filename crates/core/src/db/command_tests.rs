@@ -308,6 +308,7 @@ fn an_editable_local_only_note_never_leaves_its_folder_or_reaches_the_backup() {
             1,
             check,
             expected.map(str::to_string),
+            None,
         )
     };
 

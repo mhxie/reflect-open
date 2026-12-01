@@ -256,8 +256,9 @@ Known gaps, from the review of this change:
 - A rename that lands in the instant a new episode is being saved leaves it under the
   old path.
 - Workspace shortcuts still work behind the speech model question.
-- Keep cannot be toggled for a note that is open in an editor which cannot rewrite its
-  source (a body it cannot round-trip). It fails with that reason and writes nothing.
+- Keep cannot be toggled for a note with unsaved edits that is open in an editor which
+  cannot rewrite its source (a body it cannot round-trip). It fails with that reason and
+  writes nothing; once the note is saved, the toggle edits the file.
 - With two windows open, a note renamed while one of them is remaking its audio keeps
   the old audio: the window that is remaking sees audio at the new path, which the
   other window just moved there, and does not move its job onto it.

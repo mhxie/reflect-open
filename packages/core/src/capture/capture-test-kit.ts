@@ -9,7 +9,7 @@ import type { AiProvidersState } from '../ai/provider-config.ts'
 import type { WebFetchService } from '../link-preview/web-fetch-service.ts'
 import type { AssetStoreService } from '../graph/asset-store-service.ts'
 import type { CaptureInboxService } from '../graph/capture-inbox-service.ts'
-import type { NoteFileService } from '../graph/note-file-service.ts'
+import type { WritableNoteFileService } from '../graph/note-file-service.ts'
 import { createPrivacyService } from '../privacy/privacy-service.ts'
 import type { SecretStoreService } from '../secrets/secret-store-service.ts'
 import {
@@ -18,7 +18,7 @@ import {
   createTestCaptureInboxService,
   createTestClockService,
   createTestIdService,
-  createTestLoggerService,
+  createTestNoteDocumentService,
   createTestNoteFileService,
   createTestPageDescriberService,
   createTestSecretStoreService,
@@ -106,7 +106,7 @@ export interface CaptureTestKit {
   captureInbox: TestCaptureInboxService
   xArchive: TestXArchiveService
   clock: TestClockService
-  writeNoteMock: MockInstance<NoteFileService['write']>
+  writeNoteMock: MockInstance<WritableNoteFileService['write']>
   inboxRemoveMock: MockInstance<CaptureInboxService['remove']>
   promoteMock: MockInstance<CaptureInboxService['promoteScreenshot']>
   readAssetMock: MockInstance<AssetStoreService['readBase64']>
@@ -142,9 +142,16 @@ export interface CaptureTestKit {
   /**
    * Stage a concurrent change that Rust merges: the next write to `path`
    * lands as `merge(contents)`, the result of merging the written contents
-   * with a newer disk text, and reports it as `merged`.
+   * with a newer disk text, and reports it as `merged`. Only a direct write
+   * merges; for a commit, use {@link editBeforeNextWrite}.
    */
   mergeNextWrite(path: string, merge: (contents: string) => string): void
+  /**
+   * Stage a concurrent change to an existing note: just before the next write
+   * to `path` is checked, the file becomes `edit(current)`. A commit is then
+   * refused, and runs again on the new text.
+   */
+  editBeforeNextWrite(path: string, edit: (current: string) => string): void
   /**
    * Make the next write to `path` fail with `error`, as a full disk does.
    */
@@ -170,7 +177,7 @@ class CaptureTestKitImpl implements CaptureTestKit {
   readonly captureInbox: TestCaptureInboxService
   readonly xArchive: TestXArchiveService
   readonly clock: TestClockService
-  readonly writeNoteMock: MockInstance<NoteFileService['write']>
+  readonly writeNoteMock: MockInstance<WritableNoteFileService['write']>
   readonly inboxRemoveMock: MockInstance<CaptureInboxService['remove']>
   readonly promoteMock: MockInstance<CaptureInboxService['promoteScreenshot']>
   readonly readAssetMock: MockInstance<AssetStoreService['readBase64']>
@@ -186,7 +193,7 @@ class CaptureTestKitImpl implements CaptureTestKit {
   /**
    * The in-memory graph's own checked write, behind {@link writeNoteMock}.
    */
-  readonly #write: NoteFileService['write']
+  readonly #write: WritableNoteFileService['write']
   #secretStore: SecretStoreService
 
   constructor() {
@@ -230,10 +237,10 @@ class CaptureTestKitImpl implements CaptureTestKit {
     this.#drainService = createCaptureDrainService({
       captureInbox,
       noteFile,
+      noteDocuments: createTestNoteDocumentService({ noteFile }),
       xArchive,
       backlinkTarget: { ensure: ensureBacklinkTargetMock },
       clock,
-      logger: createTestLoggerService(),
     })
   }
 
@@ -259,44 +266,65 @@ class CaptureTestKitImpl implements CaptureTestKit {
     times: number,
   ): void {
     let remaining = times
-    this.writeNoteMock.mockImplementation(async (target, contents, generation, expected) => {
-      if (remaining > 0 && target === path) {
-        remaining -= 1
-        const current = this.noteFile.files().get(path)
-        const next = edit(current)
-        if ((current === undefined) === (next === null)) {
-          throw new Error(`a race on ${path} must create a missing file or remove an existing one`)
+    this.writeNoteMock.mockImplementation(
+      async (target, contents, generation, expected, onMismatch) => {
+        if (remaining > 0 && target === path) {
+          remaining -= 1
+          const current = this.noteFile.files().get(path)
+          const next = edit(current)
+          if ((current === undefined) === (next === null)) {
+            throw new Error(
+              `a race on ${path} must create a missing file or remove an existing one`,
+            )
+          }
+          if (next === null) {
+            await this.noteFile.delete(path, generation)
+          } else {
+            this.noteFile.set(path, next)
+          }
         }
-        if (next === null) {
-          await this.noteFile.delete(path, generation)
-        } else {
-          this.noteFile.set(path, next)
-        }
-      }
-      return await this.#write(target, contents, generation, expected)
-    })
+        return await this.#write(target, contents, generation, expected, onMismatch)
+      },
+    )
   }
 
   mergeNextWrite(path: string, merge: (contents: string) => string): void {
     let pending = true
-    this.writeNoteMock.mockImplementation(async (target, contents, generation, expected) => {
-      if (pending && target === path) {
-        pending = false
-        this.noteFile.mergeNextWrite(path, merge(contents))
-      }
-      return await this.#write(target, contents, generation, expected)
-    })
+    this.writeNoteMock.mockImplementation(
+      async (target, contents, generation, expected, onMismatch) => {
+        if (pending && target === path) {
+          pending = false
+          this.noteFile.mergeNextWrite(path, merge(contents))
+        }
+        return await this.#write(target, contents, generation, expected, onMismatch)
+      },
+    )
+  }
+
+  editBeforeNextWrite(path: string, edit: (current: string) => string): void {
+    let pending = true
+    this.writeNoteMock.mockImplementation(
+      async (target, contents, generation, expected, onMismatch) => {
+        if (pending && target === path) {
+          pending = false
+          this.noteFile.set(path, edit(this.noteFile.files().get(path) ?? ''))
+        }
+        return await this.#write(target, contents, generation, expected, onMismatch)
+      },
+    )
   }
 
   failNextWrite(path: string, error: Error): void {
     let pending = true
-    this.writeNoteMock.mockImplementation(async (target, contents, generation, expected) => {
-      if (pending && target === path) {
-        pending = false
-        throw error
-      }
-      return await this.#write(target, contents, generation, expected)
-    })
+    this.writeNoteMock.mockImplementation(
+      async (target, contents, generation, expected, onMismatch) => {
+        if (pending && target === path) {
+          pending = false
+          throw error
+        }
+        return await this.#write(target, contents, generation, expected, onMismatch)
+      },
+    )
   }
 
   addSpool(
@@ -329,6 +357,7 @@ class CaptureTestKitImpl implements CaptureTestKit {
     await settings.whenLoaded()
     const enrichment = createCaptureEnrichmentService({
       noteFile: this.noteFile,
+      noteDocuments: createTestNoteDocumentService({ noteFile: this.noteFile }),
       assetStore: this.#assetStore,
       webFetch: this.#webFetch,
       pageMeta: { scrape: this.scrapeMock },

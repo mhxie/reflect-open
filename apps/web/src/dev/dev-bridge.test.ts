@@ -50,6 +50,65 @@ function projection(path: string, mtime: number, fileHash: string): IndexedNote 
   }
 }
 
+describe('dev bridge index events', () => {
+  it('announces an index commit and stays silent for a stale generation', async () => {
+    const bridge = createDevBridge({ files: createDevFileStore({}), assets: createDevAssetStore() })
+    const committed = vi.fn()
+    const unlisten = await bridge.listen('index:committed', committed)
+    const generation = (await bridge.invoke('index_open', {})) as number
+    const commit = { seq: 1, paths: ['notes/a.md'] }
+
+    await bridge.invoke('index_announce', { ...commit, generation: generation + 1 })
+    expect(committed).not.toHaveBeenCalled()
+
+    // The event arrives after the command has replied.
+    const reply = bridge.invoke('index_announce', { ...commit, generation })
+    expect(committed).not.toHaveBeenCalled()
+    await reply
+    expect(committed).toHaveBeenCalledExactlyOnceWith(commit)
+
+    unlisten()
+    await bridge.invoke('index_announce', { ...commit, generation })
+    expect(committed).toHaveBeenCalledOnce()
+  })
+
+  it('announces a note move with both paths, and nothing for a stale graph generation', async () => {
+    const files = createDevFileStore({ 'notes/a.md': '# A' })
+    const bridge = createDevBridge({ files, assets: createDevAssetStore() })
+    const generation = (await bridge.invoke('index_open', {})) as number
+    await bridge.invoke('index_apply', { note: projection('notes/a.md', 1, 'hash'), generation })
+    const committed = vi.fn()
+    const moved = vi.fn()
+    await bridge.listen('index:committed', committed)
+    await bridge.listen('note:moved', moved)
+    const address = (stem: string) => ({
+      pathKey: `notes/${stem}.md`,
+      basenameKey: stem,
+      dailyDate: null,
+    })
+    const request = {
+      from: 'notes/a.md',
+      to: 'notes/b.md',
+      fromAddress: address('a'),
+      toAddress: address('b'),
+    }
+
+    await expect(bridge.invoke('note_move_indexed', { request, generation: 2 })).rejects.toThrow(
+      'the graph changed',
+    )
+    expect(moved).not.toHaveBeenCalled()
+    expect(files.exists('notes/a.md')).toBe(true)
+
+    await bridge.invoke('note_move_indexed', { request, generation: 1 })
+    expect(committed).toHaveBeenCalledExactlyOnceWith({
+      seq: 2,
+      paths: ['notes/a.md', 'notes/b.md'],
+    })
+    expect(moved).toHaveBeenCalledExactlyOnceWith({ from: 'notes/a.md', to: 'notes/b.md' })
+    expect(files.exists('notes/b.md')).toBe(true)
+  })
+})
+
 describe('dev bridge index_reconcile_scan', () => {
   it('classifies candidates and orphans like the native scan', async () => {
     const files = createDevFileStore({ 'notes/settled.md': '# Settled' })

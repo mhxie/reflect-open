@@ -9,7 +9,6 @@ import type { LoggerService } from '../ports/logger-service.ts'
 import type { ProgressPort } from '../ports/progress-port.ts'
 import { errorMessage } from '../errors.ts'
 import { isReflectManagedNote } from '../graph/note-management.ts'
-import type { NoteFileService } from '../graph/note-file-service.ts'
 import type { BacklinkService } from '../indexing/backlink-service.ts'
 import type { NotePathService } from '../indexing/note-path-service.ts'
 import {
@@ -23,9 +22,9 @@ import { foldKey } from '../markdown/keys.ts'
 import { wikiLinkTargetForTitle } from '../markdown/note-title.ts'
 import type { Resolution } from '../markdown/resolve.ts'
 import { moveDeclaredTitle, placeOldTitleAlias } from './alias-placement.ts'
+import type { NoteDocumentService } from './note-document-service.ts'
 import type { NoteMoveService } from './note-move-service.ts'
 import type { NoteContentOrigin } from './note-session-types.ts'
-import type { OpenDocumentsService } from './open-documents-service.ts'
 import {
   composeRenameFailure,
   keptInBackupNote,
@@ -106,12 +105,11 @@ export interface TitleRenameService {
 }
 
 export interface TitleRenameServiceDeps {
-  readonly noteFile: NoteFileService
+  readonly noteDocuments: NoteDocumentService
   readonly wikiResolver: WikiResolverService
   readonly backlinks: BacklinkService
   readonly notePath: NotePathService
   readonly noteMove: NoteMoveService
-  readonly openDocuments: OpenDocumentsService
   readonly progress: ProgressPort
   /**
    * Runs each title tracker's quiet timer.
@@ -213,7 +211,7 @@ class RenameCoordinatorImpl implements RenameCoordinator {
     localOnly: LocalOnlyFolders,
     options?: { rewriteInboundPathLinks?: boolean | undefined },
   ): Promise<void> {
-    const { noteFile, wikiResolver, notePath, noteMove, logger } = this.#deps
+    const { noteDocuments, wikiResolver, notePath, noteMove, logger } = this.#deps
     const target = await notePath.slugPathForTitle(this.#currentPath, title)
     if (target === this.#currentPath) {
       return
@@ -236,9 +234,8 @@ class RenameCoordinatorImpl implements RenameCoordinator {
           target,
           {
             pathLinkSources: (targetPathKey) => wikiResolver.getPathLinkSources(targetPathKey),
-            read: (forPath) => noteFile.read(forPath, gen),
-            write: async (forPath, contents, expectedContents) => {
-              await noteFile.write(forPath, contents, gen, expectedContents)
+            edit: async (forPath, transform) => {
+              await noteDocuments.commitSourceEdit(forPath, transform, { generation: gen })
             },
           },
           localOnly,
@@ -265,8 +262,7 @@ class RenameCoordinatorImpl implements RenameCoordinator {
   // Rust). A rename pending across a graph switch is dropped, never
   // cross-written.
   #runRename(rename: TitleRename): void {
-    const { noteFile, wikiResolver, backlinks, openDocuments, progress, logger, graphSession } =
-      this.#deps
+    const { noteDocuments, wikiResolver, backlinks, progress, logger, graphSession } = this.#deps
     this.#chain = this.#chain.then(async () => {
       const graph = this.#graph
       if (graph === null) {
@@ -320,7 +316,7 @@ class RenameCoordinatorImpl implements RenameCoordinator {
             backlinks: await backlinks.getBacklinks(this.#currentPath),
           }
           moved = await moveDeclaredTitle(
-            { noteFile, openDocuments },
+            noteDocuments,
             this.#currentPath,
             { from, to: rename.to, previousAutoAliases: [] },
             gen,
@@ -361,9 +357,8 @@ class RenameCoordinatorImpl implements RenameCoordinator {
                   ? backlinks.getBacklinks(forPath)
                   : Promise.resolve(pinned.backlinks)
               },
-              read: (forPath) => noteFile.read(forPath, gen),
-              write: async (forPath, contents, expectedContents) => {
-                await noteFile.write(forPath, contents, gen, expectedContents)
+              edit: async (forPath, transform) => {
+                await noteDocuments.commitSourceEdit(forPath, transform, { generation: gen })
               },
               resolve: (target) => {
                 return pinned !== null && target === pinned.target
@@ -394,7 +389,7 @@ class RenameCoordinatorImpl implements RenameCoordinator {
         if (!collision) {
           try {
             const added = await placeOldTitleAlias(
-              { noteFile, openDocuments },
+              noteDocuments,
               this.#currentPath,
               { from, to: rename.to, previousAutoAliases },
               gen,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppError } from '../errors.ts'
-import { PATCH_NOTE_ATTEMPTS } from '../graph/patch-note.ts'
+import { COMMIT_ATTEMPT_LIMIT } from '../documents/note-document-service.ts'
 import fixtures from './bookmark-envelope.fixtures.json' with { type: 'json' }
 import type { TextCaptureEnvelope } from './capture-envelope.ts'
 import {
@@ -488,10 +488,10 @@ describe('CaptureDrainService', () => {
     expect(kit.captureInbox.files().size).toBe(2)
   })
 
-  it('keeps a daily edit that Rust merged with the link, writing it once', async () => {
+  it('keeps a daily edit made while the capture drained, linking the capture once', async () => {
     kit.noteFile.set(DAILY, '# Thursday\n')
     kit.addSpool(envelope(), { screenshot: false })
-    kit.mergeNextWrite(DAILY, (contents) => `${contents}\nTyped while the capture drained.\n`)
+    kit.editBeforeNextWrite(DAILY, (daily) => `${daily}\nTyped while the capture drained.\n`)
 
     const outcome = await kit.drain()
 
@@ -499,8 +499,8 @@ describe('CaptureDrainService', () => {
     const daily = kit.noteFile.files().get(DAILY) ?? ''
     expect(daily).toContain('Typed while the capture drained.')
     expect(daily.match(/\[\[capture-2026-06-11-153022-845-7c9e/g)).toHaveLength(1)
-    // The merged write landed: nothing is read back and written again.
-    expect(kit.writeNoteMock.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(1)
+    // The first write was refused; the link was added again to the edited note.
+    expect(kit.writeNoteMock.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(2)
   })
 
   it('keeps a daily note that appeared mid-drain and links the capture exactly once', async () => {
@@ -525,12 +525,15 @@ describe('CaptureDrainService', () => {
         edits += 1
         return daily === undefined ? `# Thursday\n\nedit ${edits}\n` : null
       },
-      PATCH_NOTE_ATTEMPTS,
+      COMMIT_ATTEMPT_LIMIT,
     )
 
     const stopped = await kit.drain()
 
-    expect(stopped.stopped).toEqual({ reason: 'io', message: CHANGED_ON_DISK.message })
+    expect(stopped.stopped).toEqual({
+      reason: 'unknown',
+      message: `${DAILY} kept changing on disk; the edit was not saved.`,
+    })
     expect(kit.noteFile.files().get(DAILY)).toBe('# Thursday\n\nedit 3\n')
     expect(kit.captureInbox.files().size).toBe(1) // kept for the next pass
 
@@ -699,19 +702,18 @@ describe('CaptureDrainService (text captures)', () => {
     expect(kit.noteFile.files().get(DAILY)).toBe('Wrote some prose.\n\n- call the bank\n')
   })
 
-  it('keeps a daily edit that Rust merged with the appended line, writing it once', async () => {
+  it('keeps a daily edit made during the append, appending once', async () => {
     kit.noteFile.set(DAILY, '- morning standup\n')
     addTextSpool(textEnvelope())
-    kit.mergeNextWrite(DAILY, (contents) => {
-      return contents.replace('- call the bank\n', '- typed meanwhile\n- call the bank\n')
-    })
+    kit.editBeforeNextWrite(DAILY, (daily) => `${daily}- typed meanwhile\n`)
 
     await kit.drain()
 
     expect(kit.noteFile.files().get(DAILY)).toBe(
       '- morning standup\n- typed meanwhile\n- call the bank\n',
     )
-    expect(kit.writeNoteMock.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(1)
+    // The first write was refused; the line was appended again to the edited note.
+    expect(kit.writeNoteMock.mock.calls.filter(([path]) => path === DAILY)).toHaveLength(2)
     expect(kit.captureInbox.files().size).toBe(0)
   })
 
@@ -733,12 +735,15 @@ describe('CaptureDrainService (text captures)', () => {
         edits += 1
         return daily === undefined ? `- edit ${edits}\n` : null
       },
-      PATCH_NOTE_ATTEMPTS,
+      COMMIT_ATTEMPT_LIMIT,
     )
 
     const stopped = await kit.drain()
 
-    expect(stopped.stopped).toEqual({ reason: 'io', message: CHANGED_ON_DISK.message })
+    expect(stopped.stopped).toEqual({
+      reason: 'unknown',
+      message: `${DAILY} kept changing on disk; the edit was not saved.`,
+    })
     expect(kit.noteFile.files().get(DAILY)).toBe('- edit 3\n')
     expect(kit.captureInbox.files().size).toBe(1)
 

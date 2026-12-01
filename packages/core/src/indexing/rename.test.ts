@@ -1,6 +1,5 @@
 import type { MaybePromise } from '@reflect/utils'
 import { describe, expect, it } from 'vitest'
-import { AppError } from '../errors.ts'
 import { createLocalOnlyFolders, NO_LOCAL_ONLY_FOLDERS } from '../graph/local-only.ts'
 import { resolved, unresolved } from '../markdown/index.ts'
 import {
@@ -9,7 +8,6 @@ import {
   rewritePathLinksForMove,
   type RenameIo,
 } from './rename.ts'
-import { noop } from '@ocavue/utils'
 
 function fakeIo(
   files: Record<string, string>,
@@ -25,15 +23,18 @@ function fakeIo(
   const io = {
     sources: () => options?.sources ?? Object.keys(files).sort(),
     backlinks: () => options?.backlinks ?? [],
-    read: (path) => {
+    write: (path: string, content: string): MaybePromise<void> => {
+      writes[path] = content
+    },
+    edit: async (path, transform) => {
       const content = files[path]
       if (content === undefined) {
-        return Promise.reject(new Error(`unreadable: ${path}`))
+        throw new Error(`unreadable: ${path}`)
       }
-      return Promise.resolve(content)
-    },
-    write: (path, content, _expectedContents) => {
-      writes[path] = content
+      const next = transform(content)
+      if (next !== content) {
+        await io.write(path, next)
+      }
     },
     resolve: (target) => {
       const mapped = options?.resolveByTarget?.[target]
@@ -45,6 +46,7 @@ function fakeIo(
       )
     },
   } satisfies RenameIo & {
+    write: (path: string, content: string) => MaybePromise<void>
     backlinks: () => MaybePromise<
       Array<{ sourcePath: string; targetRaw: string; alias: string | null }>
     >
@@ -82,10 +84,10 @@ describe('rewriteLinksForTitleChange', () => {
       'finance/secure/bank.md': 'Also [[Old Title]].\n',
     })
     const reads: string[] = []
-    const read = io.read
-    io.read = async (path) => {
+    const edit = io.edit
+    io.edit = async (path, transform) => {
       reads.push(path)
-      return await read(path)
+      await edit(path, transform)
     }
     const localOnly = createLocalOnlyFolders(['secure'])
     const result = await rewriteLinksForTitleChange({
@@ -108,10 +110,10 @@ describe('rewriteLinksForTitleChange', () => {
       'archive/c.md': 'Old: [[Old Title]].\n',
     })
     const reads: string[] = []
-    const read = io.read
-    io.read = async (path) => {
+    const edit = io.edit
+    io.edit = async (path, transform) => {
       reads.push(path)
-      return await read(path)
+      await edit(path, transform)
     }
     const localOnly = createLocalOnlyFolders(['secure', 'archive'], ['secure'])
     const result = await rewriteLinksForTitleChange({
@@ -371,9 +373,9 @@ describe('rewriteLinksForTitleChange stable-target displays', () => {
     )
     const write = io.write
     let writeCount = 0
-    io.write = (path, content, expected) => {
+    io.write = (path, content) => {
       writeCount += 1
-      return write(path, content, expected)
+      return write(path, content)
     }
 
     await rewriteLinksForTitleChange({
@@ -604,11 +606,11 @@ describe('rewriteLinksForTitleChange write failures', () => {
       'notes/ok.md': '[[Old]]\n',
     })
     const write = io.write
-    io.write = (path, content, expected) => {
+    io.write = (path, content) => {
       if (path === 'notes/fail.md') {
         return Promise.reject(new Error('write failed'))
       }
-      return write(path, content, expected)
+      return write(path, content)
     }
     const result = await rewriteLinksForTitleChange({
       localOnly: NO_LOCAL_ONLY_FOLDERS,
@@ -621,103 +623,6 @@ describe('rewriteLinksForTitleChange write failures', () => {
     expect(result.rewritten).toEqual(['notes/ok.md'])
     expect(writes['notes/ok.md']).toBe('[[New]]\n')
     expect(writes['notes/fail.md']).toBeUndefined()
-  })
-})
-
-describe('checked rewrites', () => {
-  const CHANGED_ON_DISK = new AppError('io', 'Note changed on disk; reload before retrying')
-
-  /** A fake IO whose writes keep Rust's rule: they land only over `expected`. */
-  function checkedIo(files: Record<string, string>, beforeWrite: (path: string) => void = noop) {
-    const { io } = fakeIo(files)
-    const calls: Array<[string, string, string | null]> = []
-    io.write = (path, content, expected) => {
-      calls.push([path, content, expected])
-      beforeWrite(path)
-      if ((files[path] ?? null) !== expected) {
-        throw CHANGED_ON_DISK
-      }
-      files[path] = content
-    }
-    return { io, calls }
-  }
-
-  it('hands the write callback the content that was read', async () => {
-    const files = { 'notes/a.md': 'See [[Old]].\n' }
-    const { io, calls } = checkedIo(files)
-
-    await rewriteLinksForTitleChange({
-      path: 'notes/target.md',
-      from: 'Old',
-      to: 'New',
-      io,
-      localOnly: NO_LOCAL_ONLY_FOLDERS,
-    })
-
-    expect(calls).toEqual([['notes/a.md', 'See [[New]].\n', 'See [[Old]].\n']])
-  })
-
-  it('rewrites a source edited mid-rename again instead of clobbering the edit', async () => {
-    const files: Record<string, string> = { 'notes/a.md': 'See [[Old]].\n' }
-    let raced = false
-    const { io } = checkedIo(files, (path) => {
-      if (!raced) {
-        raced = true
-        files[path] = 'See [[Old]].\nAlso [[Old]] here.\n'
-      }
-    })
-
-    const result = await rewriteLinksForTitleChange({
-      localOnly: NO_LOCAL_ONLY_FOLDERS,
-      path: 'notes/target.md',
-      from: 'Old',
-      to: 'New',
-      io,
-    })
-
-    expect(result.rewritten).toEqual(['notes/a.md'])
-    expect(files['notes/a.md']).toBe('See [[New]].\nAlso [[New]] here.\n')
-  })
-
-  it('reports a source that keeps changing as failed, leaving its latest text', async () => {
-    const files: Record<string, string> = { 'notes/a.md': '[[Old]] v0\n' }
-    let version = 0
-    const { io } = checkedIo(files, (path) => {
-      version += 1
-      files[path] = `[[Old]] v${version}\n`
-    })
-
-    const result = await rewriteLinksForTitleChange({
-      localOnly: NO_LOCAL_ONLY_FOLDERS,
-      path: 'notes/target.md',
-      from: 'Old',
-      to: 'New',
-      io,
-    })
-
-    expect(result.failed).toEqual(['notes/a.md'])
-    expect(files['notes/a.md']).toBe(`[[Old]] v${version}\n`)
-  })
-
-  it('checks path-link rewrites against the content that was read', async () => {
-    const files: Record<string, string> = { 'Journal.md': 'See [[notes/plan-2]].' }
-    const calls: Array<[string, string, string | null]> = []
-    const result = await rewritePathLinksForMove(
-      'notes/plan-2.md',
-      'notes/roadmap.md',
-      {
-        pathLinkSources: () => ['Journal.md'],
-        read: (path) => files[path] ?? '',
-        write: (path, content, expected) => {
-          calls.push([path, content, expected])
-          files[path] = content
-        },
-      },
-      NO_LOCAL_ONLY_FOLDERS,
-    )
-
-    expect(result.rewritten).toEqual(['Journal.md'])
-    expect(calls).toEqual([['Journal.md', 'See [[notes/roadmap]].', 'See [[notes/plan-2]].']])
   })
 })
 
@@ -961,15 +866,15 @@ describe('rewritePathLinksForMove', () => {
       writes,
       io: {
         pathLinkSources: () => sources,
-        read: (path: string) => {
+        edit: (path: string, transform: (content: string) => string) => {
           const content = files[path]
           if (content === undefined) {
-            return Promise.reject(new Error(`unreadable: ${path}`))
+            throw new Error(`unreadable: ${path}`)
           }
-          return Promise.resolve(content)
-        },
-        write: (path: string, content: string) => {
-          writes[path] = content
+          const next = transform(content)
+          if (next !== content) {
+            writes[path] = next
+          }
         },
       },
     }

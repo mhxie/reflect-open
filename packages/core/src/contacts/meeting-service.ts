@@ -3,8 +3,8 @@ import type { LoggerService } from '../ports/logger-service.ts'
 import { isAppError } from '../errors.ts'
 import type { GraphSessionService } from '../graph/graph-session-service.ts'
 import type { NoteCreationService } from '../graph/note-creation-service.ts'
+import type { NoteDocumentService } from '../documents/note-document-service.ts'
 import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote } from '../graph/patch-note.ts'
 import { dailyPath, notePath } from '../graph/paths.ts'
 import { serializeWikiSuggestionAddress, type WikiSuggestion } from '../indexing/suggest.ts'
 import type { SuggestionService } from '../indexing/suggestion-service.ts'
@@ -15,7 +15,7 @@ import { parseNote } from '../markdown/extract.ts'
 import { headingNamesSection, sectionEnd, topLevelHeadings } from '../markdown/heading-blocks.ts'
 import { foldKey } from '../markdown/keys.ts'
 import { slugForTitle } from '../markdown/slug.ts'
-import { appendListItem, type SectionTarget } from '../markdown/task-ast.ts'
+import { appendListItem, type SectionTarget } from '../markdown/list-insert.ts'
 import type { SettingsService } from '../settings/settings-service.ts'
 import type { ContactsService } from './contacts-service.ts'
 import type { ContactMatch } from './commands.ts'
@@ -398,6 +398,7 @@ export interface MeetingService {
 
 export interface MeetingServiceDeps {
   readonly noteFile: NoteFileService
+  readonly noteDocuments: NoteDocumentService
   readonly noteCreation: NoteCreationService
   readonly wikiResolver: WikiResolverService
   readonly suggestions: SuggestionService
@@ -471,7 +472,7 @@ class MeetingServiceImpl implements MeetingService {
     input: AddMeetingInput,
     generation: number,
   ): Promise<AddMeetingOutcome> {
-    const { noteFile, noteCreation, personNotes } = this.#deps
+    const { noteDocuments, noteCreation, personNotes } = this.#deps
     const title = wikiLinkSafe(input.title)
     if (title === '') {
       throw new Error('a meeting needs a name')
@@ -506,24 +507,25 @@ class MeetingServiceImpl implements MeetingService {
       backlinkMeeting: input.backlinkMeeting,
       startTime: input.startTime,
     })
-    // Checked against the daily it lands on: an edit made while the attendees
-    // resolved is re-read and kept, and a meeting linked meanwhile still makes
-    // the call a no-op.
-    const appended = await patchNote(
-      noteFile,
+    // Committed on the daily it lands on: an edit made while the attendees
+    // resolved is kept, and a meeting linked meanwhile still makes the call a
+    // no-op.
+    let appended = false
+    await noteDocuments.commitSourceEdit(
       daily,
       (current) => {
-        return input.backlinkMeeting && current !== null && meetingAlreadyLinked(current, title)
-          ? null
-          : appendListItem(current ?? '', {
+        appended = !(input.backlinkMeeting && meetingAlreadyLinked(current, title))
+        return appended
+          ? appendListItem(current, {
               kind: 'bullet',
               markdown: line,
               section: MEETINGS_SECTION,
             })
+          : current
       },
-      generation,
+      { generation, createIfMissing: true },
     )
-    if (appended.patched === null) {
+    if (!appended) {
       return { appended: false, createdNotes: [] }
     }
 

@@ -6,7 +6,7 @@ import { createMeetingService } from '../contacts/meeting-service.ts'
 import { createPersonNoteService } from '../contacts/person-note-service.ts'
 import { AppError } from '../errors.ts'
 import type { GraphRole } from '../graph/graph-session.ts'
-import { PATCH_NOTE_ATTEMPTS } from '../graph/patch-note.ts'
+import { COMMIT_ATTEMPT_LIMIT } from '../documents/note-document-service.ts'
 import { createSuggestionService } from '../indexing/suggestion-service.ts'
 import { createWikiResolverService } from '../indexing/wiki-resolver-service.ts'
 import { createBackgroundReconcilerFactory } from '../reconcile/background-reconciler.ts'
@@ -20,6 +20,7 @@ import {
   createTestLocalTranscriptionService,
   createTestLoggerService,
   createTestNoteCreationService,
+  createTestNoteDocumentService,
   createTestNoteFileService,
   createTestPlatformService,
   createTestProgressPort,
@@ -165,8 +166,10 @@ function setup(
   const database = createTestDatabaseService()
   const noteCreation = createTestNoteCreationService({ noteFile })
   const wikiResolver = createWikiResolverService({ database })
+  const noteDocuments = createTestNoteDocumentService({ noteFile })
   const meetings = createMeetingService({
     noteFile,
+    noteDocuments,
     noteCreation,
     wikiResolver,
     suggestions: createSuggestionService({ database }),
@@ -190,6 +193,7 @@ function setup(
   const service = createRecordingService({
     recorder,
     noteFile,
+    noteDocuments,
     backlinkTarget: { ensure: (title) => title },
     calendar,
     meetings,
@@ -281,24 +285,29 @@ describe('RecordingService.reconcile', () => {
     let edits = 0
     // A sync tug-of-war: each link write finds the day's note created or removed
     // meanwhile, which Rust refuses (a moved-on note would merge instead).
-    vi.spyOn(noteFile, 'write').mockImplementation(async (path, contents, generation, expected) => {
-      if (path === DAILY && edits < PATCH_NOTE_ATTEMPTS) {
-        edits += 1
-        if (noteFile.files().has(DAILY)) {
-          await noteFile.delete(DAILY, generation)
-        } else {
-          noteFile.set(DAILY, `edit ${edits}\n`)
+    vi.spyOn(noteFile, 'write').mockImplementation(
+      async (path, contents, generation, expected, onMismatch) => {
+        if (path === DAILY && edits < COMMIT_ATTEMPT_LIMIT) {
+          edits += 1
+          if (noteFile.files().has(DAILY)) {
+            await noteFile.delete(DAILY, generation)
+          } else {
+            noteFile.set(DAILY, `edit ${edits}\n`)
+          }
         }
-      }
-      return await write(path, contents, generation, expected)
-    })
+        return await write(path, contents, generation, expected, onMismatch)
+      },
+    )
     const create = vi.spyOn(noteFile, 'create')
 
     const stopped = await service.reconcile(input())
 
     expect(stopped).toEqual({
       written: [],
-      stopped: { reason: 'io', message: 'Note changed on disk; reload before retrying' },
+      stopped: {
+        reason: 'unknown',
+        message: `${DAILY} kept changing on disk; the edit was not saved.`,
+      },
     })
     expect(daily()).toBe('edit 3\n')
     expect(archives).toEqual([]) // still staged for the next pass

@@ -44,6 +44,7 @@ mod note_write_command_tests {
             1,
             check_contents,
             expected_contents.map(str::to_string),
+            None,
         )
     }
 
@@ -231,6 +232,7 @@ mod local_only_command_tests {
             1,
             check_contents,
             expected.map(str::to_string),
+            None,
         )
     }
 
@@ -317,6 +319,7 @@ mod local_only_command_tests {
             NoteWriteOutcome {
                 modified_ms: io::modified_ms(&fs::metadata(&bank).unwrap()),
                 merged: None,
+                hash: reflect_utils::note_hash("# Bank\n\nedited"),
             }
         );
         // A new note (and its folder) claims a free name.
@@ -377,7 +380,9 @@ mod local_only_command_tests {
         ] {
             fs::write(&bank, source).unwrap();
             let revision =
-                crate::test_support::block_on(session.app.note_read(path.into(), Some(1))).unwrap();
+                crate::test_support::block_on(session.app.note_read(path.into(), Some(1)))
+                    .unwrap()
+                    .content;
             assert_eq!(revision, expected);
             let written = write_note(&session, path, "# Edited", Some(true), Some(&revision));
             assert_eq!(written.unwrap().merged, None);
@@ -394,8 +399,9 @@ mod local_only_command_tests {
         let path = "finance/secure/bank.md";
         let bank = session.raw.join(path);
         fs::write(&bank, "# Bank\r\nBalance").unwrap();
-        let revision =
-            crate::test_support::block_on(session.app.note_read(path.into(), Some(1))).unwrap();
+        let revision = crate::test_support::block_on(session.app.note_read(path.into(), Some(1)))
+            .unwrap()
+            .content;
         fs::write(&bank, "# Bank\r\nNew balance").unwrap();
         let merged = write_note(&session, path, "# Edited", Some(true), Some(&revision))
             .unwrap()
@@ -476,6 +482,44 @@ mod local_only_command_tests {
             .merged
             .expect("merged");
         assert_eq!(read(&bank), merged);
+    }
+
+    #[test]
+    fn a_rejecting_write_to_an_editable_note_lands_only_on_the_revision_it_names() {
+        // What a commit of a note sends (a task toggled in the Tasks view, an
+        // edit of a closed note): a mismatch writes nothing and answers the
+        // file's text, and the edit runs again on that text.
+        let session = editable_session();
+        let bank = session.raw.join("finance/secure/bank.md");
+        let write = |contents: &str, expected: Option<&str>| {
+            session.app.note_write(
+                "finance/secure/bank.md".into(),
+                contents.into(),
+                1,
+                Some(true),
+                expected.map(str::to_string),
+                Some(true),
+            )
+        };
+        // The note holds another text than the one named.
+        let moved = write("# Ours", Some("# Stale")).unwrap();
+        assert_eq!(moved.merged.as_deref(), Some("# Bank"));
+        assert_eq!(moved.hash, reflect_utils::note_hash("# Bank"));
+        assert_eq!(read(&bank), "# Bank");
+        // A note where none was expected.
+        let taken = write("# Ours", None).unwrap();
+        assert_eq!(taken.merged.as_deref(), Some("# Bank"));
+        assert_eq!(read(&bank), "# Bank");
+        // The text named: written, in the raw store.
+        let written = write("# Ours", Some("# Bank")).unwrap();
+        assert_eq!(written.merged, None);
+        assert_eq!(written.hash, reflect_utils::note_hash("# Ours"));
+        assert_eq!(read(&bank), "# Ours");
+        assert!(!session.root.join("finance/secure/bank.md.tmp").exists());
+        // Another writer already left the text of this write: nothing to redo.
+        let same = write("# Ours", Some("# Stale")).unwrap();
+        assert_eq!(same.merged, None);
+        assert_eq!(read(&bank), "# Ours");
     }
 
     #[test]
@@ -894,7 +938,7 @@ mod local_only_command_tests {
                 .app
                 .note_read("finance/secure/bank.md".to_string(), None),
         );
-        assert_eq!(read.unwrap(), "# Bank");
+        assert_eq!(read.unwrap().content, "# Bank");
     }
 
     #[test]
@@ -970,7 +1014,7 @@ mod local_only_command_tests {
             assert!(
                 session
                     .app
-                    .note_write(FOLDED.to_string(), "x".into(), 1, Some(true), visa)
+                    .note_write(FOLDED.to_string(), "x".into(), 1, Some(true), visa, None)
                     .is_err()
             );
             assert!(session.app.note_create(created, "x".into(), 1).is_err());

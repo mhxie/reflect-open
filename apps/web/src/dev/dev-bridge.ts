@@ -1,5 +1,5 @@
 import { IAP_PRODUCT_IDS, AppError, pickFreeAssetPath, type IpcBridge } from '@reflect/core'
-import { base64ToBytes, bytesToBase64 } from '@reflect/utils'
+import { base64ToBytes, bytesToBase64, sha256Hex } from '@reflect/utils'
 import { z } from 'zod'
 import type { DevAssetStore } from '@/dev/dev-asset-store.ts'
 import type { DevFileStore } from '@/dev/dev-file-store.ts'
@@ -24,6 +24,7 @@ const writeArgsSchema = z.object({
   contents: z.string(),
   checkContents: z.boolean().optional(),
   expectedContents: z.string().nullable().optional(),
+  rejectMismatch: z.boolean().nullable().optional(),
 })
 const generationArgsSchema = z.object({ generation: z.number().int().nonnegative() })
 const createArgsSchema = writeArgsSchema.extend(generationArgsSchema.shape)
@@ -206,7 +207,7 @@ class DevBridgeImpl implements IpcBridge {
         if (contents === null) {
           throw new AppError('notFound', `no such note: ${path}`)
         }
-        return contents
+        return sha256Hex(contents).then((hash) => ({ content: contents, hash }))
       }
       case 'note_read_local': {
         // The in-memory store has no iCloud, so a note is never evicted.
@@ -228,7 +229,8 @@ class DevBridgeImpl implements IpcBridge {
       }
       case 'note_write': {
         // Rust's contract: every write names the contents it replaces.
-        const { path, contents, checkContents, expectedContents } = writeArgsSchema.parse(args)
+        const { path, contents, checkContents, expectedContents, rejectMismatch } =
+          writeArgsSchema.parse(args)
         if (checkContents !== true) {
           throw new AppError('parse', 'a note write must name the contents it replaces')
         }
@@ -237,6 +239,12 @@ class DevBridgeImpl implements IpcBridge {
         // A file that appeared under a "must not exist" write, or went missing
         // under a named revision, is refused as in Rust. Rust merges a stale
         // revision into the file; this in-memory backend refuses it instead.
+        // A write that rejects a mismatch reports the file's text and writes
+        // nothing.
+        const moved = current !== expected && current !== contents
+        if (moved && rejectMismatch === true && current !== null) {
+          return sha256Hex(current).then((hash) => ({ modifiedMs: null, merged: current, hash }))
+        }
         const refused =
           expected === null
             ? current !== null
@@ -244,7 +252,8 @@ class DevBridgeImpl implements IpcBridge {
         if (refused) {
           throw new AppError('io', 'Note changed on disk; reload before retrying')
         }
-        return { modifiedMs: files.write(path, contents), merged: null }
+        const modifiedMs = files.write(path, contents)
+        return sha256Hex(contents).then((hash) => ({ modifiedMs, merged: null, hash }))
       }
       case 'note_create': {
         const { path, contents, generation } = createArgsSchema.parse(args)
@@ -426,7 +435,7 @@ class DevBridgeImpl implements IpcBridge {
     return bytes
   }
 
-  // The index events (`index:written`, `note:moved`) fire like the native
+  // The index events (`index:committed`, `note:moved`) fire like the native
   // broadcast: after the command that caused them has replied. The other native event streams (watcher, embeddings, EventKit)
   // do not exist in the browser: those subscriptions succeed and never fire.
   // Plugin event registrations do the same, so the keyboard and recorder

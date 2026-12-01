@@ -2,17 +2,17 @@
 //! gated on that generation.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use reflect_graph_paths::LocalOnlyFolders;
 use reflect_index_schema::{LOCAL_ONLY_FOLDERS_KEY, PROJECTION_VERSION_KEY};
-use rusqlite::Connection;
-use sea_query::{OnConflict, Query};
+use rusqlite::{Connection, Transaction};
 use serde_json::{Map, Value};
 
 use reflect_types::{
-    AppError, AppResult, ChatConversation, ChatMessageRow, EmbeddedChunk, FileMeta, IndexTouch,
-    IndexedNote, MovedNoteAddress, NoteMoveRequest, ReconcileScan,
+    AppError, AppResult, ChatConversation, ChatMessageRow, EmbeddedChunk, FileMeta, IndexCommit,
+    IndexTouch, IndexedNote, MovedNoteAddress, NoteMoveRequest, ReconcileScan,
 };
 
 use crate::chat_write;
@@ -21,8 +21,6 @@ use crate::connections::{is_corrupt, reset_corrupt};
 use crate::embed_write;
 use crate::query;
 use crate::scan;
-use crate::schema::IndexMeta;
-use crate::sql;
 use crate::visit_write;
 use crate::write;
 
@@ -108,6 +106,9 @@ struct ReaderInner {
 pub struct IndexSession {
     writer: Mutex<WriterInner>,
     reader: Mutex<ReaderInner>,
+    /// The number of index write transactions this session committed, over
+    /// every open and every index file. It only grows.
+    commit_seq: AtomicU64,
 }
 
 impl IndexSession {
@@ -242,6 +243,72 @@ impl IndexSession {
         body(conn, local_only.as_deref()).map(Some)
     }
 
+    /// The commit sequence now. A read takes it before it queries, and a
+    /// write returns it after it commits.
+    pub fn commit_seq(&self) -> u64 {
+        self.commit_seq.load(Ordering::SeqCst)
+    }
+
+    /// Count one committed index write and return the new commit sequence.
+    /// The caller holds the writer lock.
+    fn bump_commit_seq(&self) -> u64 {
+        self.commit_seq.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Run `body` on `conn` in one transaction that counts as one index
+    /// commit. Returns the commit sequence after it.
+    fn commit_on(
+        &self,
+        conn: &mut Connection,
+        body: impl FnOnce(&Transaction) -> AppResult<()>,
+    ) -> AppResult<u64> {
+        let tx = conn.transaction()?;
+        body(&tx)?;
+        tx.commit()?;
+        Ok(self.bump_commit_seq())
+    }
+
+    /// One committed row-move transaction (the rename pipeline's halves, see
+    /// [`move_rows`]). Returns the commit sequence after it.
+    fn move_rows_on(
+        &self,
+        conn: &mut Connection,
+        from: &str,
+        to: &str,
+        address: &MovedNoteAddress,
+        local_only: Option<&LocalOnlyFolders>,
+    ) -> AppResult<u64> {
+        move_rows(conn, from, to, address, local_only)?;
+        Ok(self.bump_commit_seq())
+    }
+
+    /// The rows go back after the disk refused a move ([`compensate_move`]):
+    /// one more index commit. Returns the commit sequence after it.
+    fn compensate_move_on(
+        &self,
+        conn: &mut Connection,
+        request: &NoteMoveRequest,
+        was_private: Option<bool>,
+        local_only: Option<&LocalOnlyFolders>,
+    ) -> AppResult<u64> {
+        compensate_move(conn, request, was_private, local_only)?;
+        Ok(self.bump_commit_seq())
+    }
+
+    /// Run `body` on the writer, with the session's local-only folders, in
+    /// one transaction that counts as one index commit, when `generation` is
+    /// current.
+    fn commit(
+        &self,
+        generation: u64,
+        body: impl FnOnce(&Transaction, Option<&LocalOnlyFolders>) -> AppResult<()>,
+    ) -> AppResult<IndexCommit> {
+        let seq = self.write(generation, |conn, local_only| {
+            self.commit_on(conn, |tx| body(tx, local_only))
+        })?;
+        Ok(IndexCommit { seq })
+    }
+
     fn applied(outcome: AppResult<Option<()>>) -> AppResult<Applied> {
         outcome.map(|committed| match committed {
             Some(()) => Applied::Committed,
@@ -252,32 +319,27 @@ impl IndexSession {
     /// Apply note projections in one transaction. One transaction plus cached
     /// statements keeps a full rebuild cheap; an empty batch commits a no-op
     /// transaction. A note inside a local-only folder is stored private.
-    pub fn apply(&self, generation: u64, notes: &[IndexedNote]) -> AppResult<Applied> {
-        Self::applied(self.write(generation, |conn, local_only| {
-            let tx = conn.transaction()?;
+    pub fn apply(&self, generation: u64, notes: &[IndexedNote]) -> AppResult<IndexCommit> {
+        self.commit(generation, |tx, local_only| {
             for note in notes {
-                write::apply_note(&tx, note, local_only)?;
+                write::apply_note(tx, note, local_only)?;
             }
-            tx.commit()?;
             Ok(())
-        }))
+        })
     }
 
     /// Remove a note (e.g. deleted on disk) from the index. This is the
     /// *genuine deletion* entry point, so embedding rows go too; `apply_note`'s
     /// internal remove must NOT do this (it runs on every upsert and would
     /// destroy the chunk hash-skip).
-    pub fn remove(&self, generation: u64, path: &str) -> AppResult<Applied> {
-        Self::applied(self.write(generation, |conn, _| {
-            // One transaction: a half-removed note (row gone, chunks left)
-            // would let a later note at the same path surface stale chunk text
-            // in semantic search until a re-embed.
-            let tx = conn.transaction()?;
-            write::remove_note(&tx, path)?;
-            embed_write::remove_chunks(&tx, path)?;
-            tx.commit()?;
-            Ok(())
-        }))
+    pub fn remove(&self, generation: u64, path: &str) -> AppResult<IndexCommit> {
+        // One transaction: a half-removed note (row gone, chunks left) would
+        // let a later note at the same path surface stale chunk text in
+        // semantic search until a re-embed.
+        self.commit(generation, |tx, _| {
+            write::remove_note(tx, path)?;
+            embed_write::remove_chunks(tx, path)
+        })
     }
 
     /// Move a note's projection rows **only** (the id-based reconcile, Plan
@@ -290,10 +352,11 @@ impl IndexSession {
         from: &str,
         to: &str,
         address: &MovedNoteAddress,
-    ) -> AppResult<Applied> {
-        Self::applied(self.write(generation, |conn, local_only| {
-            move_rows(conn, from, to, address, local_only)
-        }))
+    ) -> AppResult<IndexCommit> {
+        let seq = self.write(generation, |conn, local_only| {
+            self.move_rows_on(conn, from, to, address, local_only)
+        })?;
+        Ok(IndexCommit { seq })
     }
 
     /// Move a note's rows and then let `rename` move the file (Plan 17): the
@@ -312,7 +375,7 @@ impl IndexSession {
         root: &Path,
         request: &NoteMoveRequest,
         rename: impl FnOnce() -> AppResult<()>,
-    ) -> AppResult<()> {
+    ) -> AppResult<u64> {
         let mut writer = self.lock_writer()?;
         if writer.root.as_deref() != Some(root) {
             return Err(AppError::io(
@@ -323,7 +386,7 @@ impl IndexSession {
         let local_only = local_only.as_deref();
         let conn = writer.conn.as_mut().ok_or_else(AppError::no_graph)?;
         let was_private = write::row_private(conn, &request.from)?;
-        move_rows(
+        let seq = self.move_rows_on(
             conn,
             &request.from,
             &request.to,
@@ -335,7 +398,7 @@ impl IndexSession {
             // privacy flag the forward move may have set. Best-effort: a
             // failed compensation must surface the *original* error, and the
             // reconcile heals any residue by id.
-            if let Err(comp) = compensate_move(conn, request, was_private, local_only) {
+            if let Err(comp) = self.compensate_move_on(conn, request, was_private, local_only) {
                 tracing::error!(
                     ?comp,
                     "rename compensation failed; reconcile will heal by id"
@@ -343,7 +406,7 @@ impl IndexSession {
             }
             return Err(err);
         }
-        Ok(())
+        Ok(seq)
     }
 
     /// Compare the listed notes against the stored rows and return only what
@@ -380,15 +443,13 @@ impl IndexSession {
     /// Re-stamp stored mtimes for notes whose content already matches disk
     /// (the reconcile's hash-match skip). One transaction for the batch; a
     /// path whose row vanished in between updates nothing.
-    pub fn touch(&self, generation: u64, entries: &[IndexTouch]) -> AppResult<Applied> {
-        Self::applied(self.write(generation, |conn, _| {
-            let tx = conn.transaction()?;
+    pub fn touch(&self, generation: u64, entries: &[IndexTouch]) -> AppResult<IndexCommit> {
+        self.commit(generation, |tx, _| {
             for entry in entries {
-                write::touch_note(&tx, &entry.path, entry.mtime)?;
+                write::touch_note(tx, &entry.path, entry.mtime)?;
             }
-            tx.commit()?;
             Ok(())
-        }))
+        })
     }
 
     /// Upsert one `index_meta` key. The table is bookkeeping the TS policy
@@ -404,21 +465,7 @@ impl IndexSession {
                 "index_meta \"{key}\" is written only when the index opens"
             )));
         }
-        Self::applied(self.write(generation, |conn, _| {
-            sql::execute(
-                conn,
-                Query::insert()
-                    .into_table(IndexMeta::Table)
-                    .columns([IndexMeta::Key, IndexMeta::Value])
-                    .values_panic([key.into(), value.into()])
-                    .on_conflict(
-                        OnConflict::column(IndexMeta::Key)
-                            .update_column(IndexMeta::Value)
-                            .to_owned(),
-                    ),
-            )?;
-            Ok(())
-        }))
+        Self::applied(self.write(generation, |conn, _| write::set_meta(conn, key, value)))
     }
 
     /// Wipe all derived tables (the TS layer then re-applies every note). The
@@ -427,18 +474,21 @@ impl IndexSession {
     /// embedding tables for a rebuild that only re-derives rows (see
     /// `write::clear_index`). A corrupt file is reset to an empty index
     /// instead, and the durable tables and the embeddings are lost with it.
-    pub fn clear(&self, generation: u64, keep_embeddings: bool) -> AppResult<Applied> {
+    pub fn clear(&self, generation: u64, keep_embeddings: bool) -> AppResult<IndexCommit> {
         let mut writer = self.lock_writer()?;
         if writer.generation != generation {
-            return Ok(Applied::Stale);
+            return Ok(IndexCommit { seq: None });
         }
         let conn = writer.conn.as_mut().ok_or_else(AppError::no_graph)?;
-        match write::clear_index(conn, keep_embeddings) {
+        let seq = match self.commit_on(conn, |tx| write::clear_index(tx, keep_embeddings)) {
             #[cfg(any(feature = "native", test))]
-            Err(err) if is_corrupt(&err) => Self::reset_corrupt_writer(&mut writer, &err)?,
+            Err(err) if is_corrupt(&err) => {
+                Self::reset_corrupt_writer(&mut writer, &err)?;
+                self.bump_commit_seq()
+            }
             result => result?,
-        }
-        Ok(Applied::Committed)
+        };
+        Ok(IndexCommit { seq: Some(seq) })
     }
 
     /// Empties the corrupt index file of the open session, then records the

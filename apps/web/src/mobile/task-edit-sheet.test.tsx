@@ -6,7 +6,6 @@ import {
 import { page } from 'vitest/browser'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { NoteRow, OpenTask } from '@reflect/core'
-import type { TaskActions } from '@/lib/tasks/use-task-actions.ts'
 import '@/test-utils/locator.ts'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { MobileTaskEditSheet } from './task-edit-sheet.tsx'
@@ -35,22 +34,6 @@ function noteRow(path: string, isPrivate: boolean): NoteRow {
   }
 }
 
-const actions: TaskActions = {
-  complete: noop,
-  toggle: noop,
-  remove: noop,
-  edit: noop,
-  checkboxToggle: noop,
-  insert: () => Promise.resolve(null),
-  insertAfter: () => Promise.resolve(null),
-  editAndToggle: noop,
-  schedule: noop,
-  convertToBullet: noop,
-  editAndConvertToBullet: noop,
-  archive: noop,
-  isPending: false,
-}
-
 async function renderSheet(task: OpenTask) {
   const app = createTestCoreServices({ database: createTestDatabaseService() })
   onTestFinished(() => app.database.close())
@@ -63,7 +46,6 @@ async function renderSheet(task: OpenTask) {
       open
       onOpenChange={noop}
       today="2026-10-04"
-      actions={actions}
       onOpenNote={noop}
     />,
     {

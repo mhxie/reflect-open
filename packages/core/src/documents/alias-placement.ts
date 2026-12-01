@@ -1,12 +1,9 @@
 import { AppError } from '../errors.ts'
-import type { NoteFileService } from '../graph/note-file-service.ts'
-import { patchNote } from '../graph/patch-note.ts'
 import { nextAliases } from '../indexing/rename.ts'
 import { parseNote } from '../markdown/extract.ts'
-import { upsertFrontmatter } from '../markdown/frontmatter.ts'
 import { foldKey } from '../markdown/keys.ts'
-import { frontmatterPatchToYaml, type FrontmatterPatch } from './note-session-frontmatter.ts'
-import type { OpenDocumentsService } from './open-documents-service.ts'
+import type { FrontmatterPatch } from './note-session-frontmatter.ts'
+import type { NoteDocumentService } from './note-document-service.ts'
 
 /**
  * Frontmatter writes for a settled rename (Plan 07b): the renamed note
@@ -14,14 +11,14 @@ import type { OpenDocumentsService } from './open-documents-service.ts'
  * the rewrite missed (or couldn't reach) still resolves to this note, and a
  * declared `title:` moves to the new title before the rewrite.
  *
- * Placement routes through the live session whenever the note is open — in
- * the renaming pane or a *reopened* one (the open-documents service is the
- * one liveness signal). A direct disk write under a reopened dirty buffer
- * would race the buffer's own save. Only when no session can take the patch
- * does it go straight to disk; a loading/clean session reconciles it
+ * Placement is a frontmatter commit (`NoteDocumentService.commitFrontmatter`):
+ * it routes through the live session whenever the note is open — in the
+ * renaming pane or a *reopened* one. A direct disk write under a reopened
+ * dirty buffer would race the buffer's own save. Only when no session can
+ * take the patch does it go to disk; a loading/clean session reconciles it
  * like any external change, and a header-only patch is body-safe even for
- * protected notes. That disk write is checked against the bytes the aliases
- * were computed from, and recomputed over a concurrent change (`patchNote`).
+ * protected notes. That disk write lands only on the text the patch was
+ * computed from, and is computed again over a concurrent change.
  */
 
 /** A settled rename, `from` already known to be a real previous title. */
@@ -30,14 +27,6 @@ export interface SettledRename {
   to: string
   /** The aliases this session's previous rename added (pruned, never user-authored ones). */
   previousAutoAliases: readonly string[]
-}
-
-/**
- * What {@link placeOldTitleAlias} and {@link moveDeclaredTitle} read and write through.
- */
-export interface AliasPlacementDeps {
-  noteFile: NoteFileService
-  openDocuments: OpenDocumentsService
 }
 
 /**
@@ -93,12 +82,12 @@ function addedAliases(current: readonly string[], next: readonly string[]): stri
  * concurrently-gained entries. Throws on failure; the caller owns reporting.
  */
 export async function placeOldTitleAlias(
-  deps: AliasPlacementDeps,
+  noteDocuments: NoteDocumentService,
   path: string,
   rename: SettledRename,
   generation: number,
 ): Promise<string[]> {
-  return (await patchForRename(deps, path, rename, generation, 'alias')).added
+  return (await patchForRename(noteDocuments, path, rename, generation, 'alias')).added
 }
 
 /**
@@ -108,60 +97,40 @@ export async function placeOldTitleAlias(
  * on failure, like {@link placeOldTitleAlias}.
  */
 export async function moveDeclaredTitle(
-  deps: AliasPlacementDeps,
+  noteDocuments: NoteDocumentService,
   path: string,
   rename: SettledRename,
   generation: number,
 ): Promise<boolean> {
-  return (await patchForRename(deps, path, rename, generation, 'title')).changed
+  return (await patchForRename(noteDocuments, path, rename, generation, 'title')).changed
 }
 
+/**
+ * One frontmatter commit of the renamed note. The patch is made from the
+ * text it lands on (the open session's buffer, else the file), so a change
+ * made meanwhile is patched, never overwritten, and the commit resolves once
+ * the patch has persisted: links are rewritten to a moved title next, and
+ * quit-time teardown awaits a placed alias.
+ */
 async function patchForRename(
-  deps: AliasPlacementDeps,
+  noteDocuments: NoteDocumentService,
   path: string,
   rename: SettledRename,
   generation: number,
   part: 'alias' | 'title',
 ): Promise<{ changed: boolean; added: string[] }> {
-  const { noteFile, openDocuments } = deps
-  const owner = openDocuments.sessionFor(path, generation)
-  // A session still loading has no content yet: the disk decides then.
-  const live = owner?.liveContent() ?? null
-  let placed = false
   let change: RenamePatch | null = null
-  if (owner !== null && live !== null) {
-    // Read and patch in the same tick (no await between): atomic against the
-    // session. Through its frontmatter channel — the editor view never
-    // churns. A title waits for its write to land (links are rewritten to it
-    // next); an alias is flushed rather than riding the debounce: a settle is
-    // exactly the moment to persist, and quit-time teardown awaits this.
-    change = renamePatch(path, live, rename, part)
-    if (change === null) {
-      placed = true
-    } else if (part === 'title') {
-      placed = await owner.commitFrontmatter(change.patch)
-    } else {
-      placed = owner.updateFrontmatter(change.patch)
-      if (placed) {
-        await owner.flush()
+  await noteDocuments.commitFrontmatter(
+    path,
+    (source) => {
+      if (source === null) {
+        throw new AppError('notFound', `${path} does not exist`)
       }
-    }
-  }
-  if (!placed) {
-    await patchNote(
-      noteFile,
-      path,
-      (content) => {
-        if (content === null) {
-          throw new AppError('notFound', `${path} does not exist`)
-        }
-        change = renamePatch(path, content, rename, part)
-        return change === null
-          ? null
-          : upsertFrontmatter(content, frontmatterPatchToYaml(change.patch))
-      },
-      generation,
-    )
-  }
-  return { changed: change !== null, added: change?.added ?? [] }
+      change = renamePatch(path, source, rename, part)
+      return change?.patch ?? null
+    },
+    generation,
+  )
+  const made = change as RenamePatch | null
+  return { changed: made !== null, added: made?.added ?? [] }
 }
