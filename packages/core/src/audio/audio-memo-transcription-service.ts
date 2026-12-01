@@ -4,6 +4,7 @@ import {
   decodePartResult,
   encodePartResult,
   groupAudioMemoSessions,
+  showsFailedSegment,
   stitchSessionTranscript,
   type AudioMemoIdentity,
   type AudioMemoPart,
@@ -652,7 +653,7 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
         }
         const note = transcriptionNote(memo, title, body, recordingLinks(session))
         const written = input.forced.has(memo.base)
-          ? await this.#replaceTranscriptionNote(memo, note, input.generation)
+          ? await this.#replaceFailedTranscriptionNote(memo, note, input.generation)
           : await this.#createTranscriptionNote(memo, note, input.generation)
         if (!written) {
           continue
@@ -842,21 +843,28 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
   }
 
   /**
-   * Write the transcription note of a memo the user asked to retry: the new
-   * transcript replaces the note the failed attempt left, through a commit,
-   * which writes only over the text it read. Creates the note when there is
-   * none.
+   * Write the transcription note of a memo the user asked to retry; false
+   * when another note is kept. The new transcript replaces a note that still
+   * shows a failed segment, and is written where there is no note. Any other
+   * note stays byte for byte: it is another device's transcript, or one the
+   * user rewrote. The commit judges the text it is about to write over, so a
+   * note that arrives during the retry is judged too.
    */
-  async #replaceTranscriptionNote(
+  async #replaceFailedTranscriptionNote(
     memo: AudioMemoIdentity,
     note: string,
     generation: number,
   ): Promise<boolean> {
-    await this.#deps.noteDocuments.commitSourceEdit(memo.notePath, () => note, {
-      generation,
-      createIfMissing: true,
-    })
-    return true
+    let replaced = false
+    await this.#deps.noteDocuments.commitSourceEdit(
+      memo.notePath,
+      (source) => {
+        replaced = source === '' || showsFailedSegment(source)
+        return replaced ? note : source
+      },
+      { generation, createIfMissing: true },
+    )
+    return replaced
   }
 
   /**

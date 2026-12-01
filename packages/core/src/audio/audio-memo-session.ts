@@ -201,6 +201,14 @@ export function stitchSessionTranscript(results: AudioMemoPartResult[]): string 
 }
 
 /**
+ * Whether a transcription note still holds a failure line of
+ * {@link stitchSessionTranscript}: a segment in it did not transcribe.
+ */
+export function showsFailedSegment(noteSource: string): boolean {
+  return /^(?:Part \d+ transcription failed|Transcription failed): /m.test(noteSource)
+}
+
+/**
  * What an engine returns for one stored segment.
  */
 export interface SegmentTranscript {

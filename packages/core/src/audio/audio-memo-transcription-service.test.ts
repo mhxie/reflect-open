@@ -997,6 +997,22 @@ describe('AudioMemoTranscriptionService.reconcile with a forced memo', () => {
     expect(await kit.service.listFailed(3)).toEqual([])
   })
 
+  it('keeps a note that shows no failed segment, such as another device’s transcript', async () => {
+    const kit = await createFailedKit()
+    const theirs = '# From the other device\n\nThe whole transcript.\n'
+    kit.noteFile.set(MEMO.notePath, theirs)
+    const noteWrites = kit.noteFile.getWrites(MEMO.notePath).length
+    const dailyWrites = kit.noteFile.getWrites(DAILY).length
+    kit.transcription.setResult('memo transcript')
+
+    const outcome = await kit.reconcile({ forced: new Set([MEMO.base]) })
+
+    expect(outcome).toEqual({ pending: 1, transcribed: 0, rejected: 0, stopped: null })
+    expect(kit.noteFile.files().get(MEMO.notePath)).toBe(theirs)
+    expect(kit.noteFile.getWrites(MEMO.notePath)).toHaveLength(noteWrites)
+    expect(kit.noteFile.getWrites(DAILY)).toHaveLength(dailyWrites)
+  })
+
   it('settles a forced memo as failed again after one failed attempt', async () => {
     const kit = await createFailedKit()
     kit.transcription.setResult(() => Promise.reject(new AppError('network', 'provider down')))
