@@ -1,3 +1,4 @@
+import { noop } from '@ocavue/utils'
 import { timeoutSignal } from '@reflect/utils'
 import type { TargetModel } from '../ai/language-model-service.ts'
 import { skipsReasoning } from '../ai/reasoning.ts'
@@ -239,17 +240,23 @@ export async function writePodcastScript(
   const language = spokenLanguage(content, note.language)
   const sections = note.sections ?? []
   const sdk = await import('@reflect/modules/ai')
+  const abortSignal = timeoutSignal(SCRIPT_TIMEOUT_MS, signal)
   let answer: string
   try {
-    const result = await sdk.generateText({
+    const result = sdk.streamText({
       model: model.model,
-      system: systemPrompt(sections, language),
+      instructions: systemPrompt(sections, language),
       prompt: `Title: ${note.title}\n\nThe note:\n\n${content}`,
       ...(skipsReasoning(model.target) ? { reasoning: 'none' } : {}),
-      abortSignal: timeoutSignal(SCRIPT_TIMEOUT_MS, signal),
+      abortSignal,
       maxRetries: 0,
+      onError: noop,
     })
-    answer = result.text
+    for await (const part of result.stream) {
+      if (part.type === 'error') throw part.error
+    }
+    abortSignal.throwIfAborted()
+    answer = await result.text
   } catch (cause) {
     signal?.throwIfAborted()
     throw classify(cause, sdk)

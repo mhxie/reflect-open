@@ -1,3 +1,4 @@
+import { noop } from '@ocavue/utils'
 import { AppError } from '../errors.ts'
 import { AI_SUMMARY_MAX_CHARS } from '../markdown/ai-summary.ts'
 import type { CloudNoteContent } from '../privacy/privacy-service.ts'
@@ -107,15 +108,21 @@ function classify(
  */
 export async function summarizeNote(request: SummarizeNoteRequest): Promise<string | null> {
   const sdk = await import('@reflect/modules/ai')
+  const abortSignal = AbortSignal.timeout(SUMMARY_TIMEOUT_MS)
   try {
-    const result = await sdk.generateText({
+    const result = sdk.streamText({
       model: request.model.model,
       prompt: summaryPrompt(request.note),
       ...(skipsReasoning(request.model.target) ? { reasoning: 'none' } : {}),
-      abortSignal: AbortSignal.timeout(SUMMARY_TIMEOUT_MS),
+      abortSignal,
       maxRetries: 0,
+      onError: noop,
     })
-    return normalizedNoteSummary(result.text)
+    for await (const part of result.stream) {
+      if (part.type === 'error') throw part.error
+    }
+    abortSignal.throwIfAborted()
+    return normalizedNoteSummary(await result.text)
   } catch (cause) {
     const error = classify(cause, sdk)
     if (error === null) {

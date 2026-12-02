@@ -12,15 +12,16 @@ import { useLocalOnlyFolders } from '@/hooks/use-local-only-folders.ts'
 import { cn } from '@/lib/utils.ts'
 import { hapticImpactLight } from '@/mobile/haptics.ts'
 import { useMobileServices } from '@/mobile/mobile-services.ts'
-import { SwipeActionButton } from '@/mobile/swipe-action-button.tsx'
-import { useRevealedRow } from '@/mobile/revealed-row.ts'
-import { SwipeRow } from '@/mobile/swipe-row.tsx'
+import { SwipeRow, type SwipeAction } from '@/mobile/swipe-row.tsx'
 import { useDateFormat } from '@/providers/settings-provider.tsx'
 
 /**
  * Minimum height (px) of a row with its bottom border: a single-line row.
  */
 export const MOBILE_TASK_ROW_HEIGHT = 49
+
+const NOTE_ICON = <ArrowRight className="size-4" />
+const DELETE_ICON = <Trash2 className="size-4" />
 
 interface MobileTaskRowProps {
   task: OpenTask
@@ -46,7 +47,6 @@ interface MobileTaskRowProps {
   onOpenNote: (notePath: string) => void
   /**
    * Delete the task outright; no confirmation, matching the sheet's Delete.
-   * The row stays as it is until the list removes it.
    */
   onDelete: (task: OpenTask) => void
 }
@@ -77,13 +77,32 @@ export function MobileTaskRow({
   const { haptics } = useMobileServices()
   const dateFormat = useDateFormat()
   const key = task.taskId
-  const { revealed, reveal, close, beginInteraction } = useRevealedRow(revealedRow, key)
   const label = task.text || 'Empty task'
   const readOnly = isLocalOnlyReadOnlyPath(useLocalOnlyFolders(), task.notePath)
   const edit = (): void => (readOnly ? onOpenNote(task.notePath) : onEdit(task))
-  const remove = (): void => {
-    hapticImpactLight(haptics)
-    onDelete(task)
+  const actions: SwipeAction[] = [
+    {
+      icon: NOTE_ICON,
+      label: 'Note',
+      destructive: false,
+      ariaLabel: `Open note: ${label}`,
+      onSelect: () => {
+        hapticImpactLight(haptics)
+        onOpenNote(task.notePath)
+      },
+    },
+  ]
+  if (!readOnly) {
+    actions.push({
+      icon: DELETE_ICON,
+      label: 'Delete',
+      ariaLabel: `Delete: ${label}`,
+      destructive: true,
+      onSelect: () => {
+        hapticImpactLight(haptics)
+        onDelete(task)
+      },
+    })
   }
 
   return (
@@ -92,53 +111,8 @@ export function MobileTaskRow({
       className="border-b border-border"
       style={{ minHeight: MOBILE_TASK_ROW_HEIGHT }}
     >
-      <SwipeRow
-        revealed={revealed}
-        onReveal={reveal}
-        onClose={close}
-        onBeginInteraction={beginInteraction}
-        surfaceClassName="bg-surface-canvas"
-        onFullSwipe={readOnly ? undefined : remove}
-        onFullSwipeArmChange={() => hapticImpactLight(haptics)}
-        fullSwipeClassName="bg-destructive"
-        actions={
-          <>
-            <SwipeActionButton
-              icon={<ArrowRight className="size-4" />}
-              label="Note"
-              ariaLabel={`Open note: ${label}`}
-              className="bg-accent"
-              onClick={() => {
-                hapticImpactLight(haptics)
-                close()
-                onOpenNote(task.notePath)
-              }}
-            />
-            {readOnly ? null : (
-              <SwipeActionButton
-                icon={<Trash2 className="size-4" />}
-                label="Delete"
-                ariaLabel={`Delete: ${label}`}
-                className="bg-destructive"
-                fullSwipe
-                onClick={remove}
-              />
-            )}
-          </>
-        }
-      >
-        <div
-          // One capture handler covers both interactive children: a tap on a
-          // revealed row only closes it (iOS list behavior).
-          onClickCapture={(event) => {
-            if (revealed) {
-              event.preventDefault()
-              event.stopPropagation()
-              close()
-            }
-          }}
-          className="flex items-start"
-        >
+      <SwipeRow openRowKeyStore={revealedRow} rowKey={key} fullSwipe={!readOnly} actions={actions}>
+        <div className="flex items-start">
           <button
             type="button"
             aria-label={task.checked ? `Reopen: ${label}` : `Complete: ${label}`}
@@ -172,12 +146,7 @@ export function MobileTaskRow({
               }
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
-                // Like a tap, a key press on a revealed row only closes it.
-                if (revealed) {
-                  close()
-                } else {
-                  edit()
-                }
+                edit()
               }
             }}
             className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 py-3 pr-4 text-left focus-visible:outline-none"

@@ -4,16 +4,18 @@ members = [
   "apps/cli",
   "apps/tauri",
   "apps/native-host",
-  "crates/frontmatter",
+  "crates/chatgpt",
   "crates/core",
   "crates/embed",
   "crates/ffi",
+  "crates/frontmatter",
   "crates/graph-io",
   "crates/git",
   "crates/graph-paths",
   "crates/index",
   "crates/index-schema",
   "crates/index-wasm",
+  "crates/oauth",
   "crates/types",
   "crates/utils",
   "xtask",
@@ -43,6 +45,8 @@ reflect-graph-paths = { path = "crates/graph-paths" }
 reflect-git = { path = "crates/git" }
 reflect-index = { path = "crates/index", default-features = false }
 reflect-index-schema = { path = "crates/index-schema", default-features = false }
+reflect-oauth = { path = "crates/oauth" }
+reflect-chatgpt = { path = "crates/chatgpt" }
 reflect-types = { path = "crates/types" }
 reflect-utils = { path = "crates/utils" }
 
@@ -59,8 +63,9 @@ dbus-secret-service-keyring-store = "1.0.1"
 dirs = "7.0.0"
 dispatch2 = "0.3.1"
 expect-test = "1.5.1"
-getrandom = "0.4.3"
+form_urlencoded = "1.2.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+getrandom = "0.4.3"
 # Everything is vendored/static: libssh2 and openssl must never link against
 # homebrew dylibs the distributed app won't have (libssh2-sys only consults
 # pkg-config when LIBSSH2_SYS_USE_PKG_CONFIG is set, and vendored-openssl pins
@@ -106,6 +111,7 @@ percent-encoding = "2.3.2"
 proptest = "1.12.0"
 pulldown-cmark = "0.13.6"
 qwen3-asr = { version = "0.2.2", default-features = false }
+rand = "0.10.4"
 realfft = "3.5.0"
 reconcile-text = "0.14.3"
 regex = "1.13.1"
@@ -136,18 +142,18 @@ symphonia = { version = "0.6.1", default-features = false }
 symphonia-adapter-libopus = "0.3.0"
 sqlite-wasm-vec = "0.1.3"
 strum = { version = "0.28.0", features = ["derive"] }
-tauri = "2.12.7"
-tauri-build = "2.7.6"
+tauri = "2.13.0"
+tauri-build = "2.8.0"
 tauri-plugin-deep-link = "2.6.3"
-tauri-plugin-dialog = "2.8.4"
+tauri-plugin-dialog = "2.9.0"
 tauri-plugin-global-shortcut = "2.3.1"
-tauri-plugin-http = "2.9.0"
+tauri-plugin-http = "2.10.0"
 tauri-plugin-log = "2.10.2"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-updater = "2.14.1"
-tauri-plugin-window-state = "2.5.0"
+tauri-plugin-window-state = "2.5.1"
 tempfile = "3.27.0"
 tokenizers = { version = "0.22.2", default-features = false }
 tokio = "1.54.1"
@@ -157,6 +163,7 @@ unicase = "2.9.0"
 unicode-normalization = "0.1.26"
 url = "2.5.8"
 urlpattern = "0.6.0"
+uuid = { version = "1.29.3", features = ["v4"] }
 walkdir = "2.5.0"
 wasm-bindgen = "0.2.130"
 wasm-bindgen-cli-support = "0.2.130"

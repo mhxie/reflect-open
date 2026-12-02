@@ -1005,6 +1005,123 @@ public struct ChatConversation: Codable, Sendable, Equatable {
     }
 }
 
+/// The account a sign-in connected.
+public struct ChatGptAccount: Codable, Sendable, Equatable {
+    public let email: String
+    public let name: String
+    public let planEnabled: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case email = "email"
+        case name = "name"
+        case planEnabled = "planEnabled"
+    }
+
+    public init(email: String, name: String, planEnabled: Bool) {
+        self.email = email
+        self.name = name
+        self.planEnabled = planEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.email = try container.decode(String.self, forKey: .email)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.planEnabled = try container.decode(Bool.self, forKey: .planEnabled)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(email, forKey: .email)
+        try container.encode(name, forKey: .name)
+        try container.encode(planEnabled, forKey: .planEnabled)
+    }
+}
+
+/// One model the account lists.
+public struct ChatGptModel: Codable, Sendable, Equatable {
+    public let id: String
+    public let label: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id = "id"
+        case label = "label"
+    }
+
+    public init(id: String, label: String) {
+        self.id = id
+        self.label = label
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.label = try container.decode(String.self, forKey: .label)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(label, forKey: .label)
+    }
+}
+
+/// A started sign-in: the attempt to finish and the page to open.
+public struct ChatGptSignInStarted: Codable, Sendable, Equatable {
+    public let attemptId: String
+    public let url: String
+
+    private enum CodingKeys: String, CodingKey {
+        case attemptId = "attemptId"
+        case url = "url"
+    }
+
+    public init(attemptId: String, url: String) {
+        self.attemptId = attemptId
+        self.url = url
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.attemptId = try container.decode(String.self, forKey: .attemptId)
+        self.url = try container.decode(String.self, forKey: .url)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(attemptId, forKey: .attemptId)
+        try container.encode(url, forKey: .url)
+    }
+}
+
+/// A valid access token and whether it may use the plan.
+public struct ChatGptToken: Codable, Sendable, Equatable {
+    public let accessToken: String
+    public let planEnabled: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case accessToken = "accessToken"
+        case planEnabled = "planEnabled"
+    }
+
+    public init(accessToken: String, planEnabled: Bool) {
+        self.accessToken = accessToken
+        self.planEnabled = planEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.accessToken = try container.decode(String.self, forKey: .accessToken)
+        self.planEnabled = try container.decode(Bool.self, forKey: .planEnabled)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(accessToken, forKey: .accessToken)
+        try container.encode(planEnabled, forKey: .planEnabled)
+    }
+}
+
 /// One persisted exchange: the user message and everything the assistant did
 /// in response. The JSON columns are opaque strings here — the TS store owns
 /// their shapes and validates them on read.
@@ -1817,19 +1934,22 @@ public struct DialogConfirmArgs: Codable, Sendable, Equatable {
     public let message: String
     public let confirm: String
     public let cancel: String
+    public let destructive: Bool
 
     private enum CodingKeys: String, CodingKey {
         case title = "title"
         case message = "message"
         case confirm = "confirm"
         case cancel = "cancel"
+        case destructive = "destructive"
     }
 
-    public init(title: String, message: String, confirm: String, cancel: String) {
+    public init(title: String, message: String, confirm: String, cancel: String, destructive: Bool) {
         self.title = title
         self.message = message
         self.confirm = confirm
         self.cancel = cancel
+        self.destructive = destructive
     }
 
     public init(from decoder: Decoder) throws {
@@ -1838,6 +1958,7 @@ public struct DialogConfirmArgs: Codable, Sendable, Equatable {
         self.message = try container.decode(String.self, forKey: .message)
         self.confirm = try container.decode(String.self, forKey: .confirm)
         self.cancel = try container.decode(String.self, forKey: .cancel)
+        self.destructive = try container.decode(Bool.self, forKey: .destructive)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1846,6 +1967,7 @@ public struct DialogConfirmArgs: Codable, Sendable, Equatable {
         try container.encode(message, forKey: .message)
         try container.encode(confirm, forKey: .confirm)
         try container.encode(cancel, forKey: .cancel)
+        try container.encode(destructive, forKey: .destructive)
     }
 }
 
@@ -3443,7 +3565,7 @@ extension LocalNoteRead: Codable {
 
 
 /// A confirmation the shell shows before it sends the item's intent: an
-/// action sheet (a popover on iPad) with one destructive button and Cancel.
+/// alert with one destructive button and Cancel.
 public struct MenuConfirm: Codable, Sendable, Equatable {
     public let title: String
     public let message: String?
@@ -3488,12 +3610,12 @@ public struct MenuItemActionData: Codable, Sendable, Equatable {
     public let id: String
     public let title: String
     public let icon: String?
-    public let destructive: Bool?
+    public let destructive: Bool
     public let disabled: Bool?
     public let checked: Bool?
     public let confirm: MenuConfirm?
 
-    public init(id: String, title: String, icon: String?, destructive: Bool?, disabled: Bool?, checked: Bool?, confirm: MenuConfirm?) {
+    public init(id: String, title: String, icon: String?, destructive: Bool, disabled: Bool?, checked: Bool?, confirm: MenuConfirm?) {
         self.id = id
         self.title = title
         self.icon = icon
@@ -3532,7 +3654,7 @@ extension MenuItem: Codable {
             let idValue = try container.decode(String.self, forKey: CodingKeys("id"))
             let titleValue = try container.decode(String.self, forKey: CodingKeys("title"))
             let iconValue = try container.decodeIfPresent(String.self, forKey: CodingKeys("icon"))
-            let destructiveValue = try container.decodeIfPresent(Bool.self, forKey: CodingKeys("destructive"))
+            let destructiveValue = try container.decode(Bool.self, forKey: CodingKeys("destructive"))
             let disabledValue = try container.decodeIfPresent(Bool.self, forKey: CodingKeys("disabled"))
             let checkedValue = try container.decodeIfPresent(Bool.self, forKey: CodingKeys("checked"))
             let confirmValue = try container.decodeIfPresent(MenuConfirm.self, forKey: CodingKeys("confirm"))
@@ -3554,7 +3676,7 @@ extension MenuItem: Codable {
             try container.encode(data.id, forKey: CodingKeys("id"))
             try container.encode(data.title, forKey: CodingKeys("title"))
             try container.encodeIfPresent(data.icon, forKey: CodingKeys("icon"))
-            try container.encodeIfPresent(data.destructive, forKey: CodingKeys("destructive"))
+            try container.encode(data.destructive, forKey: CodingKeys("destructive"))
             try container.encodeIfPresent(data.disabled, forKey: CodingKeys("disabled"))
             try container.encodeIfPresent(data.checked, forKey: CodingKeys("checked"))
             try container.encodeIfPresent(data.confirm, forKey: CodingKeys("confirm"))
@@ -6126,4 +6248,5 @@ public enum ShellCommandName: String, Sendable {
     case iapGetProductStatus = "plugin:iap|get_product_status"
     case hostLog = "host.log"
     case hostOpenUrl = "host.open_url"
+    case hostShareLogs = "host.share_logs"
 }

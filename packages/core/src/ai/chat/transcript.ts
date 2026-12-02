@@ -187,15 +187,34 @@ export function userMessage(text: string, attachments: readonly ChatAttachment[]
  * enforce, and invite the model to answer a question the transcript shows
  * as failed.
  *
- * This is everything the turns hold; `ChatEngineService.streamTurn` then
- * leaves out, for a cloud model, each exchange that used a note that is
- * private now (`./chat-privacy-service`).
+ * Reasoning parts are dropped: providers need them only between tool calls
+ * of the same turn, and encrypted reasoning from one OpenAI account cannot
+ * be read by another when a conversation moves between BYOK and a ChatGPT
+ * plan.
+ *
+ * `ChatEngineService.streamTurn` also leaves out, for a cloud model, each
+ * exchange that used a note that is private now (`./chat-privacy-service`).
  */
 export function buildHistory(turns: readonly ChatTurn[]): ModelMessage[] {
   return turns
     .filter((turn) => turn.responseMessages.length > 0)
     .flatMap((turn): ModelMessage[] => [
       userMessage(turn.userText, turn.attachments),
-      ...turn.responseMessages,
+      ...turn.responseMessages.flatMap(withoutReasoning),
     ])
+}
+
+/**
+ * The message without its reasoning parts, or nothing when only reasoning
+ * was left.
+ */
+function withoutReasoning(message: ModelMessage): ModelMessage[] {
+  if (message.role !== 'assistant' || typeof message.content === 'string') {
+    return [message]
+  }
+  const content = message.content.filter((part) => part.type !== 'reasoning')
+  if (content.length === message.content.length) {
+    return [message]
+  }
+  return content.length === 0 ? [] : [{ ...message, content }]
 }

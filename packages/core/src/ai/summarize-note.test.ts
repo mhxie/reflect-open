@@ -1,6 +1,6 @@
 import { APICallError, type LanguageModel } from '@reflect/modules/ai'
 import { MockLanguageModelV4 } from '@reflect/modules/ai/test'
-import type { LanguageModelV4CallOptions, LanguageModelV4Usage } from '@ai-sdk/provider'
+import type { LanguageModelV4CallOptions } from '@ai-sdk/provider'
 import { describe, expect, it } from 'vitest'
 import { NO_LOCAL_ONLY_FOLDERS } from '../graph/local-only.ts'
 import { cloudSafeNoteContent } from '../privacy/privacy-service.ts'
@@ -11,14 +11,13 @@ import {
   type VerifiedOnDeviceTarget,
 } from '../privacy/on-device.ts'
 import type { HostedAiProviderConfig, OnDeviceServerKind } from '../settings/schema.ts'
-import { createTestLanguageModelService, createTestOnDeviceModelService } from '../testing/ai.ts'
+import {
+  createTestLanguageModelService,
+  createTestModelTextStream,
+  createTestOnDeviceModelService,
+} from '../testing/ai.ts'
 import type { TargetModel } from './language-model-service.ts'
 import { normalizedNoteSummary, summarizeNote } from './summarize-note.ts'
-
-const USAGE: LanguageModelV4Usage = {
-  inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
-  outputTokens: { total: 1, text: 1, reasoning: undefined },
-}
 
 const CONFIG: HostedAiProviderConfig = {
   id: 'cfg-anthropic',
@@ -68,21 +67,16 @@ function note(content: string): ReturnType<typeof cloudSafeNoteContent> {
 
 function answering(text: string, calls: LanguageModelV4CallOptions[] = []): MockLanguageModelV4 {
   return new MockLanguageModelV4({
-    doGenerate: (options) => {
+    doStream: (options) => {
       calls.push(options)
-      return Promise.resolve({
-        content: [{ type: 'text', text }],
-        finishReason: { unified: 'stop' as const, raw: undefined },
-        usage: USAGE,
-        warnings: [],
-      })
+      return Promise.resolve(createTestModelTextStream(text))
     },
   })
 }
 
 function throwing(error: unknown): MockLanguageModelV4 {
   return new MockLanguageModelV4({
-    doGenerate: () => {
+    doStream: () => {
       return Promise.try(() => {
         throw error
       })

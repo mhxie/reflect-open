@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import {
   aiProvider,
   cloudSummaryConfig,
+  providerModels,
   resolveOnDeviceTarget,
   sameSummariesModel,
   smallModelConfig,
@@ -99,8 +100,7 @@ export function CloudSummaryModelPicker(): ReactElement {
         {selected === null ? null : (
           <ModelCombobox
             value={selected.model}
-            provider={selected.provider}
-            models={aiProvider(selected.provider).models}
+            models={providerModels(selected)}
             onChange={(modelId) => chooseCloud({ configId: selected.id, modelId })}
             ariaLabel="Summary model"
           />

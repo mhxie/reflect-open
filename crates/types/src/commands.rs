@@ -55,6 +55,12 @@ macro_rules! commands {
                 capture_oembed_fetch(url: String).await -> String,
                 link_preview_fetch_html(url: String).await -> LinkPreviewHtml,
                 link_preview_fetch_icon(url: String).await -> String,
+                chatgpt_sign_in_start(config_id: String, force_consent: bool, redirect: Option<String>).await -> ChatGptSignInStarted,
+                chatgpt_sign_in_finish(attempt_id: String).await -> ChatGptAccount,
+                chatgpt_sign_in_cancel(attempt_id: String) infallible -> (),
+                chatgpt_access_token(config_id: String, rejected: Option<String>).await -> ChatGptToken,
+                chatgpt_models(config_id: String).await -> Vec<ChatGptModel>,
+                chatgpt_remove(config_id: String).await -> (),
                 embed_status() -> EmbedStatus,
                 embed_ensure().await -> EmbedStatus,
                 embed_unload() -> (),
@@ -177,6 +183,7 @@ macro_rules! commands {
                 windows::close_note_windows() -> (),
                 windows::reveal_main_window() -> (),
                 devtools::toggle_devtools() -> (),
+                logging::reveal_logs() -> (),
                 calendar::calendar_authorization_status() -> CalendarAuthorizationStatus,
                 calendar::calendar_request_access() -> bool,
                 calendar::calendar_list_calendars() -> Vec<CalendarInfo>,
@@ -205,6 +212,7 @@ macro_rules! commands {
                 "plugin:iap|get_product_status" => iap_get_product_status(IapProductArgs) -> IapProductStatus,
                 "host.log" => host_log(HostLogArgs) -> (),
                 "host.open_url" => host_open_url(HostOpenUrlArgs) -> (),
+                "host.share_logs" => host_share_logs(NoArgs) -> (),
             }
         }
     };

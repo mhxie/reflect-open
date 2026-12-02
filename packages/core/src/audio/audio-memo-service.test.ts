@@ -203,6 +203,7 @@ async function setup(options?: SetupOptions) {
     localTranscription,
     transcriptEnrichment: createTranscriptEnrichmentService({
       languageModel: createTestLanguageModelService(),
+      logger,
     }),
     aiProviderConfig: createAiProviderConfigService({
       settings,

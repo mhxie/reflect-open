@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MockLanguageModelV4 } from '@reflect/modules/ai/test'
-import type { LanguageModelV4CallOptions, LanguageModelV4Usage } from '@ai-sdk/provider'
+import type { LanguageModelV4CallOptions } from '@ai-sdk/provider'
 import { aiKeySecretName, createAiCredentialService } from '../ai/ai-credential-service.ts'
 import { createAiProviderConfigService } from '../ai/ai-provider-config-service.ts'
 import type { AiProvidersState } from '../ai/provider-config.ts'
@@ -26,6 +26,7 @@ import {
   createTestIndexLifecycleService,
   createTestLanguageModelService,
   createTestLoggerService,
+  createTestModelTextStream,
   createTestNoteFileService,
   createTestNoteSession,
   createTestNoteSessionService,
@@ -43,11 +44,6 @@ import {
   type ReconcileNoteSummariesOutcome,
 } from './note-summary-service.ts'
 import { sleep, noop, returnTrue } from '@ocavue/utils'
-
-const USAGE: LanguageModelV4Usage = {
-  inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
-  outputTokens: { total: 1, text: 1, reasoning: undefined },
-}
 
 const LOCAL: OpenAiCompatibleProviderConfig = {
   id: 'local',
@@ -111,15 +107,10 @@ async function setup(options: SetupOptions = {}) {
   const calls: LanguageModelV4CallOptions[] = []
   const languageModel = createTestLanguageModelService((config) => {
     return new MockLanguageModelV4({
-      doGenerate: (callOptions) => {
+      doStream: (callOptions) => {
         calls.push(callOptions)
         const engine = 'onDevice' in config && config.onDevice !== undefined ? 'on-device' : 'cloud'
-        return Promise.resolve({
-          content: [{ type: 'text', text: `Summary from ${engine}.` }],
-          finishReason: { unified: 'stop' as const, raw: undefined },
-          usage: USAGE,
-          warnings: [],
-        })
+        return Promise.resolve(createTestModelTextStream(`Summary from ${engine}.`))
       },
     })
   })

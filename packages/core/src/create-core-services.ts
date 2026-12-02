@@ -45,6 +45,10 @@ import {
 } from './ai/on-device-model-service.ts'
 import { createChatEngineService, type ChatEngineService } from './ai/chat/chat-engine-service.ts'
 import {
+  createChatGptAuthService,
+  type ChatGptAuthService,
+} from './ai/chatgpt/chatgpt-auth-service.ts'
+import {
   createChatGraphContextService,
   type ChatGraphContextService,
 } from './ai/chat/chat-graph-context-service.ts'
@@ -252,6 +256,7 @@ import {
   type MobileStorageService,
 } from './ipc/mobile-storage-service.ts'
 import { createHapticsService, type HapticsService } from './ipc/haptics-service.ts'
+import { createDiagnosticsService, type DiagnosticsService } from './ipc/diagnostics-service.ts'
 import { createNetworkService, type NetworkService } from './ipc/network-service.ts'
 import { createScreenService } from './ipc/screen-service.ts'
 import { createWebAuthService, type WebAuthService } from './ipc/web-auth-service.ts'
@@ -530,6 +535,14 @@ export interface CoreServices {
    */
   readonly aiProviderConfig: AiProviderConfigService
   /**
+   * Signs in with ChatGPT and keeps each ChatGPT entry's tokens valid.
+   */
+  readonly chatGptAuth: ChatGptAuthService
+  /**
+   * The system web sign-in session.
+   */
+  readonly webAuth: WebAuthService
+  /**
    * The models running on this Mac: the check before private content reaches one, and the Ollama install.
    */
   readonly onDeviceModels: OnDeviceModelService
@@ -585,6 +598,10 @@ export interface CoreServices {
    * The mapping from email identities to `#person` notes.
    */
   readonly personNotes: PersonNoteService
+  /**
+   * The app's diagnostic data for support.
+   */
+  readonly diagnostics: DiagnosticsService
   /**
    * The wiki browser's reads: entries, language copies, indexes, and the trust report file.
    */
@@ -712,6 +729,7 @@ export const coreServiceFactories = {
   appStoreEnvironment: createAppStoreEnvironmentService,
   installClock: createInstallClockService,
   haptics: createHapticsService,
+  diagnostics: createDiagnosticsService,
   nativeAction: createNativeActionService,
   paywall: createPaywallService,
   mobileAudioMemo: createMobileAudioMemoService,
@@ -735,6 +753,7 @@ export const coreServiceFactories = {
   onDeviceModels: createOnDeviceModelService,
   languageModel: createLanguageModelService,
   aiProviderConfig: createAiProviderConfigService,
+  chatGptAuth: createChatGptAuthService,
   noteLinkResolver: createNoteLinkResolverService,
   knowledgeLevels: createKnowledgeLevelService,
   noteCreation: createNoteCreationService,
@@ -1084,10 +1103,12 @@ export function composeCoreServices(
   const onDeviceHttp = create.onDeviceHttp({ ipc, id })
   const onDeviceModels = create.onDeviceModels({ onDeviceHttp })
   const aiKeyValidation = create.aiKeyValidation({ http: adapters.http, onDeviceHttp })
+  const chatGptAuth = create.chatGptAuth({ ipc, settings, id, activity, logger })
   const languageModel = create.languageModel({
     http: adapters.http,
     onDeviceHttp,
     sdk: createLazyAiSdkLoader(),
+    chatGptAuth,
   })
   const aiProviderConfig = create.aiProviderConfig({
     settings,
@@ -1129,7 +1150,7 @@ export function composeCoreServices(
   const captureInbox = create.captureInbox({ ipc })
   const nativeActivity = create.nativeActivity({ ipc })
   const webFetch = create.webFetch({ ipc })
-  const pageDescriber = create.pageDescriber({ languageModel })
+  const pageDescriber = create.pageDescriber({ languageModel, logger })
   const reconcilers = create.reconcilers({ activity })
   const assetPrivacy = create.assetPrivacy({
     noteFile,
@@ -1137,7 +1158,7 @@ export function composeCoreServices(
     assetReferences: createAssetReferences({ database, xArchive }),
     graphSession: lateGraphSession,
   })
-  const assetDescriber = create.assetDescriber({ languageModel })
+  const assetDescriber = create.assetDescriber({ languageModel, logger })
   const backlinkTarget = create.backlinkTarget({
     noteCreation,
     noteFile,
@@ -1245,7 +1266,7 @@ export function composeCoreServices(
   })
   const transcription = create.transcription({ http: adapters.http })
   const localTranscription = create.localTranscription({ ipc, logger })
-  const transcriptEnrichment = create.transcriptEnrichment({ languageModel })
+  const transcriptEnrichment = create.transcriptEnrichment({ languageModel, logger })
   const meetings = create.meetings({
     noteFile,
     noteDocuments,
@@ -1545,6 +1566,8 @@ export function composeCoreServices(
     }),
     aiPrompts: create.aiPrompts({ settings, id }),
     aiProviderConfig,
+    chatGptAuth,
+    webAuth,
     onDeviceModels,
     localTranscription,
     selectionTransform: create.selectionTransform({
@@ -1631,6 +1654,7 @@ export function composeCoreServices(
     personNotes,
     suggestions,
     retrieval,
+    diagnostics: create.diagnostics({ ipc, platform }),
     wiki: create.wiki({ ipc, database, noteFile, graphSession }),
     searchEval: create.searchEval({ ipc, retrieval, embeddingRuntime, nativeActivity, clock }),
     mobile,

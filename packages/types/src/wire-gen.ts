@@ -298,6 +298,32 @@ export type ChatConversation = {
   updatedMs: number
 }
 
+/**  The account a sign-in connected. */
+export type ChatGptAccount = {
+  email: string
+  name: string
+  /**  Whether the user granted plan use (`chatgpt.tokens.use.direct`). */
+  planEnabled: boolean
+}
+
+/**  One model the account lists. */
+export type ChatGptModel = {
+  id: string
+  label: string
+}
+
+/**  A started sign-in: the attempt to finish and the page to open. */
+export type ChatGptSignInStarted = {
+  attemptId: string
+  url: string
+}
+
+/**  A valid access token and whether it may use the plan. */
+export type ChatGptToken = {
+  accessToken: string
+  planEnabled: boolean
+}
+
 /**
  *  One persisted exchange: the user message and everything the assistant did
  *  in response. The JSON columns are opaque strings here — the TS store owns
@@ -687,6 +713,45 @@ export type Commands = {
       url: string
     }
     result: string
+  }
+  chatgpt_sign_in_start: {
+    args: {
+      configId: string
+      forceConsent: boolean
+      redirect: string | null
+    }
+    result: ChatGptSignInStarted
+  }
+  chatgpt_sign_in_finish: {
+    args: {
+      attemptId: string
+    }
+    result: ChatGptAccount
+  }
+  chatgpt_sign_in_cancel: {
+    args: {
+      attemptId: string
+    }
+    result: null
+  }
+  chatgpt_access_token: {
+    args: {
+      configId: string
+      rejected: string | null
+    }
+    result: ChatGptToken
+  }
+  chatgpt_models: {
+    args: {
+      configId: string
+    }
+    result: ChatGptModel[]
+  }
+  chatgpt_remove: {
+    args: {
+      configId: string
+    }
+    result: null
   }
   embed_status: {
     args: Record<string, never>
@@ -1430,6 +1495,10 @@ export type Commands = {
     args: Record<string, never>
     result: null
   }
+  reveal_logs: {
+    args: Record<string, never>
+    result: null
+  }
   calendar_authorization_status: {
     args: Record<string, never>
     result: CalendarAuthorizationStatus
@@ -1538,6 +1607,10 @@ export type Commands = {
     args: HostOpenUrlArgs
     result: null
   }
+  'host.share_logs': {
+    args: NoArgs
+    result: null
+  }
 }
 
 /**  Result of a commit attempt. `committed: false` means the tree was clean. */
@@ -1612,10 +1685,12 @@ export type DailyNoteRow = {
 export type DialogConfirmArgs = {
   title: string
   message: string
-  /**  The label of the default button. */
+  /**  The label of the confirm button. */
   confirm: string
   /**  The label of the cancel button. */
   cancel: string
+  /**  The confirm button is red and is not the default. */
+  destructive: boolean
 }
 
 /**  One of this device's entries a pull moved out of a path it wrote. */
@@ -2218,7 +2293,7 @@ export type LocalNoteRead =
 
 /**
  *  A confirmation the shell shows before it sends the item's intent: an
- *  action sheet (a popover on iPad) with one destructive button and Cancel.
+ *  alert with one destructive button and Cancel.
  */
 export type MenuConfirm = {
   title: string
@@ -2239,7 +2314,7 @@ export type MenuItem =
       title: string
       /**  An SF Symbol name. */
       icon?: string | null | undefined
-      destructive?: boolean | null | undefined
+      destructive: boolean
       disabled?: boolean | null | undefined
       /**  Shows a checkmark. */
       checked?: boolean | null | undefined

@@ -1,12 +1,18 @@
 import type { MaybePromise } from '@reflect/utils'
 import type { LanguageModel } from '@reflect/modules/ai'
-import { MockLanguageModelV3 } from '@reflect/modules/ai/test'
+import { convertArrayToReadableStream, MockLanguageModelV3 } from '@reflect/modules/ai/test'
+import type { LanguageModelV3FinishReason, LanguageModelV3StreamPart } from '@ai-sdk/provider'
 import type {
   AiKeyValidationService,
   ApiKeyValidation,
   ApiKeyValidationInput,
 } from '../ai/ai-key-validation-service.ts'
-import type { LanguageModelService, TargetModel } from '../ai/language-model-service.ts'
+import type {
+  LanguageModelService,
+  LanguageModelServiceDeps,
+  TargetModel,
+} from '../ai/language-model-service.ts'
+import type { ChatGptEntryStatus } from '../ai/chatgpt/chatgpt-auth-service.ts'
 import type { AssetDescriberService, DescribeAssetRequest } from '../ai/asset-describer-service.ts'
 import type {
   DescribePageRequest,
@@ -56,6 +62,74 @@ import type { Unlisten } from '../unlisten.ts'
 import { createTestIdService } from './id.ts'
 import { createTestIpcBridgeService, type TestIpcBridgeService } from './ipc.ts'
 import { createTestLoggerService } from './logger.ts'
+
+/**
+ * The ChatGPT token source of a language model service: hands out
+ * `accessToken` (a rejected token gets `refreshedToken`) and records
+ * each reported status.
+ */
+export function createTestChatGptAuth(
+  accessToken = 'chatgpt-token',
+  refreshedToken = 'chatgpt-token-2',
+): LanguageModelServiceDeps['chatGptAuth'] & {
+  readonly reported: Array<[configId: string, status: ChatGptEntryStatus]>
+} {
+  const reported: Array<[string, ChatGptEntryStatus]> = []
+  return {
+    reported,
+    accessToken: (_configId, options) => {
+      return Promise.resolve(options?.rejected === undefined ? accessToken : refreshedToken)
+    },
+    reportStatus: (configId, status) => {
+      reported.push([configId, status])
+    },
+  }
+}
+
+type StreamBoundary = Extract<LanguageModelV3StreamPart, { type: 'stream-start' | 'finish' }>
+type StreamTextPart = Extract<
+  LanguageModelV3StreamPart,
+  { type: 'text-start' | 'text-delta' | 'text-end' }
+>
+
+/**
+ * A `doStream` result that emits `parts`, then finishes with `finishReason`.
+ */
+export function createTestModelStream<TPart extends LanguageModelV3StreamPart>(
+  parts: TPart[],
+  finishReason: LanguageModelV3FinishReason['unified'],
+): { stream: ReadableStream<StreamBoundary | TPart> } {
+  return {
+    stream: convertArrayToReadableStream<StreamBoundary | TPart>([
+      { type: 'stream-start', warnings: [] },
+      ...parts,
+      {
+        type: 'finish',
+        finishReason: { unified: finishReason, raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 1, text: 1, reasoning: undefined },
+        },
+      },
+    ]),
+  }
+}
+
+/**
+ * A `doStream` result that answers `text` using parts shared by V3 and V4.
+ */
+export function createTestModelTextStream(text: string): {
+  stream: ReadableStream<StreamBoundary | StreamTextPart>
+} {
+  return createTestModelStream<StreamTextPart>(
+    [
+      { type: 'text-start', id: 'text-1' },
+      { type: 'text-delta', id: 'text-1', delta: text },
+      { type: 'text-end', id: 'text-1' },
+    ],
+    'stop',
+  )
+}
 
 /**
  * A model, or a function that answers each `create` call.

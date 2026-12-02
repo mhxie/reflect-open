@@ -24,7 +24,8 @@ interface UseAiProvidersValue {
    */
   addProvider: (draft: NewAiProvider) => Promise<void>
   /**
-   * Delete the key from the keychain, then drop the settings entry.
+   * Delete the key from the keychain, then drop the settings entry. A ChatGPT
+   * entry signs out first.
    */
   removeProvider: (id: string) => Promise<void>
   /**
@@ -56,14 +57,19 @@ function selectProviders(state: AiProvidersState): AiProviderConfig[] {
  * The configured-AI-providers surface (Plan 10), over the `AiProviderConfigService`.
  */
 export function useAiProviders(): UseAiProvidersValue {
-  const { aiProviderConfig: service } = useCoreServices()
+  const { aiProviderConfig: service, chatGptAuth } = useCoreServices()
   const providers = useSelector(service, selectProviders)
   const defaultProvider = useSelector(service, defaultAiProvider)
   return {
     providers,
     defaultProvider,
     addProvider: (draft) => service.add(draft),
-    removeProvider: (id) => service.remove(id),
+    removeProvider: async (id) => {
+      if (providers.find((entry) => entry.id === id)?.provider === 'chatgpt') {
+        await chatGptAuth.remove(id)
+      }
+      await service.remove(id)
+    },
     makeDefault: (id) => service.makeDefault(id),
     setDefaultModel: (id, model) => service.setDefaultModel(id, model),
     setOnDevice: (id, attest, server) => service.setOnDevice(id, attest, server),

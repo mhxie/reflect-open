@@ -1,4 +1,4 @@
-import { generateText } from '@reflect/modules/ai'
+import { streamText, type LanguageModel } from '@reflect/modules/ai'
 import { describe, expect, it } from 'vitest'
 import { cloudTarget, resolveOnDeviceTarget } from '../privacy/on-device.ts'
 import type {
@@ -14,6 +14,7 @@ import {
 } from './anthropic-headers.ts'
 import { APP_REVIEW_STUB_KEY, DEMO_REPLY_TEXT } from './app-review-demo.ts'
 import { createLanguageModelService, createLazyAiSdkLoader } from './language-model-service.ts'
+import { createTestChatGptAuth } from '../testing/index.ts'
 
 /**
  * The real service over `fetchFn` for cloud calls and `onDevice` for this Mac.
@@ -23,6 +24,7 @@ function service(fetchFn: typeof fetch, onDevice: TestOnDeviceHttpService) {
     http: { fetch: fetchFn },
     onDeviceHttp: onDevice,
     sdk: createLazyAiSdkLoader(),
+    chatGptAuth: createTestChatGptAuth(),
   })
 }
 
@@ -86,153 +88,143 @@ const ON_DEVICE_CONFIG: OpenAiCompatibleProviderConfig = {
   keyHint: '',
 }
 
-/** An OpenAI-compatible chat completion answering "ok". */
-function chatCompletion(model: string): string {
-  return JSON.stringify({
-    id: 'chatcmpl_local',
-    object: 'chat.completion',
-    created: 0,
-    model,
-    choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
-    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-  })
+function eventStreamChunks(events: readonly object[]): string[] {
+  return [...events.map((event) => JSON.stringify(event)), '[DONE]'].map(
+    (data) => `data: ${data}\n\n`,
+  )
 }
 
-function recordingAnthropicFetch(calls: RecordedCall[]): typeof fetch {
+/**
+ * A fetch that records each request and answers it with `events` as a
+ * server-sent event stream.
+ */
+function recordingFetch(calls: RecordedCall[], events: readonly object[]): typeof fetch {
   return (input, init) => {
     calls.push({
       url: String(input),
       headers: new Headers(init?.headers),
       body: typeof init?.body === 'string' ? init.body : null,
     })
+    const body = eventStreamChunks(events).join('')
     return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          id: 'msg_123',
-          type: 'message',
-          role: 'assistant',
-          model: ANTHROPIC_CONFIG.model,
-          content: [{ type: 'text', text: 'ok' }],
-          stop_reason: 'end_turn',
-          stop_sequence: null,
-          usage: { input_tokens: 1, output_tokens: 1 },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
+      new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
     )
   }
 }
 
-function recordingOpenAiFetch(calls: RecordedCall[]): typeof fetch {
-  return (input, init) => {
-    calls.push({
-      url: String(input),
-      headers: new Headers(init?.headers),
-      body: typeof init?.body === 'string' ? init.body : null,
-    })
-    return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          id: 'resp_123',
-          created_at: 0,
-          model: OPENAI_CONFIG.model,
-          output: [
-            {
-              type: 'message',
-              role: 'assistant',
-              id: 'msg_123',
-              content: [{ type: 'output_text', text: 'ok', annotations: [] }],
-            },
-          ],
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    )
-  }
+const ANTHROPIC_EVENTS = [
+  {
+    type: 'message_start',
+    message: {
+      id: 'msg_123',
+      type: 'message',
+      role: 'assistant',
+      model: ANTHROPIC_CONFIG.model,
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
+  },
+  { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+  { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+  { type: 'content_block_stop', index: 0 },
+  {
+    type: 'message_delta',
+    delta: { stop_reason: 'end_turn', stop_sequence: null },
+    usage: { output_tokens: 1 },
+  },
+  { type: 'message_stop' },
+]
+
+const OPENAI_RESPONSES_EVENTS = [
+  {
+    type: 'response.created',
+    response: { id: 'resp_123', created_at: 0, model: OPENAI_CONFIG.model },
+  },
+  {
+    type: 'response.output_item.added',
+    output_index: 0,
+    item: { type: 'message', id: 'msg_123' },
+  },
+  {
+    type: 'response.output_text.delta',
+    item_id: 'msg_123',
+    output_index: 0,
+    content_index: 0,
+    delta: 'ok',
+  },
+  {
+    type: 'response.output_item.done',
+    output_index: 0,
+    item: { type: 'message', id: 'msg_123' },
+  },
+  {
+    type: 'response.completed',
+    response: { usage: { input_tokens: 1, output_tokens: 1 } },
+  },
+]
+
+function chatCompletionEvents(model: string) {
+  return [
+    {
+      id: 'chatcmpl_123',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model,
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: null }],
+    },
+    {
+      id: 'chatcmpl_123',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model,
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    },
+  ]
 }
 
-function recordingOpenRouterFetch(calls: RecordedCall[]): typeof fetch {
-  return (input, init) => {
-    calls.push({
-      url: String(input),
-      headers: new Headers(init?.headers),
-      body: typeof init?.body === 'string' ? init.body : null,
-    })
-    return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          id: 'chatcmpl_123',
-          object: 'chat.completion',
-          created: 0,
-          model: OPENROUTER_CONFIG.model,
-          choices: [
-            {
-              index: 0,
-              message: { role: 'assistant', content: 'ok' },
-              finish_reason: 'stop',
-            },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    )
-  }
-}
-
-function recordingOpenAICompatibleFetch(calls: RecordedCall[]): typeof fetch {
-  return (input, init) => {
-    calls.push({
-      url: String(input),
-      headers: new Headers(init?.headers),
-      body: typeof init?.body === 'string' ? init.body : null,
-    })
-    return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          id: 'chatcmpl_local',
-          object: 'chat.completion',
-          created: 0,
-          model: OPENAI_COMPATIBLE_CONFIG.model,
-          choices: [
-            {
-              index: 0,
-              message: { role: 'assistant', content: 'ok' },
-              finish_reason: 'stop',
-            },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    )
-  }
+/**
+ * Streams one prompt through `model` and returns the answer text.
+ */
+async function answerText(model: LanguageModel): Promise<string> {
+  return await streamText({ model, prompt: 'hello', maxRetries: 0 }).text
 }
 
 describe('LanguageModelService', () => {
   it('routes a GPT-5.6 model through OpenAI Responses', async () => {
     const calls: RecordedCall[] = []
 
-    await generateText({
-      model: await languageModel(OPENAI_CONFIG, 'sk-test', recordingOpenAiFetch(calls)),
-      prompt: 'hello',
-      maxRetries: 0,
-    })
+    await expect(
+      answerText(
+        await languageModel(
+          OPENAI_CONFIG,
+          'sk-test',
+          recordingFetch(calls, OPENAI_RESPONSES_EVENTS),
+        ),
+      ),
+    ).resolves.toBe('ok')
 
     expect(calls).toHaveLength(1)
     expect(calls[0]!.url).toBe('https://api.openai.com/v1/responses')
     expect(calls[0]!.headers.get('Authorization')).toBe('Bearer sk-test')
     expect(calls[0]!.body).toContain('"model":"gpt-5.6-terra"')
+    expect(JSON.parse(calls[0]!.body!)).toMatchObject({ store: false })
   })
 
   it('routes Claude Sonnet 5 through Anthropic Messages with direct-browser access', async () => {
     const calls: RecordedCall[] = []
 
-    await generateText({
-      model: await languageModel(ANTHROPIC_CONFIG, 'sk-ant-test', recordingAnthropicFetch(calls)),
-      prompt: 'hello',
-      maxRetries: 0,
-    })
+    await expect(
+      answerText(
+        await languageModel(
+          ANTHROPIC_CONFIG,
+          'sk-ant-test',
+          recordingFetch(calls, ANTHROPIC_EVENTS),
+        ),
+      ),
+    ).resolves.toBe('ok')
 
     expect(calls).toHaveLength(1)
     expect(calls[0]!.url).toBe('https://api.anthropic.com/v1/messages')
@@ -246,15 +238,15 @@ describe('LanguageModelService', () => {
   it('routes OpenRouter through its OpenAI-compatible chat endpoint', async () => {
     const calls: RecordedCall[] = []
 
-    await generateText({
-      model: await languageModel(
-        OPENROUTER_CONFIG,
-        'sk-or-v1-test',
-        recordingOpenRouterFetch(calls),
+    await expect(
+      answerText(
+        await languageModel(
+          OPENROUTER_CONFIG,
+          'sk-or-v1-test',
+          recordingFetch(calls, chatCompletionEvents(OPENROUTER_CONFIG.model)),
+        ),
       ),
-      prompt: 'hello',
-      maxRetries: 0,
-    })
+    ).resolves.toBe('ok')
 
     expect(calls).toHaveLength(1)
     expect(calls[0]!.url).toBe('https://openrouter.ai/api/v1/chat/completions')
@@ -266,15 +258,15 @@ describe('LanguageModelService', () => {
   it('routes custom OpenAI-compatible providers through their configured endpoint', async () => {
     const calls: RecordedCall[] = []
 
-    await generateText({
-      model: await languageModel(
-        OPENAI_COMPATIBLE_CONFIG,
-        '',
-        recordingOpenAICompatibleFetch(calls),
+    await expect(
+      answerText(
+        await languageModel(
+          OPENAI_COMPATIBLE_CONFIG,
+          '',
+          recordingFetch(calls, chatCompletionEvents(OPENAI_COMPATIBLE_CONFIG.model)),
+        ),
       ),
-      prompt: 'hello',
-      maxRetries: 0,
-    })
+    ).resolves.toBe('ok')
 
     expect(calls).toHaveLength(1)
     expect(calls[0]!.url).toBe('http://192.168.1.5:1234/v1/chat/completions')
@@ -283,18 +275,13 @@ describe('LanguageModelService', () => {
 
   it('sends an endpoint on this Mac through the on-device transport, never the caller fetch', async () => {
     const server = createTestOnDeviceHttpService(() => ({
-      headers: [['content-type', 'application/json']],
-      chunks: [chatCompletion(ON_DEVICE_CONFIG.model)],
+      headers: [['content-type', 'text/event-stream']],
+      chunks: eventStreamChunks(chatCompletionEvents(ON_DEVICE_CONFIG.model)),
     }))
     const caller = createTestHttpService()
 
-    const result = await generateText({
-      model: await service(caller.fetchFn, server).create(ON_DEVICE_CONFIG, 'local-key'),
-      prompt: 'hello',
-      maxRetries: 0,
-    })
-
-    expect(result.text).toBe('ok')
+    const model = await service(caller.fetchFn, server).create(ON_DEVICE_CONFIG, 'local-key')
+    await expect(answerText(model)).resolves.toBe('ok')
     expect(caller.requests()).toEqual([])
     expect(server.requests()).toHaveLength(1)
     expect(server.requests()[0]).toMatchObject({
@@ -323,20 +310,17 @@ describe('LanguageModelService', () => {
       })
     }
 
-    const result = await generateText({
-      model: await languageModel(OPENAI_CONFIG, APP_REVIEW_STUB_KEY, throwingFetch),
-      prompt: 'hello',
-      maxRetries: 0,
-    })
-    expect(result.text).toBe(DEMO_REPLY_TEXT)
+    await expect(
+      answerText(await languageModel(OPENAI_CONFIG, APP_REVIEW_STUB_KEY, throwingFetch)),
+    ).resolves.toBe(DEMO_REPLY_TEXT)
   })
 })
 
 describe('createFor', () => {
   it('builds an on-device target over the loopback transport, never the cloud fetch', async () => {
     const server = createTestOnDeviceHttpService(() => ({
-      headers: [['content-type', 'application/json']],
-      chunks: [chatCompletion(ON_DEVICE_CONFIG.model)],
+      headers: [['content-type', 'text/event-stream']],
+      chunks: eventStreamChunks(chatCompletionEvents(ON_DEVICE_CONFIG.model)),
     }))
     const target = resolveOnDeviceTarget({
       ...ON_DEVICE_CONFIG,
@@ -345,11 +329,10 @@ describe('createFor', () => {
     const cloud = createTestHttpService()
 
     const bound = await service(cloud.fetchFn, server).createFor(target, '')
-    const result = await generateText({ model: bound.model, prompt: 'hello', maxRetries: 0 })
+    await expect(answerText(bound.model)).resolves.toBe('ok')
 
     expect(bound.target).toBe(target)
     expect(Object.isFrozen(bound)).toBe(true)
-    expect(result.text).toBe('ok')
     expect(cloud.requests()).toEqual([])
     expect(server.requests().map((request) => request.url)).toEqual([
       'http://localhost:1234/v1/chat/completions',
@@ -361,11 +344,9 @@ describe('createFor', () => {
     const target = cloudTarget(OPENROUTER_CONFIG)
     const server = createTestOnDeviceHttpService()
 
-    const bound = await service(recordingOpenRouterFetch(calls), server).createFor(
-      target,
-      'sk-or-v1-test',
-    )
-    await generateText({ model: bound.model, prompt: 'hello', maxRetries: 0 })
+    const fetch = recordingFetch(calls, chatCompletionEvents(OPENROUTER_CONFIG.model))
+    const bound = await service(fetch, server).createFor(target, 'sk-or-v1-test')
+    await expect(answerText(bound.model)).resolves.toBe('ok')
 
     expect(bound.target.kind).toBe('cloud')
     expect(calls.map((call) => call.url)).toEqual(['https://openrouter.ai/api/v1/chat/completions'])
@@ -385,6 +366,7 @@ describe('create with the App Review demo key', () => {
         google: unexpected,
         openaiCompatible: unexpected,
       },
+      chatGptAuth: createTestChatGptAuth(),
     })
 
     const model = await languageModels.create(ANTHROPIC_CONFIG, APP_REVIEW_STUB_KEY)

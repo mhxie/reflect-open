@@ -34,6 +34,7 @@ import { queryKeys } from '@/lib/query-client.ts'
 import { AddAiProviderDrawer } from '@/mobile/add-ai-provider-drawer.tsx'
 import { AiPromptDrawer } from '@/mobile/ai-prompt-drawer.tsx'
 import { AiProviderActionsDrawer } from '@/mobile/ai-provider-actions-drawer.tsx'
+import { ConnectChatGptDrawer } from '@/mobile/connect-chatgpt-drawer.tsx'
 import { ConnectGithubDrawer } from '@/mobile/connect-github-drawer.tsx'
 import { ConnectGitHostDrawer } from '@/mobile/connect-git-host-drawer.tsx'
 import { ConnectRepositoryDrawer } from '@/mobile/connect-repository-drawer.tsx'
@@ -179,9 +180,11 @@ const THEME_OPTIONS: readonly SettingsMenuOption<ThemePreference>[] = [
 
 function aiProviderValue(provider: AiProviderConfig, defaultProviderId: string | null): string {
   const credential =
-    aiProviderRequiresApiKey(provider.provider) || provider.keyHint !== ''
-      ? `·····${provider.keyHint}`
-      : 'No API key'
+    provider.provider === 'chatgpt'
+      ? provider.accountLabel
+      : aiProviderRequiresApiKey(provider.provider) || provider.keyHint !== ''
+        ? `·····${provider.keyHint}`
+        : 'No API key'
   return provider.id === defaultProviderId ? `${credential} · Default` : credential
 }
 
@@ -234,7 +237,7 @@ export function MobileSettings(): ReactElement {
   const isIos = platform === 'ios'
   const subscriptionControls = useSubscriptionControls()
   const { opener, review } = useAppServices()
-  const { githubAuth, platform: platformService, noteList, logger } = useCoreServices()
+  const { githubAuth, platform: platformService, noteList, logger, diagnostics } = useCoreServices()
   const theme = useThemeSetting()
   const editorTextSize = useEditorTextSize()
   const selectedDateFormat = useDateFormat()
@@ -265,6 +268,7 @@ export function MobileSettings(): ReactElement {
   const githubConnected = useGithubConnected()
   const disconnectAction = useAsyncAction()
   const signOutAction = useAsyncAction()
+  const shareLogsAction = useAsyncAction()
   const [signInOpen, setSignInOpen] = useState(false)
   // Which connect sheet is open: the host choice, or one host's own flow.
   // `remoteUrl` prefills the host form for a remote that is already set.
@@ -279,6 +283,12 @@ export function MobileSettings(): ReactElement {
   const { providers, defaultProvider, addProvider, removeProvider, makeDefault, setDefaultModel } =
     useAiProviders()
   const [addProviderOpen, setAddProviderOpen] = useState(false)
+  const [chatGptTarget, setChatGptTarget] = useState<{
+    configId: string | null
+    forceConsent: boolean
+  } | null>(null)
+  // The last sign-in target, so the exit animation keeps its content.
+  const shownChatGptTarget = useFrozen(chatGptTarget === null, chatGptTarget)
   const [systemPromptOpen, setSystemPromptOpen] = useState(false)
   const [trustReportOpen, setTrustReportOpen] = useState(false)
   const [transcriptionPromptOpen, setTranscriptionPromptOpen] = useState(false)
@@ -477,7 +487,7 @@ export function MobileSettings(): ReactElement {
 
           <SettingsGroup
             header="AI"
-            footer="Keys stay in this device’s keychain and are never synced."
+            footer="Keys and ChatGPT sign-ins stay in this device’s keychain and are never synced."
           >
             {providers.map((provider) => (
               <SettingsNavRow
@@ -487,6 +497,12 @@ export function MobileSettings(): ReactElement {
                 onPress={() => setManagedProvider(provider)}
               />
             ))}
+            {providers.some((provider) => provider.provider === 'chatgpt') ? null : (
+              <SettingsActionRow
+                label="Use your ChatGPT plan"
+                onPress={() => setChatGptTarget({ configId: null, forceConsent: false })}
+              />
+            )}
             <SettingsActionRow label="Add AI provider" onPress={() => setAddProviderOpen(true)} />
             <SettingsNavRow
               label="System prompt"
@@ -636,7 +652,7 @@ export function MobileSettings(): ReactElement {
             </SettingsGroup>
           ) : null}
 
-          <SettingsGroup header="Feedback">
+          <SettingsGroup header="Feedback" footer={shareLogsAction.error}>
             {isIos ? <SettingsActionRow label="Rate Reflect" onPress={review.writeReview} /> : null}
             <SettingsActionRow
               label="Join the Discord community"
@@ -647,6 +663,13 @@ export function MobileSettings(): ReactElement {
               onPress={() => review.sendFeedback('github')}
             />
             <SettingsActionRow label="Email support" onPress={() => review.sendFeedback('email')} />
+            {isIos ? (
+              <SettingsActionRow
+                label="Share logs"
+                pending={shareLogsAction.pending}
+                onPress={() => void shareLogsAction.run(() => diagnostics.shareLogs())}
+              />
+            ) : null}
           </SettingsGroup>
 
           <SettingsGroup header="About">
@@ -739,6 +762,20 @@ export function MobileSettings(): ReactElement {
         onMakeDefault={makeDefault}
         onSetDefaultModel={setDefaultModel}
         onRemove={removeProvider}
+        onReconnect={(configId, forceConsent) => {
+          setManagedProvider(null)
+          setChatGptTarget({ configId, forceConsent })
+        }}
+      />
+      <ConnectChatGptDrawer
+        configId={shownChatGptTarget?.configId ?? null}
+        forceConsent={shownChatGptTarget?.forceConsent ?? false}
+        open={chatGptTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setChatGptTarget(null)
+          }
+        }}
       />
       <TextSettingDrawer
         title="Trust report"

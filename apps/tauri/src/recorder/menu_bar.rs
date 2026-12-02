@@ -70,8 +70,7 @@ impl MenuBar {
             ],
         )?;
         let tray = TrayIconBuilder::with_id(TRAY_ID)
-            .icon(idle_icon())
-            .icon_as_template(true)
+            .icon_templated(idle_icon())
             .tooltip("Reflect: click to record, right-click for more")
             .menu(&menu)
             .show_menu_on_left_click(false)
@@ -110,13 +109,11 @@ impl MenuBar {
             .map(|shown| shown.recording_seconds.is_some());
         let recording = display.recording_seconds.is_some();
         if was_recording != Some(recording) {
-            let (icon, template) = if recording {
-                (recording_icon(), false)
+            let _ = if recording {
+                self.tray.set_icon(Some(recording_icon()))
             } else {
-                (idle_icon(), true)
+                self.tray.set_icon_templated(Some(idle_icon()))
             };
-            let _ = self.tray.set_icon(Some(icon));
-            let _ = self.tray.set_icon_as_template(template);
             let _ = self.toggle.set_text(if recording {
                 "Stop Recording"
             } else {

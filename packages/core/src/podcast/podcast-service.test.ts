@@ -2,7 +2,7 @@ import { noop } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { MaybePromise } from '@reflect/utils'
 import { MockLanguageModelV4 } from '@reflect/modules/ai/test'
-import type { LanguageModelV4CallOptions, LanguageModelV4Usage } from '@ai-sdk/provider'
+import type { LanguageModelV4CallOptions } from '@ai-sdk/provider'
 import { createAiCredentialService } from '../ai/ai-credential-service.ts'
 import { createAiProviderConfigService } from '../ai/ai-provider-config-service.ts'
 import { AppError } from '../errors.ts'
@@ -17,6 +17,7 @@ import {
   createTestIpcBridgeService,
   createTestLanguageModelService,
   createTestLoggerService,
+  createTestModelTextStream,
   createTestNoteFileService,
   createTestOnDeviceModelService,
   createTestPlatformService,
@@ -30,11 +31,6 @@ import {
   type PodcastState,
 } from './podcast-service.ts'
 import { joinWav, parseWav, pcmSeconds } from './wav.ts'
-
-const USAGE: LanguageModelV4Usage = {
-  inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
-  outputTokens: { total: 1, text: 1, reasoning: undefined },
-}
 
 const OLLAMA = 'http://localhost:11434/v1'
 
@@ -193,14 +189,9 @@ async function setup(options: SetupOptions = {}) {
   let script = SCRIPT
   const languageModel = createTestLanguageModelService(() => {
     return new MockLanguageModelV4({
-      doGenerate: (callOptions) => {
+      doStream: (callOptions) => {
         prompts.push(callOptions)
-        return Promise.resolve({
-          content: [{ type: 'text', text: script }],
-          finishReason: { unified: 'stop' as const, raw: undefined },
-          usage: USAGE,
-          warnings: [],
-        })
+        return Promise.resolve(createTestModelTextStream(script))
       },
     })
   })

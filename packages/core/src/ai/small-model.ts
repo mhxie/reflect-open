@@ -29,6 +29,10 @@ export function smallModelConfig(config: AiProviderConfig): AiProviderConfig | n
       return null
     case 'openai-compatible':
       return config
+    case 'chatgpt':
+      return config.models.some((model) => model.id === OPENAI_SMALL_MODEL)
+        ? { ...config, model: OPENAI_SMALL_MODEL }
+        : config
   }
 }
 

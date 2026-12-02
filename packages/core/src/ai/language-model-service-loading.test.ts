@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest'
 import type { AiProviderConfig } from '../settings/schema.ts'
-import { createTestHttpService, createTestOnDeviceHttpService } from '../testing/index.ts'
+import {
+  createTestChatGptAuth,
+  createTestHttpService,
+  createTestOnDeviceHttpService,
+} from '../testing/index.ts'
 import { APP_REVIEW_STUB_KEY } from './app-review-demo.ts'
 import {
   createLanguageModelService,
@@ -31,7 +35,12 @@ it('loads no SDK for demo mode, then only each selected implementation', async (
   }
   const http = createTestHttpService()
   const onDeviceHttp = createTestOnDeviceHttpService()
-  const languageModel = createLanguageModelService({ http, onDeviceHttp, sdk })
+  const languageModel = createLanguageModelService({
+    http,
+    onDeviceHttp,
+    sdk,
+    chatGptAuth: createTestChatGptAuth(),
+  })
   const config: AiProviderConfig = {
     id: 'cfg',
     provider: 'openai',

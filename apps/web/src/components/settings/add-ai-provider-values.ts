@@ -1,8 +1,8 @@
-import type { AiProviderId, OnDeviceServerKind } from '@reflect/core'
+import type { ApiKeyAiProviderId, OnDeviceServerKind } from '@reflect/core'
 
 /** The add-provider form's fields, which `AddAiProviderLocalFields` reads too. */
 export interface AddAiProviderValues {
-  provider: AiProviderId
+  provider: ApiKeyAiProviderId
   model: string
   baseUrl: string
   apiKey: string

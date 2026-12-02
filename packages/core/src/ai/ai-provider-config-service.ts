@@ -5,7 +5,7 @@ import type { Unlisten } from '../unlisten.ts'
 import { isHttpBaseUrl, normalizeOpenAICompatibleBaseUrl } from '../lib/http-url.ts'
 import type {
   AiProviderConfig,
-  AiProviderId,
+  ApiKeyAiProviderId,
   ChatModelSelection,
   OnDeviceServerKind,
 } from '../settings/schema.ts'
@@ -37,7 +37,7 @@ import { isDeepEqual } from '@ocavue/utils'
  * What the add-provider dialog collects; the key goes to the keychain only.
  */
 export interface NewAiProvider {
-  provider: AiProviderId
+  provider: ApiKeyAiProviderId
   model: string
   baseUrl?: string | undefined
   apiKey: string

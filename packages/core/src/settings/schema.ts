@@ -586,11 +586,20 @@ export const aiProviderIdSchema = z.enum([
   'google',
   'openrouter',
   'openai-compatible',
+  'chatgpt',
 ])
 
 export type AiProviderId = z.infer<typeof aiProviderIdSchema>
 
-export type HostedAiProviderId = Exclude<AiProviderId, 'openai-compatible'>
+/**
+ * The providers a user adds with an API key form (every provider except a ChatGPT plan).
+ */
+export type ApiKeyAiProviderId = Exclude<AiProviderId, 'chatgpt'>
+
+/**
+ * The providers whose entries hold a hosted-service API key.
+ */
+export type HostedAiProviderId = Exclude<AiProviderId, 'openai-compatible' | 'chatgpt'>
 
 export const openAiCompatibleBaseUrlSchema = z
   .string()
@@ -670,17 +679,42 @@ const openAiCompatibleProviderConfigSchema = aiProviderConfigBaseSchema.extend({
 
 export type OpenAiCompatibleProviderConfig = z.infer<typeof openAiCompatibleProviderConfigSchema>
 
+/**
+ * A model a ChatGPT plan entry can use, as the account's model list names it.
+ */
+export const chatGptModelSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+})
+
+export type ChatGptModel = z.infer<typeof chatGptModelSchema>
+
+/**
+ * An entry that uses the user's ChatGPT plan. Its tokens live in the keychain
+ * (owned by the Rust core); `keyHint` stays empty. `accountLabel` is the
+ * account's email or name, for display only. `models` is the account's model
+ * list from the last successful fetch.
+ */
+const chatGptProviderConfigSchema = aiProviderConfigBaseSchema.extend({
+  provider: z.literal('chatgpt'),
+  accountLabel: z.string().catch(''),
+  models: z.array(chatGptModelSchema).catch([]),
+})
+
+export type ChatGptProviderConfig = z.infer<typeof chatGptProviderConfigSchema>
+
 export const aiProviderConfigSchema = z.discriminatedUnion('provider', [
   openAiProviderConfigSchema,
   anthropicProviderConfigSchema,
   googleProviderConfigSchema,
   openRouterProviderConfigSchema,
   openAiCompatibleProviderConfigSchema,
+  chatGptProviderConfigSchema,
 ])
 
 export type AiProviderConfig = z.infer<typeof aiProviderConfigSchema>
 
-export type HostedAiProviderConfig = Exclude<AiProviderConfig, { provider: 'openai-compatible' }>
+export type HostedAiProviderConfig = Extract<AiProviderConfig, { provider: HostedAiProviderId }>
 
 /**
  * The Ollama model that reads a note's podcast script aloud, by name. `null`
@@ -762,6 +796,11 @@ export function normalizeChatSystemPrompt(value: string): string {
  * context window on its own.
  */
 export const chatSystemPromptSchema = z.string().catch('').transform(normalizeChatSystemPrompt)
+
+/**
+ * Whether this device already showed the "You're using your ChatGPT plan" notice.
+ */
+export const chatGptPlanNoticeShownSchema = z.boolean().catch(false)
 
 /**
  * The configured AI providers. Resilience is per entry, not per list: a
@@ -910,6 +949,7 @@ const settingsObjectSchema = z.looseObject({
   chatModelSelection: chatModelSelectionSchema,
   chatSystemPrompt: chatSystemPromptSchema,
   aiPrompts: aiPromptsSchema,
+  chatgptPlanNoticeShown: chatGptPlanNoticeShownSchema,
 })
 
 export const settingsSchema = z.preprocess(upgradeLegacySettings, settingsObjectSchema)

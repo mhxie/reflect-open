@@ -1,5 +1,6 @@
 import type { UserContent } from '@reflect/modules/ai'
 import { AppError } from '../errors.ts'
+import type { LoggerService } from '../ports/logger-service.ts'
 import type { VerifiedOnDeviceTarget } from '../privacy/on-device.ts'
 import type { AiProviderConfig } from '../settings/schema.ts'
 import type { LanguageModelService, TargetModel } from './language-model-service.ts'
@@ -123,6 +124,7 @@ function describePrompt(kind: AssetKind, filename: string): string {
 
 export interface AssetDescriberServiceDeps {
   readonly languageModel: LanguageModelService
+  readonly logger: LoggerService
 }
 
 /**
@@ -167,7 +169,7 @@ class AssetDescriberServiceImpl implements AssetDescriberService {
       })
     }
     try {
-      const result = await sdk.generateText({
+      const result = sdk.streamText({
         model:
           request.localModel?.model ??
           (await this.#deps.languageModel.create(request.config, request.apiKey)),
@@ -177,8 +179,14 @@ class AssetDescriberServiceImpl implements AssetDescriberService {
           : {}),
         abortSignal: AbortSignal.timeout(DESCRIBE_TIMEOUT_MS),
         maxRetries: 0,
+        onError: ({ error }) => {
+          this.#deps.logger.warn('asset describer stream failed:', error)
+        },
       })
-      return result.text.trim()
+      for await (const part of result.stream) {
+        if (part.type === 'error') throw part.error
+      }
+      return (await result.text).trim()
     } catch (cause) {
       throw classify(cause, sdk)
     }
