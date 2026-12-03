@@ -26,6 +26,7 @@ minimumReleaseAgeExclude:
   - '@post-embed/*'
   - '@prosemirror-adapter/*'
   - prosemirror-flat-list
+  - prosemirror-safari-ime-span@1.0.4
 
 patchedDependencies:
   mdast-util-gfm-autolink-literal@2.0.1: patches/mdast-util-gfm-autolink-literal@2.0.1.patch
@@ -41,6 +42,6 @@ patchedDependencies:
 # master) from tarballs vendored by
 # apps/tauri/scripts/vendor-meowdown.mjs; rerun it after changing the fork.
 overrides:
-  '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz
-  '@meowdown/core': file:vendor/meowdown/meowdown-core-0.85.1-7b73802bab36.tgz
-  '@meowdown/react': file:vendor/meowdown/meowdown-react-0.85.2-7b73802bab36.tgz
+  '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz
+  '@meowdown/core': file:vendor/meowdown/meowdown-core-0.85.2-fd1d45fffc10.tgz
+  '@meowdown/react': file:vendor/meowdown/meowdown-react-0.85.4-fd1d45fffc10.tgz

@@ -6,9 +6,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz
-  '@meowdown/core': file:vendor/meowdown/meowdown-core-0.85.1-7b73802bab36.tgz
-  '@meowdown/react': file:vendor/meowdown/meowdown-react-0.85.2-7b73802bab36.tgz
+  '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz
+  '@meowdown/core': file:vendor/meowdown/meowdown-core-0.85.2-fd1d45fffc10.tgz
+  '@meowdown/react': file:vendor/meowdown/meowdown-react-0.85.4-fd1d45fffc10.tgz
 
 patchedDependencies:
   mdast-util-gfm-autolink-literal@2.0.1: 1fd87652bc23282c7da331ac55c7aeabaf443ec44cc29811ca31a38f471671d2
@@ -174,14 +174,14 @@ importers:
         specifier: ^13.15.1
         version: 13.15.1(react@19.3.1)
       '@meowdown/core':
-        specifier: file:../../vendor/meowdown/meowdown-core-0.85.1-7b73802bab36.tgz
-        version: file:vendor/meowdown/meowdown-core-0.85.1-7b73802bab36.tgz(@lezer/common@1.5.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(supports-color@7.2.0)(typescript@6.0.3)
+        specifier: file:../../vendor/meowdown/meowdown-core-0.85.2-fd1d45fffc10.tgz
+        version: file:vendor/meowdown/meowdown-core-0.85.2-fd1d45fffc10.tgz(@lezer/common@1.5.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(supports-color@7.2.0)(typescript@6.0.3)
       '@meowdown/markdown':
-        specifier: file:../../vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz
-        version: file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz(typescript@6.0.3)
+        specifier: file:../../vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz
+        version: file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz(typescript@6.0.3)
       '@meowdown/react':
-        specifier: file:../../vendor/meowdown/meowdown-react-0.85.2-7b73802bab36.tgz
-        version: file:vendor/meowdown/meowdown-react-0.85.2-7b73802bab36.tgz(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(@types/react@19.3.3)(date-fns@4.4.0)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(react-dom@19.3.1)(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)
+        specifier: file:../../vendor/meowdown/meowdown-react-0.85.4-fd1d45fffc10.tgz
+        version: file:vendor/meowdown/meowdown-react-0.85.4-fd1d45fffc10.tgz(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(@types/react@19.3.3)(date-fns@4.4.0)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(react-dom@19.3.1)(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)
       '@ocavue/utils':
         specifier: ^1.13.0
         version: 1.13.0
@@ -380,8 +380,8 @@ importers:
   packages/core:
     dependencies:
       '@meowdown/markdown':
-        specifier: file:../../vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz
-        version: file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz(typescript@6.0.3)
+        specifier: file:../../vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz
+        version: file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz(typescript@6.0.3)
       '@ocavue/utils':
         specifier: ^1.13.0
         version: 1.13.0
@@ -1407,20 +1407,20 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@meowdown/core@file:vendor/meowdown/meowdown-core-0.85.1-7b73802bab36.tgz':
-    resolution: {integrity: sha512-A+mikVBNZeITEEY/WIEP9Y4LHGq9ZOBqxSHDhU7LI6ZpqplUv3tFSUceQsK4X4l0wcTAqcU6cCCdE1QjEASgbg==, tarball: file:vendor/meowdown/meowdown-core-0.85.1-7b73802bab36.tgz}
-    version: 0.85.1
+  '@meowdown/core@file:vendor/meowdown/meowdown-core-0.85.2-fd1d45fffc10.tgz':
+    resolution: {integrity: sha512-1wiavA8Pl/UYX0xxJI/Jf3BG8OkOuv2nsaIEzF4mwPYriP/tVE+tuQmvkd4HL9a1k17CQo6JrkoZ9DDhZPBTKw==, tarball: file:vendor/meowdown/meowdown-core-0.85.2-fd1d45fffc10.tgz}
+    version: 0.85.2
 
   '@meowdown/embed@0.3.3':
     resolution: {integrity: sha512-F3vUu4fqLgoSB1NpJQnaQ6/cVPW9y/wLahrJEcRpxdEpz/eZnE04UCYQ29G2zF2CB6uuOI+GukY6AG5BGnWEiA==}
 
-  '@meowdown/markdown@file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz':
-    resolution: {integrity: sha512-vGrcwICtpvLvn5zsr7IO6ZJgnB2+wydbY53H/fucyug4u3yMfduGDV75jBj69+97UkE9qBo7cr+kDq+8Z3Y5dg==, tarball: file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz}
+  '@meowdown/markdown@file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz':
+    resolution: {integrity: sha512-vGrcwICtpvLvn5zsr7IO6ZJgnB2+wydbY53H/fucyug4u3yMfduGDV75jBj69+97UkE9qBo7cr+kDq+8Z3Y5dg==, tarball: file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz}
     version: 0.78.0
 
-  '@meowdown/react@file:vendor/meowdown/meowdown-react-0.85.2-7b73802bab36.tgz':
-    resolution: {integrity: sha512-946qPO3WNr9YjN2poOKRTnyAENUEnBAEsGaYrTxcHG73VhkbklfFuudcC7Q9Q/EuqNZi8LyzlnXYEjgj8KAXuQ==, tarball: file:vendor/meowdown/meowdown-react-0.85.2-7b73802bab36.tgz}
-    version: 0.85.2
+  '@meowdown/react@file:vendor/meowdown/meowdown-react-0.85.4-fd1d45fffc10.tgz':
+    resolution: {integrity: sha512-ASJ2vJM6cpijMy8SgPQWSVIpfUlsEXB8NdBm6Aq31Rv33a+Y/13qHWc1p8bxuxBSGtxRqPnIomoqXcgf9kc2UQ==, tarball: file:vendor/meowdown/meowdown-react-0.85.4-fd1d45fffc10.tgz}
+    version: 0.85.4
     peerDependencies:
       react: ^19.3.0
       react-dom: ^19.3.0
@@ -5417,6 +5417,9 @@ packages:
   prosemirror-safari-ime-span@1.0.2:
     resolution: {integrity: sha512-QJqD8s1zE/CuK56kDsUhndh5hiHh/gFnAuPOA9ytva2s85/ZEt2tNWeALTJN48DtWghSKOmiBsvVn2OlnJ5H2w==}
 
+  prosemirror-safari-ime-span@1.0.4:
+    resolution: {integrity: sha512-QGHptPzrFCkDsXZ51vTbK4YXqrm7iNjtV6oo62QrQBkXlDk/rIrN9IykKX2GBoN0YbqTyD5NTCPOLdVZf3hO/g==}
+
   prosemirror-search@1.1.1:
     resolution: {integrity: sha512-1dbxbF1YYlP9mYJnFbfdOb9+RTdFHeZ/GwgEyHD4jg9szA8EVitMCnfXUBYLmFun500FMZBkRvcV0gp5BpLw4Q==}
 
@@ -7652,14 +7655,14 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@meowdown/core@file:vendor/meowdown/meowdown-core-0.85.1-7b73802bab36.tgz(@lezer/common@1.5.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(supports-color@7.2.0)(typescript@6.0.3)':
+  '@meowdown/core@file:vendor/meowdown/meowdown-core-0.85.2-fd1d45fffc10.tgz(@lezer/common@1.5.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/language-data': 6.5.2
       '@floating-ui/dom': 1.8.0
       '@lezer/highlight': 1.2.5
       '@meowdown/embed': 0.3.3(typescript@6.0.3)
-      '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz(typescript@6.0.3)
+      '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz(typescript@6.0.3)
       '@ocavue/utils': 1.13.0
       '@post-embed/exporter': 0.5.0(typescript@6.0.3)
       '@post-embed/schema': 0.5.2(typescript@6.0.3)
@@ -7676,6 +7679,7 @@ snapshots:
       prosemirror-enter-rules: 0.1.6
       prosemirror-flat-list: 0.7.4
       prosemirror-highlight: 0.16.0(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)
+      prosemirror-safari-ime-span: 1.0.4
       rehype-remark: 10.0.1
       remark-gfm: 4.0.1(supports-color@7.2.0)
       remark-stringify: 11.0.0
@@ -7710,7 +7714,7 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@meowdown/markdown@file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz(typescript@6.0.3)':
+  '@meowdown/markdown@file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz(typescript@6.0.3)':
     dependencies:
       '@lezer/common': 1.5.5
       '@lezer/markdown': 1.8.1
@@ -7720,12 +7724,12 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@meowdown/react@file:vendor/meowdown/meowdown-react-0.85.2-7b73802bab36.tgz(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(@types/react@19.3.3)(date-fns@4.4.0)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(react-dom@19.3.1)(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)':
+  '@meowdown/react@file:vendor/meowdown/meowdown-react-0.85.4-fd1d45fffc10.tgz(@lezer/common@1.5.5)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(@types/react@19.3.3)(date-fns@4.4.0)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(react-dom@19.3.1)(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1)(react@19.3.1)
-      '@meowdown/core': file:vendor/meowdown/meowdown-core-0.85.1-7b73802bab36.tgz(@lezer/common@1.5.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(supports-color@7.2.0)(typescript@6.0.3)
+      '@meowdown/core': file:vendor/meowdown/meowdown-core-0.85.2-fd1d45fffc10.tgz(@lezer/common@1.5.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)(prosemirror-view@1.42.9)(supports-color@7.2.0)(typescript@6.0.3)
       '@meowdown/embed': 0.3.3(typescript@6.0.3)
-      '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-7b73802bab36.tgz(typescript@6.0.3)
+      '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-fd1d45fffc10.tgz(typescript@6.0.3)
       '@ocavue/utils': 1.13.0
       '@post-embed/types': 0.5.0
       '@prosekit/core': 0.13.6(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.5)
@@ -11804,6 +11808,11 @@ snapshots:
       orderedmap: 2.1.1
 
   prosemirror-safari-ime-span@1.0.2:
+    dependencies:
+      prosemirror-state: 1.4.4
+      prosemirror-view: 1.42.9
+
+  prosemirror-safari-ime-span@1.0.4:
     dependencies:
       prosemirror-state: 1.4.4
       prosemirror-view: 1.42.9
