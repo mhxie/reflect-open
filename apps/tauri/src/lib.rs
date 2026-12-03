@@ -400,7 +400,7 @@ pub fn run() {
                 if code.is_none() && !windows.is_empty() {
                     api.prevent_exit();
                     quit.arm(windows);
-                    let _ = app.emit("app:quit-requested", ());
+                    let _ = app.emit(quit::QUIT_REQUESTED_EVENT, ());
                 }
             }
             // A recording in progress keeps a valid file across a quit and
@@ -415,8 +415,8 @@ pub fn run() {
                 // quit flush ran) can no longer confirm — settle its label or
                 // the surviving windows' quit would hang forever.
                 let quit = app.state::<quit::QuitState>();
-                if quit.settle(label) {
-                    app.exit(0);
+                if let Some(conclusion) = quit.settle(label) {
+                    quit::conclude(app, conclusion);
                 }
                 // Note windows adopt the main window's graph session and
                 // degrade silently without it (no indexing, sync, or rename

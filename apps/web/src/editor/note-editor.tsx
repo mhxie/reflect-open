@@ -42,6 +42,8 @@ import {
   type EditorHandle,
   type NoteEmbedRenderer,
   type PendingReplacementResolveHandler,
+  type SelectionHint,
+  type SelectionJSON,
   type SelectionMenuSearchHandler,
   type SlashMenuSearchHandler,
   type TagSearchHandler,
@@ -107,6 +109,8 @@ export interface NoteEditorHandle {
    * previous day / the start of the next day).
    */
   setSelection(position: 'start' | 'end'): void
+  /** The current selection, or `undefined` once the editor is gone. */
+  getSelection(): SelectionJSON | undefined
   /** The current selection's text (blocks separated by blank lines). */
   getSelectedText(): string
   /** Open the selection AI menu (no-op on an empty selection). */
@@ -136,6 +140,8 @@ export interface NoteEditorHandle {
 interface NoteEditorProps {
   /** Initial markdown, read only on first render (uncontrolled). */
   initialContent: string
+  /** Initial selection, read only on first render like `initialContent`. */
+  initialSelection?: SelectionHint | undefined
   /**
    * Whether the note's content must stay off the network (`usePrivateNote`):
    * no X post or YouTube lookups (so no X archive write), only graph
@@ -310,6 +316,7 @@ interface NoteEditorProps {
 
 export function NoteEditor({
   initialContent,
+  initialSelection,
   privateNote,
   readOnly = false,
   singleParagraph = false,
@@ -409,6 +416,7 @@ export function NoteEditor({
       insertMarkdown: (markdown) => innerRef.current?.insertMarkdown(markdown),
       focus: () => innerRef.current?.focus(),
       setSelection: (position) => innerRef.current?.setSelection(position),
+      getSelection: () => innerRef.current?.getSelection(),
       getSelectedText: () => innerRef.current?.getSelectedText() ?? '',
       openSelectionMenu: () => innerRef.current?.openSelectionMenu(),
       startPendingReplacement: (options) => {
@@ -576,6 +584,7 @@ export function NoteEditor({
         handleRef={innerRef}
         mode={markMode}
         initialMarkdown={initialContent}
+        initialSelection={initialSelection}
         singleParagraph={singleParagraph}
         // On the touch surface spellcheck is pinned off regardless of the
         // setting: iOS derives the keyboard's smart-quotes/smart-dashes traits

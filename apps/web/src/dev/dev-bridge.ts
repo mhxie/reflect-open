@@ -193,6 +193,7 @@ class DevBridgeImpl implements IpcBridge {
       case 'search_ipc_stop':
       case 'search_ipc_respond':
       case 'quit_confirm':
+      case 'flush_windows':
       case 'toggle_devtools':
         return null
       case 'capture_inbox_list':

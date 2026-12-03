@@ -14,6 +14,7 @@ describe('settingsSchema', () => {
       sidebarWidth: 260,
       contextSidebarWidth: 320,
       semanticSearchEnabled: false,
+      autoInstallUpdates: true,
       describeAssets: true,
       aiSummaries: 'local',
       aiSummariesLocalModel: null,
@@ -76,6 +77,7 @@ describe('settingsSchema', () => {
     expect(DEFAULT_SETTINGS.sidebarWidth).toBe(260)
     expect(DEFAULT_SETTINGS.contextSidebarWidth).toBe(320)
     expect(DEFAULT_SETTINGS.semanticSearchEnabled).toBe(false)
+    expect(DEFAULT_SETTINGS.autoInstallUpdates).toBe(true)
     expect(DEFAULT_SETTINGS.describeAssets).toBe(true)
     expect(DEFAULT_SETTINGS.transcriptionFormat).toBe(true)
     expect(DEFAULT_SETTINGS.transcriptionPrompt).toBe('')
@@ -217,6 +219,7 @@ describe('settingsSchema', () => {
     expect(settingsSchema.parse({ quickNoteParent: 'x'.repeat(300) }).quickNoteParent).toHaveLength(
       200,
     )
+    expect(settingsSchema.parse({ autoInstallUpdates: false }).autoInstallUpdates).toBe(false)
     expect(settingsSchema.parse({ contactsEnabled: true }).contactsEnabled).toBe(true)
     expect(settingsSchema.parse({ contactsEnabled: false }).contactsEnabled).toBe(false)
     expect(settingsSchema.parse({ allNotesFilterTags: ['meeting'] }).allNotesFilterTags).toEqual([
@@ -377,6 +380,7 @@ describe('settingsSchema', () => {
     expect(settingsSchema.parse({ transcriptionPrompt: 42 }).transcriptionPrompt).toBe('')
     expect(settingsSchema.parse({ transcriptionPrompt: null }).transcriptionPrompt).toBe('')
     expect(settingsSchema.parse({ quickNoteParent: 42 }).quickNoteParent).toBe('')
+    expect(settingsSchema.parse({ autoInstallUpdates: 'no' }).autoInstallUpdates).toBe(true)
     expect(settingsSchema.parse({ contactsEnabled: 'yes' }).contactsEnabled).toBe(false)
     expect(settingsSchema.parse({ contactsEnabled: 1 }).contactsEnabled).toBe(false)
     expect(settingsSchema.parse({ allNotesFilterTags: 'book' }).allNotesFilterTags).toEqual([
@@ -465,6 +469,7 @@ describe('settingsSchema', () => {
       sidebarWidth: 260,
       contextSidebarWidth: 320,
       semanticSearchEnabled: false,
+      autoInstallUpdates: true,
       describeAssets: true,
       aiSummaries: 'local',
       aiSummariesLocalModel: null,

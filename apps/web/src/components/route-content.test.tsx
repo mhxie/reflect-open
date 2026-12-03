@@ -1,4 +1,4 @@
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { ReactElement } from 'react'
 import { act } from '@/test-utils/act.ts'
@@ -14,7 +14,6 @@ import { PaletteProvider, usePalette } from '@/components/command-palette/palett
 import { NoteTemplatesProvider } from '@/providers/note-templates-provider.tsx'
 import { RecorderProvider } from '@/providers/recorder-provider.tsx'
 import { ShortcutsProvider } from '@/providers/shortcuts-provider.tsx'
-import { UpdateProvider } from '@/providers/update-provider.tsx'
 import { V1ImportProvider } from '@/providers/v1-import-provider.tsx'
 import type { Route } from '@reflect/app'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
@@ -79,15 +78,13 @@ async function renderRoute(route: Route) {
       route,
       // The providers the settings screen reads.
       wrapper: (children) => (
-        <UpdateProvider autoCheck={false}>
-          <ShortcutsProvider>
-            <NoteTemplatesProvider>
-              <RecorderProvider graph={GRAPH}>
-                <V1ImportProvider>{children}</V1ImportProvider>
-              </RecorderProvider>
-            </NoteTemplatesProvider>
-          </ShortcutsProvider>
-        </UpdateProvider>
+        <ShortcutsProvider>
+          <NoteTemplatesProvider>
+            <RecorderProvider graph={GRAPH}>
+              <V1ImportProvider>{children}</V1ImportProvider>
+            </RecorderProvider>
+          </NoteTemplatesProvider>
+        </ShortcutsProvider>
       ),
     },
   )
@@ -116,6 +113,25 @@ describe('RouteContent', () => {
 
     // The navigated-to note takes focus on mount.
     await expect.element(editor()).toHaveFocus()
+    await view.unmount()
+  })
+
+  it('restores the caret of a note when Back returns to it', async () => {
+    files['notes/first.md'] = '# First\n\nBody\n'
+    files['notes/second.md'] = '# Second\n'
+    const view = await renderRoute({ kind: 'note', path: 'notes/first.md' })
+    await expect.element(editor()).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}{End}')
+
+    await act(() => view.appServices.navigation.navigate({ kind: 'note', path: 'notes/second.md' }))
+    await expect.element(editor().locate('h1')).toHaveTextContent('Second')
+    await act(() => view.appServices.navigation.back())
+    await expect.element(editor().locate('h1')).toHaveTextContent('First')
+    await expect.element(editor()).toHaveFocus()
+
+    await userEvent.keyboard(' text')
+    await act(() => view.core.noteSessions.flushAll())
+    expect(noteFile.files().get('notes/first.md')).toBe('# First\n\nBody text\n')
     await view.unmount()
   })
 

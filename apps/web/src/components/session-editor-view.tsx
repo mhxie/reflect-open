@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from 'react'
 import type { ExitBoundaryHandler, SearchStatus } from '@meowdown/core'
-import type { SelectionMenuSearchHandler } from '@meowdown/react'
+import type { SelectionHint, SelectionMenuSearchHandler } from '@meowdown/react'
 import {
   deriveNoteState,
   findWikiClaim,
@@ -51,9 +51,11 @@ import {
 } from '@/editor/editor-handle-registry.ts'
 import { markModeFromSyntax } from '@/editor/mark-mode.ts'
 import { NoteEditor, type NoteEditorHandle } from '@/editor/note-editor.tsx'
+import { selectTitleEnd } from '@/editor/title-end-selection.ts'
 import { useAssetPersistence } from '@/editor/use-asset-persistence.ts'
 import { useEditorAutocomplete } from '@/editor/use-editor-autocomplete.ts'
 import { useTagNavigation } from '@/editor/use-tag-navigation.ts'
+import { useScreenSelection } from '@/routing/router.tsx'
 import { useTemplateSlashItems } from '@/editor/use-template-slash-items.ts'
 import { useMarkdownLinkClick } from '@/editor/use-markdown-link-click.ts'
 import { useWikiLinkNavigation } from '@/editor/use-wiki-link-navigation.ts'
@@ -93,6 +95,7 @@ interface SessionEditorViewProps {
   autoFocus: boolean
   autoFocusSelection: 'start' | 'end'
   onAutoFocused: (() => void) | undefined
+  restoreSelection: boolean
   /** Classes for the chrome around the editor (alerts, cards). */
   gutterClassName: string | undefined
   /** Classes for the contenteditable root. */
@@ -132,6 +135,7 @@ export function SessionEditorView({
   autoFocus,
   autoFocusSelection,
   onAutoFocused,
+  restoreSelection,
   gutterClassName,
   editorClassName,
   dailyDate,
@@ -287,6 +291,17 @@ export function SessionEditorView({
     [aiSelectionMenuSearch, dailyNote, path],
   )
 
+  const { saveSelection, loadSelection } = useScreenSelection()
+  // A note that takes focus on open starts with the caret where it was left,
+  // or else after its title.
+  const initialSelection: SelectionHint = (doc) => {
+    const saved = restoreSelection ? loadSelection() : null
+    if (saved) {
+      return saved
+    }
+    return !dailyNote && autoFocus ? selectTitleEnd(doc) : 'start'
+  }
+
   const handleRef = useCallback(
     (handle: NoteEditorHandle) => {
       const detachEditor = session.attachEditor(handle, editorRevisionRef.current)
@@ -296,9 +311,9 @@ export function SessionEditorView({
         registerHandle?.(dailyDate, handle)
       }
       if (autoFocus) {
-        // By default the caret lands at the document start — for a seeded
-        // new note that is the empty H1, so typing names the note. An `end`
-        // selection moves it (and the scroll) to the note's content end.
+        // By default the caret keeps the editor's initial selection — for a
+        // seeded new note that is the empty H1, so typing names the note. An
+        // `end` selection moves it (and the scroll) to the note's content end.
         handle.focus()
         if (autoFocusSelection === 'end') {
           handle.setSelection('end')
@@ -308,6 +323,12 @@ export function SessionEditorView({
       return () => {
         // Runs while the handle is still live, so the session can still read
         // the editor's last input.
+        if (restoreSelection) {
+          const selection = handle.getSelection()
+          if (selection) {
+            saveSelection(selection)
+          }
+        }
         detachEditor()
         editorRevisionRef.current = session.editorRevision()
         editorRef.current = null
@@ -326,6 +347,8 @@ export function SessionEditorView({
       autoFocus,
       autoFocusSelection,
       onAutoFocused,
+      restoreSelection,
+      saveSelection,
     ],
   )
   const restoreRecovery = useCallback(() => session.restoreRecovery(), [session])
@@ -447,6 +470,7 @@ export function SessionEditorView({
         // Daily notes carry no title semantics (the date is their subject),
         // so an empty leading H1 there is just an empty heading.
         {...(dailyNote ? {} : { titlePlaceholder: 'Untitled' })}
+        initialSelection={initialSelection}
         // `reflect-note-surface` opts this primary editor into the reading
         // text size (Settings → Editor); compact MarkdownView previews that
         // also carry `reflect-editor` keep their own context size.

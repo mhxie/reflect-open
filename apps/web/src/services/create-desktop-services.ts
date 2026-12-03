@@ -134,7 +134,9 @@ export function createDesktopHost(
         dialog: createTauriDialogService(),
         opener: createTauriOpenerTransport(),
         exceptionTelemetry,
-        ...(import.meta.env.VITE_UPDATES === 'off' ? {} : { updater: createTauriUpdaterAdapter() }),
+        ...(import.meta.env.VITE_UPDATES === 'off'
+          ? {}
+          : { updater: createTauriUpdaterAdapter(facts) }),
         appMenuHost: createTauriAppMenuHost(),
         contextMenu: createTauriContextMenuService(),
       }

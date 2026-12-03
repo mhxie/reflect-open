@@ -25,6 +25,7 @@ import {
   clearFormattingToolbar,
   publishFormattingToolbar,
 } from '@/editor/formatting-toolbar-store.ts'
+import type { NoteEditorHandle } from '@/editor/note-editor.tsx'
 import { useRouterActions } from '@/routing/router.tsx'
 import { addDaysToIsoDate, getYearMonth, getIsoToday } from '@reflect/utils'
 import {
@@ -71,9 +72,7 @@ vi.mock('@/editor/note-editor.tsx', async () => {
     }: {
       initialContent: string
       onWikiLinkClick?: (options: { target: string; openInNewWindow: boolean }) => void
-      handleRef?: (
-        handle: import('@/editor/note-editor.tsx').NoteEditorHandle | null,
-      ) => void | (() => void)
+      handleRef?: (handle: NoteEditorHandle | null) => void | (() => void)
     }) => {
       const markdownRef = useRef(initialContent)
       const [shown, setShown] = useState(initialContent)
@@ -91,6 +90,7 @@ vi.mock('@/editor/note-editor.tsx', async () => {
           setSelection: (position: 'start' | 'end') => {
             editorProbe.selectionCalls.push(position)
           },
+          getSelection: noop,
           getSelectedText: () => '',
           openSelectionMenu: noop,
           startPendingReplacement: returnFalse,

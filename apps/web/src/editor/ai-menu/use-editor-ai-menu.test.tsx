@@ -31,6 +31,7 @@ function editorWithSelection(stagesReplacement = false): {
     insertMarkdown: noop,
     focus: noop,
     setSelection: noop,
+    getSelection: noop,
     getSelectedText: () => 'selected words',
     openSelectionMenu,
     startPendingReplacement: () => stagesReplacement,

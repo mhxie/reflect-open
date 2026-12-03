@@ -568,6 +568,12 @@ export type Commands = {
     }
     result: number
   }
+  icloud_first_pending: {
+    args: {
+      root: string
+    }
+    result: string | null
+  }
   icloud_request_downloads: {
     args: {
       paths: string[]
@@ -1470,6 +1476,10 @@ export type Commands = {
     result: null
   }
   quit_confirm: {
+    args: Record<string, never>
+    result: null
+  }
+  flush_windows: {
     args: Record<string, never>
     result: null
   }

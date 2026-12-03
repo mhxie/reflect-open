@@ -48,6 +48,7 @@ export function SingleNoteView({ path, dailyDate, heading }: SingleNoteViewProps
           path={path}
           dailyDate={dailyDate}
           autoFocus
+          restoreSelection
           outline
           className="flex grow flex-col"
           gutterClassName="reflect-content-gutter"

@@ -1,4 +1,4 @@
-import { returnFalse } from '@ocavue/utils'
+import { noop, returnFalse } from '@ocavue/utils'
 import { useEffect } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -85,6 +85,7 @@ describe('HeadingPicker', () => {
       insertMarkdown: vi.fn(),
       focus,
       setSelection: vi.fn(),
+      getSelection: noop,
       getSelectedText: () => '',
       openSelectionMenu: vi.fn(),
       startPendingReplacement: returnFalse,

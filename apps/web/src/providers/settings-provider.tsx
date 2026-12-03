@@ -63,6 +63,10 @@ function selectSemanticSearchEnabled(settings: Settings): Settings['semanticSear
   return settings.semanticSearchEnabled
 }
 
+function selectAutoInstallUpdates(settings: Settings): Settings['autoInstallUpdates'] {
+  return settings.autoInstallUpdates
+}
+
 function selectEditorTextSize(settings: Settings): EditorTextSize {
   return settings.editorTextSize
 }
@@ -161,6 +165,10 @@ export function useContactsEnabled(): Settings['contactsEnabled'] {
 
 export function useSemanticSearchEnabled(): Settings['semanticSearchEnabled'] {
   return useSettingsSelector(selectSemanticSearchEnabled)
+}
+
+export function useAutoInstallUpdates(): Settings['autoInstallUpdates'] {
+  return useSettingsSelector(selectAutoInstallUpdates)
 }
 
 export function useEditorTextSize(): EditorTextSize {

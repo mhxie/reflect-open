@@ -8,8 +8,6 @@ import {
 } from '@reflect/core'
 import { NoteTitle } from './note-title.tsx'
 import { MarkdownPreview } from '@/editor/markdown-preview.tsx'
-import { usePreviewOverflow } from '@/hooks/use-preview-overflow.ts'
-import { cn } from '@/lib/utils.ts'
 
 interface WikiLinkHoverPreviewProps {
   titleMetadata?: NoteTitleMetadata | undefined
@@ -33,9 +31,7 @@ interface WikiLinkHoverPreviewProps {
  * Reflect's passive body for Meowdown's wiki-link hover card. Meowdown owns
  * the card chrome, sizing, and lifecycle; this renders only the content, from
  * a snapshot read at hover time. The `reflect-hover-preview` class re-scales
- * the editor type ramp to the card's compact size (styles/index.css), and a
- * body taller than the card fades out at the bottom edge instead of clipping
- * mid-line.
+ * the editor type ramp to the card's compact size (styles/index.css).
  */
 export function WikiLinkHoverPreview({
   path,
@@ -50,15 +46,10 @@ export function WikiLinkHoverPreview({
 }: WikiLinkHoverPreviewProps): ReactElement {
   const dailyDate = dateFromDailyPath(path)
   const empty = markdown.trim().length === 0
-  const { setRoot, overflowing } = usePreviewOverflow()
 
   return (
     <div
-      ref={setRoot}
-      className={cn(
-        'reflect-hover-preview max-h-48 overflow-hidden px-3.5 py-3 text-xs text-popover-foreground',
-        overflowing && 'reflect-hover-preview-overflowing',
-      )}
+      className="reflect-hover-preview max-h-48 overflow-hidden px-3.5 py-3 text-xs text-popover-foreground"
       data-testid="wiki-link-hover-preview"
     >
       <div>

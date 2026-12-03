@@ -4,11 +4,13 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createAppServices } from '@reflect/app'
 import { createTestAppHost, createTestUpdateService } from '@reflect/app/testing'
 import { createTestCoreServices, createTestDatabaseService } from '@reflect/core/testing'
+import { useAppServices } from '@/services/services-provider.tsx'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
-import { UpdateProvider, useUpdate } from './update-provider.tsx'
+import { UpdateProvider } from './update-provider.tsx'
 
 function Supported(): ReactElement {
-  return <p>{useUpdate().supported ? 'updates on' : 'updates off'}</p>
+  const { update } = useAppServices()
+  return <p>{update.supported ? 'updates on' : 'updates off'}</p>
 }
 
 describe('UpdateProvider', () => {

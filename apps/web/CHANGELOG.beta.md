@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.22.0-beta.3](https://github.com/team-reflect/reflect-open/compare/v0.22.0-beta.2...v0.22.0-beta.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **desktop:** put the caret at the end of the title on open ([#2463](https://github.com/team-reflect/reflect-open/issues/2463)) ([9ca2cc5](https://github.com/team-reflect/reflect-open/commit/9ca2cc5fca10928624b12c6191058fdc60cd7d91))
+
+## [0.22.0-beta.2](https://github.com/team-reflect/reflect-open/compare/v0.22.0-beta.1...v0.22.0-beta.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* keep Safari IME compositions alive ([#2460](https://github.com/team-reflect/reflect-open/issues/2460)) ([0399fd8](https://github.com/team-reflect/reflect-open/commit/0399fd8fd60a1800ed16d157be16868c01922cbd))
+
+## [0.22.0-beta.1](https://github.com/team-reflect/reflect-open/compare/v0.21.0...v0.22.0-beta.1) (2026-12-03)
+
+
+### Features
+
+* ask to keep iCloud notes downloaded ([#2454](https://github.com/team-reflect/reflect-open/issues/2454)) ([16ef930](https://github.com/team-reflect/reflect-open/commit/16ef93051f09544d5affaa7d56675f11a1bb3461))
+
+## [0.21.0-beta.14](https://github.com/team-reflect/reflect-open/compare/v0.21.0-beta.13...v0.21.0-beta.14) (2026-12-02)
+
+
+### Features
+
+* **mobile:** add full swipe delete to note rows ([#2447](https://github.com/team-reflect/reflect-open/issues/2447)) ([bce260e](https://github.com/team-reflect/reflect-open/commit/bce260e932794881f02718b4071c5d37f159e286))
+* share logs from Settings ([#2452](https://github.com/team-reflect/reflect-open/issues/2452)) ([fa661cd](https://github.com/team-reflect/reflect-open/commit/fa661cd7b0f82d2ff2f2367441a4a203a84bab3d))
+* use a ChatGPT plan for AI ([#2451](https://github.com/team-reflect/reflect-open/issues/2451)) ([072522a](https://github.com/team-reflect/reflect-open/commit/072522afe8e54d11f421115f5aaf1adedb743664))
+
 ## [0.21.0-beta.13](https://github.com/team-reflect/reflect-open/compare/v0.21.0-beta.12...v0.21.0-beta.13) (2026-12-01)
 
 
