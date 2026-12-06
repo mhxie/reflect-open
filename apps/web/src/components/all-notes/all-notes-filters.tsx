@@ -18,7 +18,9 @@ import { KnowledgeLevelFilter } from './knowledge-level-filter.tsx'
 interface AllNotesFiltersProps {
   /** The active filter (`null` = the All tab). */
   filter: AllNotesFilter | null
-  /** Every tag carried by a non-daily note, for the Custom menu. */
+  /**
+   * Every tag carried by a non-daily note, for the Custom menu.
+   */
   facets: NoteTagFacet[]
   levels: readonly KnowledgeClassification['level'][]
   onSelect: (filter: AllNotesFilter | null) => void

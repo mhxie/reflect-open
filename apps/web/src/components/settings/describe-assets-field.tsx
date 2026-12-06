@@ -56,11 +56,11 @@ function ocrModelOptions(
 }
 
 /**
- * Settings → Search → OCR assets (Plan 20): a toggle for the automatic path
- * (read new images/PDFs as they're added) plus an explicit backfill, gated
- * behind a cost-warning confirmation because
- * an existing graph can hold many large or costly assets. Progress and final
- * state surface through the operations status UI.
+ * Settings → Search → OCR assets: a toggle for the automatic path (read new
+ * images and PDFs as they are added) plus an explicit backfill. The backfill
+ * needs a cost-warning confirmation because an existing graph can hold many
+ * large or costly assets. Progress and final state surface through the
+ * operations status UI.
  */
 export function DescribeAssetsField(): ReactElement {
   const { localOcrProviderId } = useSettingsStore()

@@ -22,9 +22,8 @@ import { TemplatesSection } from './settings/templates-section.tsx'
 import { useCoreServices } from '@/services/services-provider.tsx'
 
 /**
- * The settings screen (a routed view, like notes — reached via ⌘, or the
- * palette's "Open Settings"). Every control applies instantly through the
- * settings provider; there is no save button.
+ * The settings screen. Every control applies instantly through the settings
+ * provider; there is no save button.
  */
 export function SettingsScreen(): ReactElement {
   const { platform } = useCoreServices()

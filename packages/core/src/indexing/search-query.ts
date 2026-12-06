@@ -16,7 +16,6 @@ import { sql, type RawBuilder } from 'kysely'
 import { foldKey } from '../markdown/index.ts'
 import { isUnsegmented, letterSegments, runBigrams, unsegmentedRuns } from './cjk.ts'
 
-/** Split a free-text query into the terms shared by FTS and title recall. */
 export function splitSearchTerms(query: string): string[] {
   return query.trim().split(/\s+/).filter(Boolean)
 }
@@ -33,12 +32,10 @@ const FTS_TOKEN_CHAR_RE = /[\p{L}\p{N}\p{Co}]/u
 /** A run of characters that separate tokens, per {@link FTS_TOKEN_CHAR_RE}. */
 const FTS_TOKEN_SEPARATOR_RE = /[^\p{L}\p{N}\p{Co}]+/u
 
-/** Wrap a term as an FTS5 string literal, doubling quotes (FTS5's own escape). */
 function quoteFtsLiteral(term: string): string {
   return `"${term.replaceAll('"', '""')}"`
 }
 
-/** Whether `unicode61` finds any token in a term, i.e. whether FTS can see it. */
 function isTokenizable(term: string): boolean {
   return FTS_TOKEN_CHAR_RE.test(term)
 }
@@ -65,7 +62,7 @@ export function searchTerms(query: string): string[] {
  *
  * A punctuation-only query has no tokenizable term to constrain on, so it gets
  * the quoted join: a valid, matchless expression that still lets title recall
- * admit rows, exactly as it behaved before prefixes.
+ * admit rows.
  */
 export function buildFtsMatch(query: string): string | null {
   const terms = searchTerms(query)
@@ -258,13 +255,16 @@ export function buildFtsAnyMatch(query: string): string | null {
 }
 
 export interface TitleRecallTerm {
-  /** Query term folded exactly like the indexed title key. */
+  /**
+   * The query term, folded like the indexed title key.
+   */
   readonly value: string
-  /** Whether the term matches anywhere rather than only at a title word start. */
+  /**
+   * Whether the term matches anywhere rather than only at a title word start.
+   */
   readonly anywhere: boolean
 }
 
-/** Resolve query terms into the shared title-recall matching policy. */
 export function titleRecallTerms(query: string): TitleRecallTerm[] {
   return searchTerms(query)
     .map(foldKey)
@@ -279,8 +279,7 @@ export function titleRecallTerms(query: string): TitleRecallTerm[] {
  * `notes.title_key`. Matched with `instr(' ' || title_key, needle)`: terms in
  * space-delimited scripts carry a leading space so they only match at word
  * starts (`car` finds `Car log`, not `Oscar party`), while unsegmented-script
- * terms match anywhere ({@link containsUnsegmentedScript}) — `unicode61`
- * cannot segment those, so word starts don't exist to anchor on.
+ * terms match anywhere ({@link containsUnsegmentedScript}).
  */
 export function titleRecallNeedles(query: string): string[] {
   return titleRecallTerms(query).map((term) => (term.anywhere ? term.value : ` ${term.value}`))

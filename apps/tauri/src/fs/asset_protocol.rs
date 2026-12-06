@@ -51,8 +51,8 @@ use super::image_thumbnail::{self, ThumbnailError, ThumbnailLookup, ThumbnailReq
 use super::pdf_render::{self, PageLookup, PageRequest, PdfError};
 use crate::error::AppResult;
 
-/// The scheme name, shared with the `lib.rs` registration. The frontend and
-/// the CSP `img-src` grant in `tauri.conf.json` spell it out literally.
+/// The frontend and the CSP `img-src` grant in `tauri.conf.json` spell this
+/// scheme out literally.
 pub(crate) const SCHEME: &str = "reflect-asset";
 const PREVIEW_RASTER_QUERY: &str = "reflect-preview=raster";
 /// Holds a passive raster preview to the thumbnail budget (see the module docs).

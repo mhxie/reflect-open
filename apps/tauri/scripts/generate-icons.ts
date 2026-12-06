@@ -7,7 +7,7 @@
 import { copyFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { exec } from 'tinyexec'
-import { runWithTempDir } from '../../../scripts/release.ts'
+import { runWithTempDir } from '../../../scripts/utils.ts'
 import { APP_DIR } from './helpers.ts'
 
 const DOCUMENT_DIR = join(APP_DIR, '..', '..', 'design-system', 'assets', 'app-icons')
@@ -43,8 +43,8 @@ async function compile(iconDir: string, document: string): Promise<void> {
         '26.0',
         '--platform',
         'macosx',
-        // Drops the flat 32 to 1024 px fallback images and keeps one 512 px
-        // image, which cuts each `Assets.car` from about 5 MB to about 2 MB.
+        // Drops the flat fallback images and keeps one, which shrinks each
+        // `Assets.car`.
         '--skip-app-store-deployment',
       ],
       { throwOnError: true, nodeOptions: { stdio: ['ignore', 'inherit', 'inherit'] } },

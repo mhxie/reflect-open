@@ -1,15 +1,15 @@
 # Porting audio memos
 
-**Status: ported.** This doc records how the v1 feature maps onto v2 and
+**Status: ported.** This doc records how the Reflect Classic feature maps onto Reflect Open and
 what deliberately changed.
 
-## What v1 did
+## What Reflect Classic did
 
-v1 recorded a voice memo in the app, uploaded it for transcription on
+Reflect Classic recorded a voice memo in the app, uploaded it for transcription on
 Reflect's servers, and put the transcript in the daily note. Transcription
 capacity was part of the paid plan.
 
-## How v2 does it
+## How Reflect Open does it
 
 Recording is local. Transcription uses your own key or an on-device engine.
 No audio touches a Reflect server, because there isn't one.
@@ -75,9 +75,9 @@ No audio touches a Reflect server, because there isn't one.
   tooltip pointing at Settings. On-device transcription needs no key; there is
   no metered tier to fall back to.
 
-## v1 → v2 mapping
+## Reflect Classic → Reflect Open mapping
 
-| v1                                       | v2                                                    |
+| Reflect Classic                                       | Reflect Open                                                    |
 | ---------------------------------------- | ----------------------------------------------------- |
 | Upload to Reflect servers for transcription | Direct provider call with the user's own key       |
 | Transcription quota tied to plan         | No quotas; provider bills the user directly           |

@@ -36,9 +36,6 @@ export function useGitSyncStore(): Store<GitSyncState> {
   return useMaybeGraphServices()?.gitSync ?? NO_GIT_SYNC
 }
 
-/**
- * The whole value of {@link useGitSyncStore}.
- */
 export function useGitSyncState(): GitSyncState {
   return useStore(useGitSyncStore())
 }

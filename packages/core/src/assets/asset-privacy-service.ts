@@ -6,9 +6,6 @@ import { assetReferenceMatches, type AssetReferences } from '../indexing/asset-r
 import { parseNote } from '../markdown/extract.ts'
 import type { XArchiveService } from '../embeds/x-archive-service.ts'
 
-/**
- * Outcome of the privacy gate for one asset.
- */
 export type AssetVerdict = 'send' | 'skip-unreferenced' | 'skip-private'
 
 /**

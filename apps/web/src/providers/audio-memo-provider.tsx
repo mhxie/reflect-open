@@ -43,7 +43,8 @@ export interface AudioMemoContextValue extends Pick<
 > {
   readonly session: AudioMemoSessionStores
   /**
-   * Idle → start recording (expanding a collapsed sidebar); recording → stop & save.
+   * Idle: starts recording and expands a collapsed sidebar. Recording: stops
+   * and saves.
    */
   toggle: () => void
   /**
@@ -52,9 +53,6 @@ export interface AudioMemoContextValue extends Pick<
   subscribeLevel: ((listener: (level: number) => void) => Unlisten) | null
 }
 
-/**
- * The audio-memo session and its actions.
- */
 export const AudioMemoContext = createContext<AudioMemoContextValue | null>(null)
 
 /**
@@ -184,8 +182,7 @@ export function AudioMemoProvider({ graph, children }: AudioMemoProviderProps): 
 }
 
 /**
- * Access the audio-memo session and its actions. Use within an
- * AudioMemoProvider. Reading the context does not subscribe to the state:
+ * Reading the context does not subscribe to the state:
  * read fields with the `useAudioMemo*` field hooks, and the elapsed time with
  * `useStore(session.elapsedMs)`.
  */

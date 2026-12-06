@@ -45,9 +45,6 @@ export interface AiSdkLoader {
   openaiCompatible: () => Promise<{ createOpenAICompatible: typeof createOpenAICompatible }>
 }
 
-/**
- * An {@link AiSdkLoader} over dynamic imports.
- */
 export function createLazyAiSdkLoader(): AiSdkLoader {
   return {
     openai: () => import('@reflect/modules/ai-sdk/openai'),

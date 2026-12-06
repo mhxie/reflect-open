@@ -64,9 +64,6 @@ export interface OperationHandle {
    * The operation failed; the entry lingers briefly so the error is seen.
    */
   fail(message: string): void
-  /**
-   * Remove the operation immediately.
-   */
   dismiss(): void
 }
 
@@ -74,9 +71,6 @@ export interface OperationHandle {
  * Where business code reports visible background work.
  */
 export interface ProgressPort {
-  /**
-   * Begins a visible background operation.
-   */
   start(label: string, options?: OperationOptions): OperationHandle
   /**
    * Reports a failure at once, without a handle to update later.

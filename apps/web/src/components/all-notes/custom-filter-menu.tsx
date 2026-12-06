@@ -18,7 +18,9 @@ import { cn } from '@/lib/utils.ts'
 interface CustomFilterMenuProps {
   /** Selectable tags, with non-daily note counts. */
   facets: NoteTagFacet[]
-  /** The active tag when it isn't pinned (the menu owns it), else null. */
+  /**
+   * The active tag when it isn't pinned (the menu owns it), else null.
+   */
   activeTag: string | null
   onSelect: (tag: string) => void
   /** The trigger's label while no tag is active. */
@@ -68,7 +70,7 @@ export function CustomFilterMenu({
     onSelect(tag)
   }
 
-  // Accept "#book" as readily as "book" — the UI renders tags hash-prefixed,
+  // Accept "#book" as readily as "book", the UI renders tags hash-prefixed,
   // so people type them that way too. Same parsing as the pinned-filter editor.
   const typed = query.trim().replace(/^#+/, '').trim()
   const typedKey = foldTag(typed)

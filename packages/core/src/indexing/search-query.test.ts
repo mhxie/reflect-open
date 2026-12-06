@@ -130,8 +130,8 @@ describe('containsUnsegmentedScript', () => {
 describe('titleRecallNeedles', () => {
   it('anchors space-delimited terms at word starts and leaves unsegmented terms free', () => {
     // The leading space pairs with `instr(' ' || title_key, needle)`: `car`
-    // may match `Car log` but never mid-word in `Oscar party`, while `東京`
-    // must match anywhere — `unicode61` gives its title run no word starts.
+    // matches `Car log` but not `Oscar party`. `東京` matches anywhere, because
+    // `unicode61` gives its title run no word starts.
     expect(titleRecallNeedles('Tokyo 東京')).toEqual([' tokyo', '東京'])
     expect(titleRecallNeedles('car')).toEqual([' car'])
   })

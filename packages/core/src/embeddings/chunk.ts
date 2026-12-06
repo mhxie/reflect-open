@@ -8,7 +8,7 @@ import {
 
 /**
  * Sentence-aware note chunking (Plan 09). Sections split on headings, then
- * sentences accumulate toward a target size — small enough that a chunk is
+ * sentences accumulate toward a target size: small enough that a chunk is
  * about one idea, large enough that the embedding has context. Offsets are
  * whole-file positions (the same base the index uses for links), and each
  * chunk carries a content hash so unchanged chunks are never re-embedded.
@@ -218,9 +218,9 @@ async function mergeRuntTail(
 }
 
 /**
- * Chunk a note's source into embedding units. Pure; empty input → [].
- * Pass `parsed` when the caller already parsed the note (the embedding
- * pipeline does, for the asset list) to avoid a second parse.
+ * Chunk a note's source into embedding units. Pure; empty input returns [].
+ * Pass `parsed` when the caller already parsed the note to avoid a second
+ * parse.
  */
 export async function chunkNote(
   path: string,
@@ -229,8 +229,6 @@ export async function chunkNote(
 ): Promise<NoteChunk[]> {
   const headings = parsed.headings
 
-  // Sections: the run before the first heading, then one per heading (each
-  // extending to the next heading or end of file).
   const sections: Section[] = []
   const bodyStart = splitFrontmatter(source).bodyOffset
   const firstHeadingAt = headings.length > 0 ? headings[0]!.from : source.length
@@ -251,8 +249,8 @@ export async function chunkNote(
     chunks.push(...(await chunkRun(text, section.from, section.heading)))
   }
 
-  // Only the note's final chunk merges — mid-note section tails keep their
-  // historical shape, so existing chunk hashes (and the re-embed skip) hold.
+  // Only the note's final chunk merges. Mid-note section tails keep their
+  // historical shape, so existing chunk hashes and the re-embed skip hold.
   return await mergeRuntTail(chunks, (from, to) => source.slice(from, to))
 }
 
@@ -264,15 +262,13 @@ function assetBasename(assetPath: string): string {
 }
 
 /**
- * Chunk a note's asset-description bodies (Plan 20 → semantic leg) into
- * embedding units attributed to the referencing note. Each body chunks like a
- * section whose heading is the asset's filename — light provenance for
- * snippets. Positions are synthetic: they start at `baseOffset` (past the end
- * of the note source, which has exclusive claim to real offsets) and advance
- * as if the bodies were appended to the note, so asset chunks order after
- * note chunks everywhere positions sort (vector pairing, related-notes
- * seeds). The combined text is capped at {@link MAX_ASSET_TEXT_CHARS},
- * mirroring the FTS fold.
+ * Chunk a note's asset-description bodies (Plan 20) into embedding units
+ * attributed to the referencing note. Each body chunks like a section whose
+ * heading is the asset's filename. Positions are synthetic: they start at
+ * `baseOffset` (past the end of the note source, which owns the real offsets)
+ * and advance as if the bodies were appended to the note, so asset chunks
+ * sort after note chunks. The combined text is capped at
+ * {@link MAX_ASSET_TEXT_CHARS}, mirroring the FTS fold.
  */
 export async function chunkAssetDescriptions(
   bodies: readonly AssetDescriptionBody[],
@@ -283,7 +279,7 @@ export async function chunkAssetDescriptions(
   let budget = MAX_ASSET_TEXT_CHARS
   for (const { assetPath, body } of bodies) {
     if (chunks.length > 0) {
-      budget -= 2 // the joiner counts against the FTS fold's slice — mirror it
+      budget -= 2 // the FTS fold's joiner counts against its slice
     }
     if (budget <= 0) {
       break

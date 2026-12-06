@@ -48,7 +48,8 @@ first-party and MIT, so there is no copyleft constraint.
 | Note IDs (ULID) | `ulid` | 02 |
 | Keychain / secrets | `keyring` | 10 / 12 |
 | Git | `git2` (libgit2) | 12 |
-| SSH transport for generic remotes | `git2` `ssh` feature (vendored libssh2 + openssl) | 16 |
+| HTTPS transport for Git (Unix) | first-party `git2-rustls` (`ureq` + rustls + `rustls-platform-verifier`) | 12 |
+| SSH transport for generic remotes | first-party `git2-ssh` (the system `ssh`) on macOS and Linux; `git2` `ssh` feature (libssh2) on Windows | 16 |
 | Local embeddings | `llama-cpp-2` (llama.cpp) | 09 |
 | Image processing (screenshot downscale) | `image` | 11 |
 | Bounded capture meta fetch | `reqwest` with rustls | 11 |
@@ -65,7 +66,7 @@ first-party and MIT, so there is no copyleft constraint.
 
 ## Notes & caveats
 
-- **Plan 13 is closed by product decision:** no ZIP/JSON/HTML export or V1 migration
+- **Plan 13 is closed by product decision:** no ZIP/JSON/HTML export or Reflect Classic migration
   dependencies. The graph folder's markdown and assets are the portability surface.
 - **The CLI (Plan 14) is a Rust binary** (replacing the earlier `cac` + `node:sqlite`
   choice): bundled rusqlite gives the same SQLite + FTS5 as the app via one lockfile, and

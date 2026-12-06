@@ -21,11 +21,9 @@ import type {
 import { noop } from '@ocavue/utils'
 
 /**
- * The single safe way to read and write a note from an in-app action (pin,
- * private, gist publish): the note's session when it has one, otherwise the
- * disk. A session that followed no file changes catches up with the note file
- * first. A note with no session gets none: a bulk edit reads and writes the
- * files directly. It handles two sharp edges:
+ * Reads and writes a note from an in-app action: through the note's session
+ * when it has one, otherwise on disk. A session that followed no file changes
+ * catches up with the note file first. A note with no session gets none.
  *
  * - **Reads** prefer the session's *loaded* buffer, never a still-loading
  *   one. A loading session reports `liveContent() === null` (its empty buffer
@@ -142,7 +140,7 @@ export interface CommitSourceEditOptions {
    */
   readonly generation: number
   /**
-   * Treat a missing note as empty: the edit creates it (today's daily).
+   * Treat a missing note as empty: the edit creates it.
    */
   readonly createIfMissing?: boolean | undefined
 }
@@ -261,8 +259,6 @@ class NoteDocumentServiceImpl implements NoteDocumentService {
         ),
       )
     }
-    // Serialize per note: a concurrent change to the same note must not read the
-    // pre-write source and clobber this one.
     return this.#serializeByPath(path, generation, async (): Promise<NoteCommitResult> => {
       const owner = await noteSessions.currentSessionFor(path, generation)
       if (owner !== null) {
@@ -378,13 +374,13 @@ class NoteDocumentServiceImpl implements NoteDocumentService {
   #serializeByPath<T>(path: string, generation: number, op: () => Promise<T>): Promise<T> {
     const key = JSON.stringify([generation, path])
     const previous = this.#writeChains.get(key) ?? Promise.resolve()
-    // Run `op` whether the previous write resolved or rejected — one failure must
-    // not wedge the chain for the note.
+    // Run `op` whether the previous write resolved or rejected, so one failure
+    // leaves the chain usable.
     const result = previous.then(op, op)
     const settled = result.then(noop, noop)
     this.#writeChains.set(key, settled)
     void settled.then(() => {
-      // Drop the entry once the chain goes idle, so the map can't grow unbounded.
+      // Drop the entry once the chain goes idle, so the map stays bounded.
       if (this.#writeChains.get(key) === settled) {
         this.#writeChains.delete(key)
       }

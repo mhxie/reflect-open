@@ -42,8 +42,8 @@ export const MAX_NOTE_CONTENT_CHARS = 24_000
 
 /**
  * Cap on notes one read_notes call returns. Each note is itself capped at
- * {@link MAX_NOTE_CONTENT_CHARS}, so this bounds a single batch read to roughly
- * the per-turn token reserve — past it the model splits the read across calls.
+ * {@link MAX_NOTE_CONTENT_CHARS}, so this bounds a batch read to roughly the
+ * per-turn token reserve. Keep the two in sync.
  */
 export const MAX_READ_NOTES = 10
 
@@ -72,9 +72,6 @@ export const readNotesInput = z.object({
     ),
 })
 
-/**
- * The effects {@link buildReadOneNote} needs.
- */
 export interface ReadNoteDeps {
   /**
    * The cloud tier's reader: Rust refuses a note in a local-only folder

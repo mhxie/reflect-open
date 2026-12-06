@@ -27,9 +27,9 @@ dependencies = [
 
 [[package]]
 name = "ahash"
-version = "0.8.15"
+version = "0.8.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
+checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
  "getrandom 0.4.3",
@@ -68,6 +68,24 @@ name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
+
+[[package]]
+name = "android-native-keyring-store"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e7549eeb03c580838eb31a569a6784b55e81411c04e33de4e2756369c04f8f9"
+dependencies = [
+ "base64 0.22.1",
+ "jni 0.21.1",
+ "keyring-core",
+ "log",
+ "ndk-context",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
 
 [[package]]
 name = "android_log-sys"
@@ -958,14 +976,14 @@ dependencies = [
 
 [[package]]
 name = "console"
-version = "0.16.6"
+version = "0.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e96a4956774c13c126a8b5af4daa79384f4d826534c95a02d76afb39e2ab64e3"
+checksum = "c6d7d7104419e9f286686dbf55e39bcd6671b36c3e3d65eab354be7941b0d03e"
 dependencies = [
  "encode_unicode",
  "libc",
  "unicode-width",
- "windows-sys 0.61.2",
+ "windows-link",
 ]
 
 [[package]]
@@ -2492,6 +2510,30 @@ dependencies = [
  "openssl-probe 0.1.6",
  "openssl-sys",
  "url",
+]
+
+[[package]]
+name = "git2-rustls"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "git2",
+ "libgit2-sys",
+ "percent-encoding",
+ "rustls",
+ "tempfile",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "git2-ssh"
+version = "0.0.0"
+dependencies = [
+ "git2",
+ "libgit2-sys",
+ "percent-encoding",
+ "tempfile",
 ]
 
 [[package]]
@@ -4601,15 +4643,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
-name = "openssl-src"
-version = "300.6.1+3.6.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "46eb8fb9fb3b61ce1c0f8a026c4c1a0714d3a9e138e7fbde78753ce2babc3846"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "openssl-sys"
 version = "0.9.118"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4617,7 +4650,6 @@ checksum = "19c413d6ec9ebaf5e1c829d355cb3e9f783778d700f135be0921d52fce3c60ae"
 dependencies = [
  "cc",
  "libc",
- "openssl-src",
  "pkg-config",
  "vcpkg",
 ]
@@ -5410,6 +5442,7 @@ dependencies = [
 name = "reflect-core"
 version = "0.0.0"
 dependencies = [
+ "android-native-keyring-store",
  "apple-native-keyring-store",
  "base64 0.23.1",
  "block2",
@@ -5470,10 +5503,13 @@ name = "reflect-ffi"
 version = "0.0.0"
 dependencies = [
  "futures-util",
+ "jni 0.22.4",
  "log",
+ "ndk-context",
  "reflect-core",
  "reflect-graph-io",
  "reflect-types",
+ "rustls-platform-verifier",
  "serde_json",
  "tempfile",
 ]
@@ -5494,16 +5530,20 @@ version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "git2",
+ "git2-rustls",
+ "git2-ssh",
  "reflect-frontmatter",
  "reflect-graph-io",
  "reflect-graph-paths",
  "reflect-types",
+ "rustls",
  "serde",
  "serde_json",
  "tempfile",
  "tracing",
  "unicase",
  "unicode-normalization",
+ "ureq",
  "walkdir",
 ]
 
@@ -8046,6 +8086,7 @@ dependencies = [
  "percent-encoding",
  "rustls",
  "rustls-pki-types",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "ureq-proto",

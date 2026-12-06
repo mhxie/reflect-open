@@ -22,13 +22,10 @@ import {
 import { chatSystemPrompt } from './system-prompt.ts'
 
 /**
- * The streaming chat engine (Plan 10, read-only first wave): one BYOK call
- * direct from the app to the user's provider, grounded in local notes via the
- * read-only tools. The provider SDK's stream is normalized into a small typed
- * event union so the UI renders text, tool activity, and errors from one
- * shape regardless of provider. Tool payloads stay opaque here — their
- * shapes (and the only code that knows tool names) live in
- * `./note-tools-service`.
+ * The streaming chat engine: one BYOK call direct from the app to the user's
+ * provider, grounded in local notes via read-only tools. The provider stream
+ * is normalized into one typed event union for every provider. Tool payloads
+ * stay opaque here; their shapes and tool names live in `./note-tools-service`.
  *
  * Every turn first verifies where its model runs (fork: on-device AI): a
  * verified on-device model gets the whole history and tools that read
@@ -37,40 +34,33 @@ import { chatSystemPrompt } from './system-prompt.ts'
  */
 
 /**
- * Ceiling on model↔tool round-trips per user turn. The model batches several
- * tool calls into each step, so this is generous headroom for multi-note
- * gathering rather than a tight budget — and the `prepareStep` hook below
- * guarantees the turn still ends with a reply when the ceiling is reached
- * mid-gather (see {@link streamChatTurn}).
+ * Ceiling on model-tool round-trips per user turn. The model batches tool
+ * calls into each step, so this is headroom, not a tight budget. The
+ * `prepareStep` hook in {@link streamChatTurn} still ends the turn with a
+ * reply when the ceiling is reached.
  */
 export const MAX_STEPS = 12
 
-/**
- * One chat turn for {@link ChatEngineService.streamTurn}.
- */
 export interface ChatTurnRequest {
   /**
-   * The provider entry to call, with `model` set to the model id to use.
+   * `model` holds the model id to use.
    */
   config: AiProviderConfig
   /**
-   * The BYOK API key, or an empty string for no-key compatible endpoints.
+   * An empty string for no-key compatible endpoints.
    */
   apiKey: string
   /**
-   * Full model-facing history including the new user message.
+   * Full model-facing history, including the new user message.
    */
   messages: ModelMessage[]
   /**
-   * Local ISO date for the system prompt (daily-note key space).
+   * Local ISO date, in the daily-note key space.
    */
   today: string
-  /**
-   * Whether note search can use embeddings for meaning-based recall.
-   */
   semanticSearchEnabled: boolean
   /**
-   * The file generation of the graph session the turn runs in; note tools read at it.
+   * The file generation of the graph session. Note tools read at it.
    */
   generation: number
   /**
@@ -82,14 +72,10 @@ export interface ChatTurnRequest {
    */
   customSystemPrompt: string
   /**
-   * Graph overview for the system prompt (`ChatGraphContextService.load`), or
-   * `null` to send the prompt without it — required so call sites decide
-   * the degraded mode explicitly rather than forgetting the block.
+   * Graph overview for the system prompt, or `null` to omit it. Required, so
+   * every caller chooses the degraded mode explicitly.
    */
   context: CloudSafe<CloudGraphContext> | null
-  /**
-   * Aborts the provider call mid-stream (the UI's stop button).
-   */
   signal?: AbortSignal
 }
 
@@ -125,9 +111,6 @@ export interface ChatEngineServiceDeps {
   readonly fitToContextWindow: FitToContextWindow
 }
 
-/**
- * Runs tool-grounded chat turns against the user's provider.
- */
 export interface ChatEngineService {
   /**
    * Run one chat turn against the user's configured provider, yielding
@@ -208,32 +191,14 @@ export function createChatEngineService(deps: ChatEngineServiceDeps): ChatEngine
 }
 
 /**
- * {@link streamChatTurn}'s options: {@link ChatTurnRequest} minus provider wiring, plus the tools.
+ * {@link ChatTurnRequest} minus provider wiring, plus the tools.
  */
 export interface ChatTurnOptions {
-  /**
-   * Full model-facing history including the new user message.
-   */
   messages: ModelMessage[]
-  /**
-   * Local ISO date for the system prompt (daily-note key space).
-   */
   today: string
-  /**
-   * Whether note search can use embeddings for meaning-based recall.
-   */
   semanticSearchEnabled: boolean
-  /**
-   * User-authored instructions appended to Reflect's built-in system prompt.
-   */
   customSystemPrompt: string
-  /**
-   * Graph overview for the system prompt, or `null` to omit the block.
-   */
   context: CloudSafe<CloudGraphContext> | null
-  /**
-   * Aborts the provider call mid-stream (the UI's stop button).
-   */
   signal?: AbortSignal | undefined
   /**
    * The tools the model can call (`NoteToolsService.build`), bound to the
@@ -258,9 +223,9 @@ export async function* streamChatTurn(
   model: TargetModel<VerifiedModelTarget>,
   options: ChatTurnOptions,
 ): AsyncGenerator<ChatStreamEvent> {
-  // Messages for all *completed* steps (cumulative, assistant/tool pairs)…
+  // Messages for all completed steps, cumulative.
   let stepMessages: ModelMessage[] = []
-  // …and the text streamed so far in the step still in flight.
+  // Text streamed so far in the step still in flight.
   let pendingText = ''
   const partialMessages = (): ModelMessage[] => {
     return pendingText === ''
@@ -284,10 +249,8 @@ export async function* streamChatTurn(
       tools: options.tools,
       stopWhen: isStepCount(MAX_STEPS),
       // On the final permitted step, disable tools so the model must answer
-      // from what it has already gathered. Without this a turn still calling
-      // tools when the ceiling fires ends on a tool result with no reply — the
-      // user sees tool activity, then silence. `stepNumber` counts completed
-      // steps, so the last step that runs is `MAX_STEPS - 1`.
+      // from what it has gathered. `stepNumber` counts completed steps, so
+      // the last step that runs is `MAX_STEPS - 1`.
       prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: 'none' } : {}),
       ...(options.signal !== undefined ? { abortSignal: options.signal } : {}),
       // `step.response.messages` holds only the messages that step created,
@@ -309,8 +272,7 @@ export async function* streamChatTurn(
           yield { type: 'text-delta', text: part.text }
           break
         case 'finish-step':
-          // onStepEnd has already folded this step's text into
-          // stepMessages; only unfinished-step text may count as partial.
+          // onStepEnd has already folded this step's text into stepMessages.
           pendingText = ''
           break
         case 'tool-call': {
@@ -347,8 +309,8 @@ export async function* streamChatTurn(
 
     yield { type: 'complete', messages: await result.responseMessages }
   } catch (cause) {
-    // Belt and braces: most failures surface as `error` parts above, but a
-    // synchronous throw (bad config, aborted before first byte) lands here.
+    // Most failures arrive as `error` parts. A synchronous throw (bad config,
+    // abort before the first byte) lands here.
     if (options.signal?.aborted === true) {
       yield { type: 'aborted', messages: partialMessages() }
       return

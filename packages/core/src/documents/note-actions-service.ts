@@ -222,9 +222,6 @@ export interface NoteActionsService {
    * Writes nothing when no graph is open.
    */
   setNotesPrivate(paths: readonly string[], isPrivate: boolean): Promise<NotePrivacyBatchResult>
-  /**
-   * Whether `path` may be moved to the trash; see {@link canTrashNote}.
-   */
   canTrash(path: string): boolean
   /**
    * Delete a regular note and detach its editor session without flushing.
@@ -237,12 +234,10 @@ export interface NoteActionsService {
    * marks it `trashed` until the index drops it (the desktop watcher's
    * reindex, or the mobile write echo). Daily notes are intentionally blocked.
    *
-   * The session first pauses persistence and settles its initial load plus any
-   * write already in flight. A lazy-created note that still has no backing file
-   * is deleted by discarding that session alone. Otherwise delete first, discard
-   * second. If the filesystem delete fails, persistence resumes so the mounted
-   * editor remains intact. Only once the file is in trash do we discard the
-   * session; otherwise a normal teardown flush could recreate the deleted file.
+   * A lazy-created note with no backing file is deleted by discarding its
+   * session alone. Otherwise the file is deleted first and the session is
+   * discarded second, because a teardown flush could recreate the file. A
+   * failed delete resumes persistence, so the mounted editor stays intact.
    *
    * Never rejects and reports nothing: a failure comes back in `failed`.
    */
@@ -265,9 +260,8 @@ export interface NoteActionsService {
   /**
    * The most durable deep link the note can have. A daily note is addressed
    * by its date. A regular note is addressed by its frontmatter `id`, minted
-   * here on first use for notes that predate Plan 17's ids or were created
-   * outside Reflect, so the link survives every rename; the id lands through
-   * the session-or-disk frontmatter channel like pin and private do.
+   * here on first use for notes without one, so the link survives every
+   * rename.
    */
   deepLinkFor(path: string): Promise<string>
   /**

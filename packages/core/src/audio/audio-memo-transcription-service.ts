@@ -56,14 +56,8 @@ export const AUDIO_MEMOS_NOTE_TITLE = 'Audio memos'
  */
 const MAX_PART_FAILURES = 3
 
-/**
- * The wait between two attempts on a segment.
- */
 const RETRY_WAIT_MS = 60 * 60_000
 
-/**
- * One reconcile pass of {@link AudioMemoTranscriptionService}.
- */
 export interface ReconcileAudioMemosInput {
   /**
    * `GraphInfo.generation`, pins every write to the issuing graph.
@@ -125,7 +119,7 @@ export interface ReconcileAudioMemosOutcome {
    */
   transcribed: number
   /**
-   * Memos whose every segment failed for good — tombstoned with a failure note.
+   * Memos whose every segment failed for good. Each gets a failure note as its tombstone.
    */
   rejected: number
   /**
@@ -189,9 +183,8 @@ export interface AudioMemoTranscriptionSessionOptions {
 }
 
 /**
- * The transcription half of the audio-memo pipeline, which is raw-first like
- * the capture-inbox spool: the recording itself is the durable artifact, and
- * transcription is async enrichment that can fail and retry a few times.
+ * The transcription half of the audio-memo pipeline. The recording is the
+ * durable artifact; transcription is async enrichment that can fail and retry.
  *
  * A memo's transcription is a note with the **same basename**
  * (`notes/<base>.md`). Any memo without one resolves or creates the
@@ -209,14 +202,12 @@ export interface AudioMemoTranscriptionSessionOptions {
  * container) is tombstoned with a failure note at once — retrying the same
  * bytes can't help. The recording itself is never removed.
  *
- * Deleting a transcription note does **not** resurrect it: the daily-note
- * backlink doubles as the tombstone (a memo is only pending while *neither*
- * its note nor its backlink exists). Deleting both regenerates the
- * transcription on the next pass — the documented way to redo one. The
- * backlink targets the memo's *base name*, declared as a frontmatter alias
- * on the transcription note: bases are unique per recording, so two memos
- * stopped within the same second (whose display titles collide) can never
- * tombstone each other, and the link survives a note-title rename.
+ * The daily-note backlink is the tombstone: a memo is pending only while
+ * *neither* its note nor its backlink exists, so deleting both is the way to
+ * redo a transcription. The backlink targets the memo's *base name*, declared
+ * as a frontmatter alias on the note: bases are unique per recording, so two
+ * memos from the same second never tombstone each other, and the link
+ * survives a title rename.
  *
  * Privacy: the captured audio and its fresh transcript (for naming and optional
  * formatting) are sent to user-configured providers — never any existing note
@@ -244,10 +235,9 @@ export interface AudioMemoTranscriptionService {
    * the pass continues with the next one; `stopped` reports the first such
    * failure. Never throws.
    *
-   * A transcription service that answers a whole-session transcript for the
-   * key (the App Review demo) skips all of that: the session gets that
-   * transcript under its timestamp title, with no segment read, no provider
-   * call, and no cache write.
+   * When the transcription service answers a whole-session transcript for the
+   * key (the App Review demo), the session gets that transcript under its
+   * timestamp title, with no segment read, provider call, or cache write.
    */
   reconcile(input: ReconcileAudioMemosInput): Promise<ReconcileAudioMemosOutcome>
   /**
@@ -262,8 +252,8 @@ export interface AudioMemoTranscriptionService {
 
 /**
  * Matches the plain and aliased form of the memo's backlink. The probe is the
- * memo's base, never its display title — titles have second precision and a
- * sibling memo from the same second must not read as this memo's tombstone.
+ * memo's base, never its display title: titles have second precision, so a
+ * sibling memo from the same second has the same title.
  */
 function hasBacklink(source: string, memo: AudioMemoIdentity): boolean {
   return source.includes(`[[${memo.base}`)
@@ -326,7 +316,7 @@ type TranscribeSessionPartsOutcome =
   | { status: 'waiting' }
   | { status: 'stale' }
   /**
-   * A segment tripped the size guard — skip the session, never tombstone.
+   * A segment tripped the size guard: skip the session, never tombstone.
    */
   | { status: 'oversize' }
   /**
@@ -396,10 +386,8 @@ class AudioMemoTranscriptionSessionImpl implements AudioMemoTranscriptionSession
     }
     loop.schedule() // the launch pass: memos left pending by earlier sessions
     loop.retryOnWake() // the network's natural retry signals (focus/online)
-    // Foregrounding on iOS doesn't reliably fire `focus`/`online` on the
-    // webview, becoming visible does. A memo captured (or its
-    // transcription failed offline) while backgrounded gets its retry when
-    // the app comes back.
+    // On iOS, foregrounding reliably fires `visible` on the webview, but not
+    // `focus`/`online`.
     loop.onDispose(
       activity.subscribeVisible(() => {
         loop.schedule()
@@ -536,11 +524,9 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
       return { pending: 0, transcribed: 0, rejected: 0, stopped: null }
     }
 
-    // The gate is consulted again after every slow await (the asset read, the
-    // provider call), not just per session: a graph switch mid-transcription
-    // must not bill another provider call or touch any note. Reads and writes
-    // are additionally generation-pinned in Rust, so even the unguardable gap
-    // between a gate check and the IPC call cannot cross graphs.
+    // The gate is checked after every slow await, not only per session, so a
+    // graph switch bills no further provider call. Rust also pins reads and
+    // writes to the generation, which covers the gap before each IPC call.
     const stale = (): boolean => input.isStale?.() === true
     const engine = await this.#resolveTranscriptionEngine(input, stale)
     if ('stopped' in engine) {
@@ -568,7 +554,7 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
       try {
         const sessionTranscript = apiKey === null ? null : transcription.sessionTranscript(apiKey)
         if (sessionTranscript !== null) {
-          // A whole-session transcript (the App Review demo) — no provider
+          // A whole-session transcript (the App Review demo): no provider
           // calls, no per-segment cache.
           if (!isSessionReady(session, nowMs)) {
             continue
@@ -612,9 +598,8 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
           parts.status === 'waiting' ||
           !isSessionReady(session, nowMs)
         ) {
-          // Still recording, a segment isn't locally readable yet, or a
-          // failed segment waits for its retry — the finished segments are
-          // cached; assembly waits for a later pass.
+          // Still recording, a segment is not local yet, or a failed segment
+          // waits for its retry. Assembly waits for a later pass.
           continue
         }
         if (
@@ -883,12 +868,9 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
   }
 
   /**
-   * Sessions awaiting transcription, oldest first: recordings under
-   * `audio-memos/` grouped by session base, with no same-named transcription
-   * note and no daily-note backlink (the backlink is the tombstone — see the
-   * service doc). Every read is pinned to `generation` — recordings, notes, and
-   * daily-note tombstones must come from one graph session, never a mix across
-   * a switch.
+   * Sessions awaiting transcription, oldest first: no same-named transcription
+   * note and no daily-note backlink. Every read pins to `generation`, so all
+   * inputs come from one graph session.
    */
   async #listPendingSessions(
     generation: number,
@@ -983,9 +965,6 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
     }
   }
 
-  /**
-   * Read a segment's cached result, or `null` when none is stored yet.
-   */
   async #readPartTranscript(
     part: AudioMemoPart,
     generation: number,
@@ -1018,12 +997,9 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
 
   /**
    * Transcribe every uncached segment of one session, caching each result as
-   * it lands. Cached segments cost nothing, so retries after a mid-session
-   * failure only pay for what is still missing — and a session that is still
-   * recording gets its finished segments transcribed while it grows. An
-   * unexpected provider error (network, auth) is counted in the segment's
-   * cache entry and thrown for the caller to classify, until the count
-   * settles the segment as a failure.
+   * it lands. An unexpected provider error (network, auth) is counted in the
+   * segment's cache entry and rethrown, until the count settles the segment
+   * as a failure.
    */
   async #transcribeSessionParts(
     input: TranscribeSessionPartsInput,
@@ -1056,8 +1032,7 @@ class AudioMemoTranscriptionServiceImpl implements AudioMemoTranscriptionService
         return { status: 'oversize' }
       }
       if (part.sizeBytes === 0) {
-        // A stop can flush an empty final segment purely as the end marker —
-        // there is nothing to send a provider.
+        // A stop can flush an empty final segment as the end marker.
         await this.#writePartTranscript(part, { text: '' }, input.generation)
         results.push({ text: '' })
         continue

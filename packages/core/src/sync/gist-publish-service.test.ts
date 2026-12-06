@@ -41,16 +41,10 @@ const REPUBLISH_SOURCE = upsertFrontmatter(BODY, {
 
 interface SetupOptions {
   /**
-   * The note on disk; `null` leaves the file missing. Defaults to {@link BODY}.
+   * `null` leaves the file missing.
    */
   source?: string | null
-  /**
-   * The stored GitHub token. Defaults to `'tok'`.
-   */
   token?: string | null
-  /**
-   * An open session of the note.
-   */
   session?: NoteSession
   /**
    * Rust's answer to the publish's shareable read; the in-memory files' by default.
@@ -120,15 +114,9 @@ function setup(options?: SetupOptions) {
     noteRows,
     progress,
     tokenReads,
-    /**
-     * Make the next disk write reject with `error`.
-     */
     failNextWrite: (error: Error): void => {
       writeFailure = error
     },
-    /**
-     * Answer every gist request of `method` with `reply`.
-     */
     reply: (method: string, reply: TestHttpReply): void => {
       http.on(method, (url) => url.startsWith(GISTS_URL), reply)
     },
@@ -228,8 +216,8 @@ describe('GistPublishService.publish', () => {
   })
 
   it('reads disk, not the empty buffer, when the open session is still loading', async () => {
-    // liveContent === null means the buffer isn't the truth yet: publish must
-    // read the real body from disk, not publish an empty gist.
+    // `liveContent === null` means the buffer is not loaded yet, so publish
+    // reads the body from disk.
     const session = createTestNoteSession({
       generation: 3,
       path: PATH,
@@ -383,7 +371,7 @@ describe('GistPublishService.publish', () => {
       gistUrl: PUBLISHED.htmlUrl,
       gistStale: false,
     })
-    // Stamped with the publishing generation — a reader on another graph won't see it.
+    // Stamped with the publishing generation, so a reader on another graph does not see it.
     expect(noteRows.getOverlaysOn(4).get(PATH)).toBeUndefined()
   })
 

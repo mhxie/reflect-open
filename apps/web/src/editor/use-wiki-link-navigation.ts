@@ -31,11 +31,9 @@ export type WikiLinkNavigation = (options: {
  * to that heading on arrival, in place or in Peek.
  *
  * Resolution is async, and the host pane can unmount or the user can act
- * again while it's in flight — a late navigate would yank the user somewhere
- * they've already left, so every navigation is gated on the shared link
+ * again while it is in flight. A late navigate would yank the user somewhere
+ * they have already left, so every navigation is gated on the shared link
  * intent (`useLinkIntentGuard`).
- *
- * @returns a stable click handler for the editor's wiki-link extension.
  */
 export function useWikiLinkNavigation(options?: { readOnly?: boolean }): WikiLinkNavigation {
   const { linkNavigation } = useAppServices()

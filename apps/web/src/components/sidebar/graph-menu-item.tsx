@@ -20,7 +20,9 @@ interface GraphMenuItemProps {
   onSelect: () => void
 }
 
-/** A recent graph with separate color and switch actions in the same row. */
+/**
+ * A recent graph with separate color and switch actions in the same row.
+ */
 export function GraphMenuItem({ graph, current, onSelect }: GraphMenuItemProps): ReactElement {
   const { colorFor, setColor } = useGraphColors()
   const color = colorFor(graph.root) ?? DEFAULT_GRAPH_COLOR

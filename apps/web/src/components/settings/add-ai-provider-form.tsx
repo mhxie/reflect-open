@@ -28,7 +28,9 @@ import type { AddAiProviderValues } from './add-ai-provider-values.ts'
 import { ModelCombobox } from './model-combobox.tsx'
 
 interface AddAiProviderFormProps {
-  /** Persists the new provider (keychain + settings); rejects on failure. */
+  /**
+   * Persists the new provider (keychain + settings); rejects on failure.
+   */
   onAdd: (draft: NewAiProvider) => Promise<void>
   onClose: () => void
 }

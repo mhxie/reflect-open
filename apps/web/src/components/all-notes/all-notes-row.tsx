@@ -12,7 +12,7 @@ import { LIST_ROW_HEIGHT, ListRow } from './list-row.tsx'
 import { ListRowSubject } from './list-row-subject.tsx'
 
 /**
- * The shared column template (Subject · Level · Snippet · Updated) — the header
+ * The shared column template (Subject · Level · Snippet · Updated), the header
  * row in {@link AllNotesTable} uses the same classes so the columns line up.
  * Tags follow the snippet in its column rather than holding one of their own:
  * most notes have none, and a fixed tags column left that width empty on
@@ -22,20 +22,19 @@ import { ListRowSubject } from './list-row-subject.tsx'
 export const ALL_NOTES_GRID =
   'grid grid-cols-[minmax(0,15rem)_3rem_minmax(0,1fr)_6rem] items-center gap-4 pl-12 pr-7'
 
-/**
- * Height (px) of a row: the shared list row's.
- */
-export const ALL_NOTES_ROW_HEIGHT = LIST_ROW_HEIGHT
+export const ALL_NOTES_ROW_HEIGHT_PX = LIST_ROW_HEIGHT
 
 interface AllNotesRowProps {
   note: NoteListEntry
-  /** Whether this row is part of the current multi-selection. */
   selected: boolean
-  /** Body click: select, honoring ⌘/Ctrl (toggle) and Shift (range) modifiers. */
+  /**
+   * Body click: select, honoring ⌘/Ctrl (toggle) and Shift (range) modifiers.
+   */
   onSelect: (path: string, event: Pick<MouseEvent, 'metaKey' | 'ctrlKey' | 'shiftKey'>) => void
-  /** Indicator click: toggle this row (Shift extends a range) — V1's check gutter. */
+  /**
+   * Indicator click: toggle this row (Shift extends a range), Reflect Classic's check gutter.
+   */
   onToggle: (path: string, event: Pick<MouseEvent, 'shiftKey'>) => void
-  /** Open the note (subject click / double-click). */
   onOpen: (path: string, event?: ModClickEvent) => void
 }
 

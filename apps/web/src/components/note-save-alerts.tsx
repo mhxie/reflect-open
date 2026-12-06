@@ -4,13 +4,11 @@ import { Button } from '@/components/ui/button.tsx'
 import type { AssetSaveError } from '@reflect/core'
 
 interface NoteSaveAlertsProps {
-  /** The session's save error, if its last write failed. */
   saveError: string | null
   /** Whether editing is paused until the session can save again. */
   saveBlocked?: boolean | undefined
   /** Retry the session's blocked save. */
   retrySave?: (() => void) | undefined
-  /** A pasted image or dropped file that could not be saved. */
   assetSaveError?: AssetSaveError | null | undefined
 }
 

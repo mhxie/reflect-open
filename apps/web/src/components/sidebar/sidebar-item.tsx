@@ -3,10 +3,14 @@ import { cn } from '@/lib/utils.ts'
 import { SidebarShortcutHint } from './sidebar-shortcut-hint.tsx'
 
 interface SidebarItemProps {
-  /** A 24px icon node — the V1 custom glyphs, or a Lucide icon in a 24px box. */
+  /**
+   * An icon node: a Reflect Classic custom glyph, or a Lucide icon in a box of the same size.
+   */
   icon: ReactNode
   label: string
-  /** Keymap binding hinted on hover/focus (e.g. `Mod-d`). */
+  /**
+   * Keymap binding hinted on hover/focus (e.g. `Mod-d`).
+   */
   binding?: string | undefined
   active?: boolean
   onClick: () => void

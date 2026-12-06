@@ -113,7 +113,7 @@ fn first_h1(body: &str) -> Option<String> {
     None
 }
 
-/// Split positions of v1 subject-alias separators: exactly two slashes, not
+/// Split positions of Reflect Classic subject-alias separators: exactly two slashes, not
 /// preceded by `:` or `/` and not followed by `/`, so URL schemes
 /// (`https://…`) and slash runs never split. Mirrors the TS
 /// `SUBJECT_ALIAS_SEPARATOR` regex (`subject-aliases.ts`); the bytes checked
@@ -140,7 +140,7 @@ fn split_subject_segments(title: &str) -> Vec<&str> {
     segments
 }
 
-/// The TS `subjectAliases` (`subject-aliases.ts`): Reflect V1's `//` title
+/// The TS `subjectAliases` (`subject-aliases.ts`): Reflect Classic's `//` title
 /// convention (`Charlotte MacCaw // Mum`) derived as aliases — each segment
 /// trimmed, empties dropped, deduplicated by fold key, first segment included.
 fn subject_aliases(title: &str) -> Vec<String> {
@@ -284,7 +284,7 @@ fn derive_title(rel_path: &str, frontmatter: &Frontmatter, body: &str) -> String
 
 /// Derive a note's metadata from its source, as the TS indexer would:
 /// `aliases:` frontmatter verbatim, then the linkable form of any rich title
-/// or rich frontmatter alias, then the v1 subject aliases derived from the
+/// or rich frontmatter alias, then the Reflect Classic subject aliases derived from the
 /// title; later stages skip keys an earlier row already claims (the TS
 /// `projectNoteAliases`, `indexed-note.ts`).
 pub fn parse_note_meta(rel_path: &str, source: &str) -> NoteMeta {
@@ -406,7 +406,7 @@ pub fn read_note(
     Ok(Note { content, meta })
 }
 
-/// Enforce the privacy contract without returning content (used by `path`).
+/// Enforce the privacy contract without returning content.
 /// The raw bytes are classified, so a note that isn't UTF-8 is checked too.
 /// A missing file has nothing to protect; any other read failure refuses.
 pub fn ensure_not_private(
@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(meta.title, "Real Title");
     }
 
-    /// Parity with `subjectAliases` (`subject-aliases.ts`): v1 `//` titles
+    /// Parity with `subjectAliases` (`subject-aliases.ts`): Reflect Classic `//` titles
     /// derive every trimmed segment, first included, deduplicated by fold key.
     #[test]
     fn subject_aliases_match_the_ts_derivation() {

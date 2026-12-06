@@ -14,7 +14,9 @@ import { cn } from '@/lib/utils.ts'
 import { useCoreServices } from '@/services/services-provider.tsx'
 
 interface DailyContextSidebarProps {
-  /** The day the sidebar describes — a validated ISO date from the route. */
+  /**
+   * The day the sidebar describes, a validated ISO date from the route.
+   */
   date: string
 }
 

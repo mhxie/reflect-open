@@ -222,7 +222,6 @@ const NO_ASSET_TEXT_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495
  */
 const FOLDED_SECURE = '\u{17F}ecure'
 
-/** A public retrieval hit, overridable per test. */
 function hit(overrides: Partial<RetrievalHit>): RetrievalHit {
   return {
     path: 'notes/public.md',
@@ -236,7 +235,6 @@ function hit(overrides: Partial<RetrievalHit>): RetrievalHit {
   }
 }
 
-/** A public recents query row, overridable per test. */
 function recentRow(overrides: Partial<RecentNoteRow>): RecentNoteRow {
   return {
     path: 'notes/public.md',
@@ -248,7 +246,6 @@ function recentRow(overrides: Partial<RecentNoteRow>): RecentNoteRow {
   }
 }
 
-/** A public daily query row for `date`, overridable per test. */
 function dailyRow(date: string, overrides: Partial<DailyNoteRow> = {}): DailyNoteRow {
   return {
     path: `daily/${date}.md`,
@@ -261,7 +258,6 @@ function dailyRow(date: string, overrides: Partial<DailyNoteRow> = {}): DailyNot
   }
 }
 
-/** Execute `search_notes` directly. */
 async function runSearch(
   tools: NoteTools,
   input: { query: string; limit?: number },
@@ -269,12 +265,10 @@ async function runSearch(
   return await tools.search_notes.execute(input, CALL)
 }
 
-/** Execute `read_notes` directly. */
 async function runReadNotes(tools: NoteTools, paths: string[]): Promise<ReadNotesOutput> {
   return await tools.read_notes.execute({ paths }, CALL)
 }
 
-/** Read a single path via `read_notes`, returning its lone result. */
 async function runRead(tools: NoteTools, path: string): Promise<ReadNoteResult> {
   const [note] = (await runReadNotes(tools, [path])).notes
   if (note === undefined) {
@@ -283,12 +277,10 @@ async function runRead(tools: NoteTools, path: string): Promise<ReadNoteResult> 
   return note
 }
 
-/** Execute `read_assets` directly. */
 async function runReadAssets(tools: NoteTools, paths: string[]): Promise<ReadAssetsOutput> {
   return await tools.read_assets.execute({ paths }, CALL)
 }
 
-/** Read a single asset via `read_assets`, returning its lone result. */
 async function runReadAsset(tools: NoteTools, path: string): Promise<ReadAssetResult> {
   const [asset] = (await runReadAssets(tools, [path])).assets
   if (asset === undefined) {
@@ -297,7 +289,6 @@ async function runReadAsset(tools: NoteTools, path: string): Promise<ReadAssetRe
   return asset
 }
 
-/** Execute `list_recent_notes` directly. */
 async function runRecents(
   tools: NoteTools,
   input: { limit?: number; tag?: string | null },
@@ -305,7 +296,6 @@ async function runRecents(
   return await tools.list_recent_notes.execute(input, CALL)
 }
 
-/** Execute `list_daily_notes` directly. */
 async function runDailies(
   tools: NoteTools,
   input: { start: string; end: string },
@@ -430,7 +420,7 @@ describe('read_notes', () => {
       },
     })
     const output = await runReadNotes(tools, ['notes/a.md', 'notes/gone.md', 'notes/b.md'])
-    // Order is preserved and a missing note refuses on its own — the readable
+    // Order is preserved and a missing note refuses on its own; the readable
     // notes around it still come back.
     expect(output.notes.map((note) => note.ok)).toEqual([true, false, true])
     expect(output.notes[1]).toMatchObject({ ok: false, path: 'notes/gone.md' })
@@ -557,7 +547,9 @@ describe('read_assets', () => {
   const PUBLIC_REF = '# Board deck\n\n![chart](assets/chart.png)\n'
   const PRIVATE_REF = `---\nprivate: true\n---\n# Diary\n\n![chart](assets/chart.png)\n`
 
-  /** Tools over an in-memory file map + a fixed referencing-notes answer. */
+  /**
+   * Tools over an in-memory file map and a fixed referencing-notes answer.
+   */
   function assetTools(
     files: Record<string, string>,
     refs: string[],

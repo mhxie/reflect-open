@@ -1,18 +1,16 @@
 //! Asset intake: streamed uploads and file-to-file imports into `assets/`.
 //!
-//! Two ways bytes become a graph asset, both landing through one collision
-//! policy ([`persist_unique`]) so a name is decided exactly once, race-free,
-//! by the filesystem:
+//! Both paths land through one collision policy ([`persist_unique`]), so the
+//! filesystem decides a name exactly once, race-free:
 //!
 //! - **Streamed upload** (`asset_upload_begin` / `_append` / `_commit` /
 //!   `_abort`): the paste/drop path. The webview holds a `File` with no OS
-//!   path, so bytes cross the IPC — as **raw request bodies** (no base64, no
-//!   JSON), in chunks, into a temp file under `.reflect/tmp/` (excluded from
-//!   indexing and sync, so the watcher never sees a half-written upload).
-//!   Commit renames into `assets/`.
+//!   path, so bytes cross the IPC as raw request bodies, in chunks, into a
+//!   temp file under `.reflect/tmp/`. That directory is excluded from
+//!   indexing and sync, so the watcher never sees a half-written upload.
 //! - **Import** (`asset_import`): the file-picker path. The source has a real
 //!   OS path, so Rust copies file-to-file and the bytes never enter webview
-//!   memory at all.
+//!   memory.
 //!
 //! Both take the path of the note the attachment is for, and Rust picks the
 //! destination from it ([`attachment_destination`]): an ordinary note's
@@ -21,9 +19,8 @@
 //! landed through directory descriptors with the same `-2`, `-3`, … policy.
 //! A note in a read-only local-only folder takes none.
 //!
-//! Both are generation-pinned like every mutating command: a graph switch
-//! mid-upload strands the temp file in the *old* graph's `.reflect/tmp/` and
-//! the commit is rejected loudly.
+//! Both are generation-pinned: a graph switch mid-upload strands the temp file
+//! in the old graph's `.reflect/tmp/` and the commit fails.
 
 use std::collections::HashMap;
 use std::fs;
@@ -45,7 +42,7 @@ use reflect_graph_paths::LocalOnlyFolders;
 
 use crate::Core;
 
-/// Header carrying the upload id on `asset_upload_append` calls — raw-body
+/// Header carrying the upload id on `asset_upload_append` calls. Raw-body
 /// requests have no JSON args, so the id travels out-of-band.
 pub const UPLOAD_ID_HEADER: &str = "x-upload-id";
 /// Collision probes before giving up, mirroring `probeNotePath`'s cap.
@@ -256,14 +253,12 @@ fn land(
 }
 
 /// Persist a staged upload at an exact target path, creating parent
-/// directories. No-clobber: the temp file only ever *claims* a free path, so
-/// a concurrent writer's file is never overwritten. Like [`persist_unique`],
-/// fsyncs before the rename — durability is the persist helpers' job, never
-/// their callers'.
+/// directories. The temp file only claims a free path, so a concurrent
+/// writer's file is never overwritten. Like [`persist_unique`], it fsyncs
+/// before the rename.
 fn persist_exact(temp: tempfile::NamedTempFile, target: &Path) -> AppResult<()> {
-    // An iCloud-evicted file occupies its path through its `.icloud` stub
-    // alone — `persist_noclobber` would happily claim the logical name and
-    // collide with the re-download (Plan 21).
+    // An iCloud-evicted file occupies its path only through its `.icloud`
+    // stub, which `persist_noclobber` does not see (Plan 21).
     if file_occupied(target) {
         return Err(AppError::io(format!(
             "target already exists: {}",
@@ -282,11 +277,9 @@ fn persist_exact(temp: tempfile::NamedTempFile, target: &Path) -> AppResult<()> 
 /// Copy `source` into the graph at `target`, staging the bytes under
 /// `.reflect/tmp/` so the watcher never sees a partial file.
 ///
-/// Idempotent by construction, in both directions: a segment's path encodes
-/// its session and position, so an existing target *is* that same segment,
-/// and a source that is already gone means an earlier ingest moved it (or a
-/// cancelled session swept it away while this capture sat in the queue).
-/// Neither is a failure worth parking the capture queue behind.
+/// Idempotent: a segment's path encodes its session and position, so an
+/// existing target is that same segment, and a missing source means an
+/// earlier ingest moved it or a cancelled session swept it away.
 #[cfg(test)]
 fn import_exact(source: &Path, staging: &Path, target: &Path) -> AppResult<()> {
     match stage_import(source, staging, target)? {
@@ -324,9 +317,8 @@ fn persist_import(temp: tempfile::NamedTempFile, target: &Path) -> AppResult<()>
 }
 
 impl Core {
-    /// Command: start a streamed asset upload: creates a temp file in the
-    /// graph's staging dir and returns the upload id for
-    /// `asset_upload_append`/`_commit`.
+    /// Command: start a streamed asset upload in the graph's staging dir and
+    /// return its upload id.
     pub fn asset_upload_begin(&self, generation: u64) -> AppResult<String> {
         // Process-local sequence: ids only need to be unique within this app run
         // (the registry dies with the process), so a counter beats a uuid dep.
@@ -415,9 +407,8 @@ impl Core {
         Ok(())
     }
 
-    /// Command: discard an in-flight upload; dropping the temp file deletes
-    /// it. Idempotent — aborting an unknown id (already committed, or lost to
-    /// a restart) is fine.
+    /// Command: discard an in-flight upload. Idempotent: an unknown id (already
+    /// committed, or lost to a restart) succeeds.
     pub fn asset_upload_abort(&self, id: String) -> AppResult<()> {
         lock_uploads(&self.asset_uploads)?.remove(&id);
         Ok(())

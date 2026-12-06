@@ -200,9 +200,6 @@ function setup(options?: {
     index,
     graph,
     activity,
-    /**
-     * Publish `session` as the open graph's session, as a graph open does.
-     */
     openSession: (session: GraphSession | null) => {
       graph.session = session
       for (const listener of graphListeners) {
@@ -584,8 +581,7 @@ describe('createIndexLifecycleService', () => {
   })
 
   it('refresh() coalesces stacked triggers into a single queued rerun', async () => {
-    // Resume, poll-end, and watch-failed can fire together; each used to
-    // abort the in-flight pass and start another — a full pass per trigger.
+    // Resume, poll-end, and watch-failed can fire together.
     const held = heldScans()
     const { index, passes } = setup({ onScan: held.onScan })
 
@@ -1239,9 +1235,6 @@ describe('requestReread', () => {
 })
 
 describe('followActivity', () => {
-  /**
-   * Wait until every pass the lifecycle started has settled.
-   */
   async function settle(index: { settled: () => Promise<void> }): Promise<void> {
     await Promise.resolve()
     await index.settled()

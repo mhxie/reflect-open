@@ -108,7 +108,7 @@ export interface RecentNoteRow {
 
 export interface RecentNotesOptions {
   /**
-   * Row cap — the most recently edited notes win.
+   * Row cap: the most recently edited notes win.
    */
   limit: number
   /**

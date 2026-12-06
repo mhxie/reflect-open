@@ -20,7 +20,7 @@ export interface NoteMenuTarget {
   readonly isPinned: boolean
 }
 
-type NoteMenuAction = ContextMenuAction & { id: NoteMenuId }
+type NoteMenuAction = ContextMenuAction<NoteMenuId>
 
 type NoteMenuItem = NoteMenuAction | ContextMenuSeparator
 

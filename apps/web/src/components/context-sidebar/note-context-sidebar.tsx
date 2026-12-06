@@ -7,7 +7,9 @@ import { SimilarNotesSection } from './similar-notes-section.tsx'
 import { WikiLanguageSwitch } from './wiki-language-switch.tsx'
 
 interface NoteContextSidebarProps {
-  /** Graph-relative path of the open note the sidebar describes. */
+  /**
+   * Graph-relative path of the open note the sidebar describes.
+   */
   path: string
 }
 

@@ -65,11 +65,9 @@ function byteSize(contents: string): number {
 function isShareableNotePath(path: string): boolean {
   return isSafeVisibleGraphPath(path) && path.endsWith('.md')
 }
-
 /**
 
  * Rejects a call pinned to a generation other than `current`, like Rust does.
-
  */
 function checkGeneration(current: number | undefined, generation: number | undefined): void {
   if (current !== undefined && generation !== undefined && generation !== current) {
@@ -464,10 +462,6 @@ export function createTestNoteFileService(
   return new TestNoteFileServiceImpl(options)
 }
 
-/**
- * A {@link NoteFileService} that forwards each member to `inner`, except the
- * ones `overrides` replaces. The inner service keeps its own behavior.
- */
 class NoteFileOverrideService implements WritableNoteFileService {
   readonly #inner: WritableNoteFileService
   readonly #overrides: Partial<WritableNoteFileService>
@@ -985,9 +979,7 @@ export interface TestNoteLinkResolverServiceOptions {
 }
 
 /**
-
  * One call to a {@link TestNoteLinkResolverService}, with its result.
-
  */
 export type NoteLinkResolution =
   | {
@@ -1012,9 +1004,6 @@ export interface TestNoteLinkResolverService extends NoteLinkResolverService {
   calls(): readonly NoteLinkResolution[]
 }
 
-/**
- * Forwards every member to the real service and records each resolution.
- */
 class TestNoteLinkResolverServiceImpl implements TestNoteLinkResolverService {
   readonly #inner: NoteLinkResolverService
   readonly #log: NoteLinkResolution[] = []
@@ -1086,9 +1075,6 @@ export interface TestNoteCreationService extends NoteCreationService {
   created(): readonly string[]
 }
 
-/**
- * Forwards every member to the real service and records each created path.
- */
 class TestNoteCreationServiceImpl implements TestNoteCreationService {
   readonly #inner: NoteCreationService
   readonly #createdLog: string[] = []

@@ -78,9 +78,6 @@ const noteReadSchema = z.object({ content: z.string(), hash: z.string() })
  */
 export type NoteRead = z.infer<typeof noteReadSchema>
 
-/**
- * The outcome of {@link NoteFileService.write}.
- */
 export interface NoteWriteResult {
   /**
    * The full text now on disk when the disk text had moved past the expected

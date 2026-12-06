@@ -27,7 +27,6 @@ interface WorkspaceContentProps {
   graph: GraphInfo
 }
 
-/** The context panel for the route's sidebar target, if it gets one. */
 function contextSidebarFor(target: ContextSidebarTarget | null): ReactElement | undefined {
   if (target === null) {
     return undefined

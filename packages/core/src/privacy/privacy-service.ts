@@ -11,19 +11,17 @@ import type { CloudSafe } from './cloud-safe.ts'
  * inside a local-only folder (`../graph/local-only.ts`) is private by its
  * path, whatever its frontmatter says — every gate here checks both.
  *
- * Enforcement is structural, not call-site discipline: provider-bound
- * payloads carry note content only as {@link CloudSafe} values, and the
- * *only* constructors for `CloudSafe` live in this module, where the privacy
- * checks run. An unchecked payload can't be built: adding a new outbound
- * integration means minting its content here or it won't typecheck.
+ * Provider-bound payloads carry note content only as {@link CloudSafe}
+ * values, and the only constructors for `CloudSafe` live in this module,
+ * where the privacy checks run. A new outbound integration mints its
+ * content here, or it does not typecheck.
  */
 
 /**
- * The one place a `CloudSafe` is born. Private by design.
+ * The one place a `CloudSafe` is born. The brand has no runtime
+ * representation: the privacy checks live in the callers.
  */
 function mint<T>(value: T): CloudSafe<T> {
-  // The brand has no runtime representation, so this assertion is the
-  // entire implementation — the guarantees live in the callers below.
   return value as CloudSafe<T>
 }
 
@@ -222,20 +220,16 @@ export interface CloudGraphContext {
    */
   tags: { tag: string; count: number }[]
   /**
-   * The facet list was capped — more tags exist.
+   * The facet list was capped: more tags exist.
    */
   tagsTruncated: boolean
 }
 
 /**
- * Gate the graph-level stats block for the system prompt. Unlike the
- * per-note gates there is nothing to re-check live: these are aggregates
- * with no note identity attached, so privacy rests on the **queries** —
- * callers must compute every figure over `is_private = 0` rows only
- * (`loadGraphStats` does). The index-lag window the live probes close
- * elsewhere (a note marked private moments before reindex) is accepted
- * here: no title, path, or content can leak through an aggregate — at
- * worst a tag name that was public seconds earlier is still counted.
+ * Gate the graph-level stats block for the system prompt. The aggregates
+ * carry no note identity, so there is no live re-check: callers compute
+ * every figure over `is_private = 0` rows only. The index lag is accepted
+ * here, because an aggregate holds no title, path, or content.
  */
 export function cloudSafeGraphContext(context: CloudGraphContext): CloudSafe<CloudGraphContext> {
   return mint(context)
@@ -287,13 +281,11 @@ export interface CloudAssetDescription {
 }
 
 /**
- * Gate one asset's stored description (Plan 20's `<asset>.reflect.md`) for an
- * outbound payload. Callers pass the asset's **live** privacy verdict as
- * `isPrivate` — sendable only when the asset is referenced by ≥1 public note
- * and 0 private notes, decided from each referencing note's markdown at call
- * time (`classifyAssetFromNotes`), because the sidecar on disk can predate a
- * note turning private. A blocked asset throws {@link PrivateNoteError}
- * before any description text is minted.
+ * Gate one asset's stored description (`<asset>.reflect.md`) for an outbound
+ * payload. Callers pass the asset's **live** verdict as `isPrivate`: the
+ * asset is sendable only when at least one public note and no private note
+ * reference it, read from each note at call time, because the sidecar can
+ * predate a note turning private. A blocked asset throws {@link PrivateNoteError}.
  */
 export function cloudSafeAssetDescription(
   localOnly: LocalOnlyFolders,
@@ -308,12 +300,9 @@ export function cloudSafeAssetDescription(
 }
 
 /**
- * Gate a text selection (the AI menu's editor selection) for an outbound
- * payload. The selection is note content, so the same contract as
- * {@link cloudSafeNoteContent} applies: callers pass the source note's **live**
- * privacy flag, and a private note throws {@link PrivateNoteError} before the
- * text is minted. `SelectionTransformService` only renders its prompt from the
- * minted value, so an unchecked selection cannot typecheck its way to a provider.
+ * Gate an editor selection for an outbound payload. The selection is note
+ * content, so the contract of {@link cloudSafeNoteContent} applies: callers
+ * pass the source note's **live** privacy flag.
  */
 export function cloudSafeSelection(
   localOnly: LocalOnlyFolders,

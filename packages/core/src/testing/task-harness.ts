@@ -105,9 +105,6 @@ class StepGate {
   }
 }
 
-/**
- * The address of a task: its note and its locator.
- */
 export interface TaskAddress extends TaskLocator {
   notePath: string
 }
@@ -437,9 +434,6 @@ export class TaskHarness {
       })
   }
 
-  /**
-   * Release the index database.
-   */
   close(): void {
     this.database.close()
   }

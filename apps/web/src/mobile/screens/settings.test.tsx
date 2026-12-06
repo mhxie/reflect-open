@@ -25,15 +25,6 @@ import { MOBILE_PLATFORM, renderInApp } from '@/test-utils/render-in-app.tsx'
 import { MobileSettings } from './settings.tsx'
 import { swipeDrawerClosed } from '@/test-utils/drawer.ts'
 
-/**
- * The mobile Settings screen (the pushed card that replaced the bottom
- * sheet): the graph row disclosing into the Graphs screen, appearance and
- * editor preferences writing the shared settings document, the Git repository
- * group's plain-language status + Stop syncing through the sync controller, the
- * one door to a repository, the device's Accounts group, and graceful
- * degradation where the graph runs no sync lifecycle.
- */
-
 function connected(status: Extract<GitSyncState, { phase: 'connected' }>['status']): GitSyncState {
   return {
     phase: 'connected',
@@ -149,9 +140,6 @@ async function mount(options?: MountOptions) {
 
 type MountedSettings = Awaited<ReturnType<typeof mount>>
 
-/**
- * Wait until the settings document holds `patch`.
- */
 async function expectSettings(view: MountedSettings, patch: Partial<Settings>): Promise<void> {
   await vi.waitFor(() => expect(view.core.settings.get()).toMatchObject(patch))
 }
@@ -461,6 +449,20 @@ describe('MobileSettings', () => {
     await mount()
 
     await expect.element(page.getByText('Quick notes')).not.toBeInTheDocument()
+  })
+
+  it('offers the ChatGPT plan sign-in on iOS', async () => {
+    await mount({ ios: true })
+
+    await expect.element(page.getByRole('button', { name: 'Use your ChatGPT plan' })).toBeVisible()
+  })
+
+  it('hides the ChatGPT plan sign-in outside iOS', async () => {
+    await mount()
+
+    await expect
+      .element(page.getByRole('button', { name: 'Use your ChatGPT plan' }))
+      .not.toBeInTheDocument()
   })
 
   it('tracks a prompt that hydrates while its editor is open', async () => {

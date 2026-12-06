@@ -11,7 +11,6 @@ import {
 import { queryKeys } from '@/lib/query-client.ts'
 import type { AllNotesFilter } from '@reflect/app'
 
-/** Templates shared by the settings list and insertion picker. */
 export function createTemplatesQueryOptions(
   indexQuery: IndexQueryService,
   root: string | undefined,
@@ -22,7 +21,6 @@ export function createTemplatesQueryOptions(
   })
 }
 
-/** Daily-note dates shared by desktop and mobile calendars. */
 export function createDailyDatesQueryOptions(
   dailyNotes: DailyNoteService,
   root: string | undefined,
@@ -168,7 +166,6 @@ export function createWikiEntriesQueryOptions(
   })
 }
 
-/** Persisted chat conversations shared by desktop and mobile history menus. */
 export function createChatConversationsQueryOptions(
   chatHistory: CoreServices['chatHistory'],
   root: string | undefined,

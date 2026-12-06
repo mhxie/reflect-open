@@ -33,25 +33,18 @@ import { formatBytes } from '../lib/format-bytes.ts'
 import { noop } from '@ocavue/utils'
 
 /**
- * Above this size, a save gets a non-blocking status-line warning. Never a
- * wall (it's the user's disk), and not a modal either (the drop already
- * said what the user wants), but git backup is the quiet constraint: every
- * binary lives in history forever, and GitHub hard-rejects files over
- * 100 MB, so the size is worth a mention.
+ * Above this size, a save gets a non-blocking status-line warning: git
+ * history keeps every binary forever, and GitHub rejects files over 100 MB.
  */
 export const LARGE_FILE_BYTES = 25 * 1024 * 1024
 
 /**
-
  * The custom URI scheme the Rust shell serves graph attachments on.
-
  */
 const ASSET_PROTOCOL = 'reflect-asset'
 
 /**
-
  * Asset file extension for each image MIME type that gets `pasted-…` naming.
-
  */
 const EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
   'image/png': 'png',
@@ -62,9 +55,7 @@ const EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
 }
 
 /**
-
  * How an Obsidian `![[target]]` embed renders.
-
  */
 export type WikiEmbedDisplay =
   | { readonly kind: 'note' }
@@ -72,14 +63,9 @@ export type WikiEmbedDisplay =
   | { readonly kind: 'file'; readonly href: string }
 
 /**
-
  * The failed save a note pane reports on: which banner copy, and the cause.
-
  */
 export interface AssetSaveError {
-  /**
-   * 'image' for files named as pasted images, 'file' for everything else.
-   */
   readonly kind: 'image' | 'file'
   readonly message: string
 }
@@ -130,9 +116,7 @@ export interface AttachmentSaveScope {
 }
 
 /**
-
  * Where {@link AttachmentService.attachFilesToNote} inserts its links.
-
  */
 export interface AttachmentInsertTarget {
   insertMarkdown(markdown: string): void
@@ -145,9 +129,6 @@ export interface AttachFilesRequest {
    * folder from it.
    */
   readonly notePath: string
-  /**
-   * The absolute source paths the user picked.
-   */
   readonly sources: readonly string[]
   /**
    * The target note's mounted editor, or null; looked up again after every await.
@@ -298,18 +279,14 @@ export interface AttachmentService {
 }
 
 /**
-
  * A visible managed file, including formats that can only be revealed.
-
  */
 export function isManagedAssetPath(path: string): boolean {
   return path.startsWith('assets/') && !path.includes('\0') && isSafeVisibleGraphPath(path)
 }
 
 /**
-
  * The attachment a source opens, given how the note resolves attachment destinations.
-
  */
 function assetOpenPath(source: string, resolved: string | null): string | null {
   return resolved ?? (isManagedAssetPath(source) ? source : null)
@@ -336,20 +313,16 @@ function attachmentFolderOf(localOnly: LocalOnlyFolders, notePath: string): stri
   const folder = localOnlyFolderRoot(localOnly, notePath)
   return folder === null ? 'assets/' : `${folder}/assets/`
 }
-
 /**
 
  * Escape `\`, `[`, and `]` so a filename stays inside its `[text]` label.
-
  */
 function escapeLinkLabel(name: string): string {
   return name.replaceAll(/[\\[\]]/g, String.raw`\$&`)
 }
 
 /**
-
  * How an Obsidian `![[target]]` embed renders; see {@link AttachmentService.resolveWikiEmbed}.
-
  */
 export function wikiEmbedDisplay(target: string): WikiEmbedDisplay | undefined {
   const embed = resolveWikiEmbedTarget(target)
@@ -398,17 +371,12 @@ class AttachmentSaveScopeImpl implements AttachmentSaveScope {
   }
 }
 
-/**
- * An {@link AttachmentSaveScope} over `save`.
- */
 export function createAttachmentSaveScope(deps: AttachmentSaveScopeDeps): AttachmentSaveScope {
   return new AttachmentSaveScopeImpl(deps)
 }
 
 /**
-
  * A listing reduced to what resolution reads, for change detection.
-
  */
 function listingKey(files: readonly Pick<FileMeta, 'path' | 'size'>[]): string {
   return files
@@ -423,7 +391,7 @@ interface CatalogEntry {
   key: string | null
   listing: Promise<AttachmentCatalog> | null
   /**
-   * Sequence number of the newest listing started, and of the one stored.
+   * Sequence numbers of the newest listing started and of the newest one stored.
    */
   started: number
   stored: number
@@ -597,9 +565,8 @@ class AttachmentServiceImpl implements AttachmentService {
       }
       return { ok: true, path, destination: assetLinkDestination(path) }
     } catch (cause) {
-      // The kind mirrors the naming decision above: an image MIME without a
-      // known extension was saved as a named attachment, so its failure
-      // reads as a file, not a "pasted image".
+      // An image MIME without a known extension was saved as a named
+      // attachment, so its failure reads as a file.
       return {
         ok: false,
         error: {
@@ -633,8 +600,7 @@ class AttachmentServiceImpl implements AttachmentService {
     const attachedNames: string[] = []
     const failures: { name: string; cause: unknown }[] = []
     for (const source of sources) {
-      // Each copy is independent: one failure must not drop the files
-      // picked after it.
+      // Each copy is independent, so later files still copy after a failure.
       const name = basenameOf(source)
       try {
         const assetPath = await assetStore.importFile(

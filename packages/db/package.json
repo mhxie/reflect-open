@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:node": "vitest run",
     "db:codegen": "node scripts/generate-schema.mjs"
   },
   "dependencies": {

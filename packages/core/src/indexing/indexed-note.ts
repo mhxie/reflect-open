@@ -34,9 +34,8 @@ import { previewSnippet } from './snippet.ts'
 import { serializeWikiSuggestionAddress } from './suggest.ts'
 
 /**
- * The index write payload (Plan 04): a {@link ParsedNote} (Plan 03) flattened into
- * the row-set the Rust `index_apply` command upserts. Pure — no IO — so it's the
- * unit-testable heart of the pipeline.
+ * The index write payload: a {@link ParsedNote} flattened into the row-set the
+ * Rust `index_apply` command upserts. Pure, no IO.
  *
  * The zod schemas below are the single source of truth for the payload shape —
  * the TS types are inferred from them. They mirror the serde `IndexedNote` struct
@@ -47,8 +46,8 @@ import { serializeWikiSuggestionAddress } from './suggest.ts'
 
 /**
  * Version of the projection {@link buildIndexedNote} produces. Bump it whenever
- * the rows derived from an *unchanged* file change — a new column, a changed
- * derivation — so `NoteIndexer.sync` rebuilds graphs whose rows predate it. The
+ * the rows derived from an *unchanged* file change (a new column, a changed
+ * derivation), so `NoteIndexer.sync` rebuilds graphs whose rows predate it. The
  * hash-based reconcile alone would never re-index an unchanged file, leaving
  * new columns at their migration defaults forever.
  *
@@ -141,17 +140,25 @@ export const PROJECTION_VERSION = 34
 
 /**
  * Precedence of the spellings a note answers to (`note_claims.tier`): the
- * lowest tier claiming a key wins it. The numbers are the storage encoding —
+ * lowest tier claiming a key wins it. The numbers are the storage encoding:
  * migration 0019 and the CLI read the same values.
  */
 export const CLAIM_TIER = {
-  /** Calendar-valid daily date (`daily/2026-07-26.md` answering to `2026-07-26`). */
+  /**
+   * Calendar-valid daily date (`daily/2026-07-26.md` answering to `2026-07-26`).
+   */
   dailyDate: 1,
-  /** Authored title (frontmatter or first heading; filename when untitled). */
+  /**
+   * Authored title (frontmatter or first heading; filename when untitled).
+   */
   title: 2,
-  /** Frontmatter or derived alias. */
+  /**
+   * Frontmatter or derived alias.
+   */
   alias: 3,
-  /** Filename stem — the weakest address, how Obsidian names every note. */
+  /**
+   * Filename stem: the weakest address, how Obsidian names every note.
+   */
   basename: 4,
 } as const
 
@@ -312,13 +319,13 @@ function recordingAudio(frontmatter: Frontmatter): string[] {
 /**
  * The `aliases` projection: `aliases:` frontmatter verbatim, then the linkable
  * form of any rich title or rich frontmatter alias ({@link wikiLinkTargetForTitle}),
- * then the v1 subject aliases derived from the title (`Charlotte MacCaw // Mum`);
+ * then the Reflect Classic subject aliases derived from the title (`Charlotte MacCaw // Mum`);
  * later stages skip keys an earlier row already claims. The derived rows are
- * index-only — the file's frontmatter is never rewritten to hold them. A
- * linkable-form row is only projected when it is an address `note_keys` can
+ * index-only: the file's frontmatter is never rewritten to hold them. A
+ * linkable-form row is only projected when it is an address a claim can
  * actually serve: distinct from its source's key and serializable as wiki-link
- * text ({@link serializeWikiSuggestionAddress}). Shared with the disk-fallback
- * resolver so index and disk derive one truth (exported as `projectNoteAliases`).
+ * text ({@link serializeWikiSuggestionAddress}). The disk-fallback resolver
+ * derives aliases through this same function, so index and disk agree.
  */
 export function projectNoteAliases(parsed: ParsedNote): IndexedAlias[] {
   const aliases: IndexedAlias[] = parsed.frontmatter.aliases.map((alias) => ({

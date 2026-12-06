@@ -30,12 +30,12 @@ const WikiScreen = lazy(async () => {
 })
 
 /**
- * The route → view mapping (Plan 06): the single place a {@link Route} kind
+ * The route → view mapping: the single place a {@link Route} kind
  * becomes a workspace surface. Daily routes render the chronological stream; a
  * `note` route renders one ordinary note as a first-class editable pane (lazy,
  * so ⌘N's fresh path opens before any file exists). Extracted from the
- * workspace shell so this seam — the contract that non-daily notes are just as
- * editable as daily ones — is directly testable. The daily stream owns live
+ * workspace shell so this seam, the contract that non-daily notes are just as
+ * editable as daily ones, is directly testable. The daily stream owns live
  * today tracking so route arrivals and the highlighted current day use the
  * same clock.
  */
@@ -52,7 +52,7 @@ function RouteContentBody(): ReactElement {
       return <SingleNoteView path={route.path} />
     case 'allNotes':
       // Owns its scroll container (virtualized table + fixed header), so no
-      // ScrollRestored wrapper — same shape as the daily stream.
+      // ScrollRestored wrapper, same shape as the daily stream.
       return <AllNotesScreen filter={route.filter} />
     case 'attachments':
       // Owns its scroll container (a card flow with a fixed header), so no
@@ -68,7 +68,7 @@ function RouteContentBody(): ReactElement {
       return <TasksScreen />
     case 'chat':
       // Owns its scroll container (the message list pins to the bottom while
-      // streaming), so no ScrollRestored wrapper — same shape as All Notes.
+      // streaming), so no ScrollRestored wrapper, same shape as All Notes.
       return <ChatScreen />
     case 'settings':
       return <SettingsRoute />

@@ -26,9 +26,6 @@ export interface GraphSession {
    * The index session generation from `index_open`; null when the index failed to open.
    */
   readonly indexGeneration: number | null
-  /**
-   * The role of this window for the session.
-   */
   readonly role: GraphRole
   /**
    * The graph's local-only folders, from its `GraphInfo`.

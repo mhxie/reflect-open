@@ -52,7 +52,6 @@ pub struct LocalOnlyScope {
 /// Whether a generation-gated write reached the database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Applied {
-    /// The transaction committed.
     Committed,
     /// The generation was stale, so nothing was written. A superseded pass
     /// must not write the newly opened index.
@@ -62,7 +61,7 @@ pub enum Applied {
 /// The open index connection plus its monotonic generation, kept **under one
 /// lock** so they swap atomically. [`IndexSession::open`] bumps the generation
 /// and rebinds the connection together; a write carries the generation it was
-/// issued for and no-ops if it's stale. Because the check and the connection
+/// issued for and writes nothing if it is stale. Because the check and the connection
 /// are read under the same lock, a write can never see a fresh generation with
 /// a stale connection (or vice versa).
 #[derive(Default)]
@@ -206,9 +205,9 @@ impl IndexSession {
     }
 
     /// The reader's generation, to pin a query issued now against the session
-    /// it runs on later (see [`query`]).
+    /// it runs on later (see [`read`]).
     ///
-    /// [`query`]: IndexSession::query
+    /// [`read`]: IndexSession::read
     pub fn read_generation(&self) -> AppResult<u64> {
         Ok(self.lock_reader()?.generation)
     }

@@ -10,7 +10,6 @@ interface FilterTabProps {
   truncateLabel?: boolean
 }
 
-/** One segment of the All Notes tag-filter group. */
 export function FilterTab({
   label,
   active,

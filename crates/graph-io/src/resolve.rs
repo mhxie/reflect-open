@@ -33,11 +33,9 @@ use reflect_graph_paths::{ExternalCopy, ExternalStore, LocalOnlyFolders, is_atta
 use reflect_types::{AppError, AppResult};
 
 /// Reject a relative path that is absolute, contains `..`/root components, or is
-/// empty/dot-only (which would target the graph root itself). Requires at least
-/// one real path segment. The primary, lexical path-traversal guard — and the
-/// only applicable one for the conflict stores under `.reflect/` (shadow bases),
-/// whose directories don't exist until first write and so
-/// can't anchor the symlink-aware [`resolve`].
+/// empty/dot-only (which would target the graph root itself). The lexical
+/// path-traversal guard. It also covers stores whose directories do not exist
+/// until first write and so cannot anchor the symlink-aware [`resolve`].
 pub fn ensure_relative(rel: &str) -> AppResult<PathBuf> {
     let path = Path::new(rel);
     let mut has_segment = false;
@@ -120,8 +118,7 @@ fn slash_path(path: &Path) -> String {
 
 /// Resolve a graph-relative path to an absolute path **inside** `root`. Beyond
 /// the lexical guard, this canonicalizes the deepest existing ancestor and
-/// verifies it stays under the canonicalized root, so a symlink inside the graph
-/// can't redirect reads/writes outside it.
+/// verifies it stays under the canonicalized root.
 pub fn resolve(root: &Path, rel: &str) -> AppResult<PathBuf> {
     Ok(resolve_checked(root, rel)?.joined)
 }

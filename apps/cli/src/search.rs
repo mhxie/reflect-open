@@ -211,7 +211,6 @@ fn cjk_snippet_sql(param: &str) -> String {
     )
 }
 
-/// One search result row.
 #[derive(Debug)]
 pub struct SearchHit {
     pub path: String,

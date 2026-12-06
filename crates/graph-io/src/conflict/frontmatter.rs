@@ -1,6 +1,6 @@
 //! Key-wise frontmatter merge: when both sides carry the same body and only
 //! the `---` header diverged (pin state on one device, a flag on the other),
-//! line-level merging is too blunt — merge per key instead.
+//! merge per key instead of per line.
 //!
 //! Deliberately conservative. An entry is a `key: value` line at column 0 and
 //! the space-indented lines under it; a nested entry (the AI summary block)
@@ -34,7 +34,6 @@ pub struct SplitNote<'a> {
     pub body: &'a str,
 }
 
-/// Split `source` into frontmatter and body. No frontmatter → header `None`.
 pub fn split(source: &str) -> SplitNote<'_> {
     let Some(rest) = source.strip_prefix("---\n") else {
         return SplitNote {

@@ -55,9 +55,6 @@ vi.mock('@/editor/use-x-post-resolver.ts', () => ({
  */
 let resolveYouTubeVideo: MockInstance<EmbedMediaService['resolveYouTubeVideo']>
 
-/**
- * Render `ui` in the app, on a platform with the facts `platform`.
- */
 async function render(ui: ReactNode, platform?: TestPlatformOptions) {
   const core = createTestCoreServices({
     database: createTestDatabaseService(),

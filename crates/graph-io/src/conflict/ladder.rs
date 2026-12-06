@@ -44,7 +44,7 @@ pub struct ConflictInput<'a> {
     pub merge_loop_detected: bool,
 }
 
-/// Run the ladder. The same pair, in either order, gives the same bytes.
+/// The same pair, in either order, gives the same bytes.
 pub fn resolve(input: ConflictInput<'_>) -> AppResult<Resolution> {
     let (mut first, mut second) = ordered(input.sides.0, input.sides.1);
 

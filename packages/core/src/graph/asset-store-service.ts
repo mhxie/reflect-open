@@ -86,13 +86,7 @@ export interface AssetStoreService {
     notePath: string,
     generation: number,
   ): MaybePromise<string>
-  /**
-   * Write base64-encoded bytes to a graph-relative path.
-   */
   writeBase64(path: string, contentsBase64: string, generation: number): MaybePromise<void>
-  /**
-   * A file's bytes, base64-encoded.
-   */
   readBase64(path: string, generation: number): MaybePromise<string>
   /**
    * A file's bytes. Read as a raw binary response when the transport carries

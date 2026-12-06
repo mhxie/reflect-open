@@ -14,7 +14,9 @@ interface WikiLinkHoverPreviewProps {
   sourceTitle?: string | undefined
   claimFragment?: string | undefined
   path: string
-  /** The note body with frontmatter already stripped. */
+  /**
+   * The note body with frontmatter already stripped.
+   */
   markdown: string
   /**
    * Whether the target note is private (locked, unreadable, or local-only):
@@ -23,7 +25,9 @@ interface WikiLinkHoverPreviewProps {
   privateNote: boolean
   dateFormat: DateFormat
   resolveImageUrl: ImageUrlResolver
-  /** Classify the note's `![[embeds]]`, resolved from its own folder. */
+  /**
+   * Classify the note's `![[embeds]]`, resolved from its own folder.
+   */
   resolveWikiEmbed?: WikiEmbedResolver
 }
 

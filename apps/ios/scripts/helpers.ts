@@ -1,14 +1,16 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { exec } from 'tinyexec'
-import { runWithTempDir } from '../../../scripts/release.ts'
+import { runWithTempDir } from '../../../scripts/utils.ts'
 
 export const IOS_DIR = join(import.meta.dirname, '..')
 export const BUILD_DIR = join(IOS_DIR, 'build')
 export const ARCHIVE_PATH = join(BUILD_DIR, 'Reflect.xcarchive')
 export const IPA_PATH = join(BUILD_DIR, 'Reflect.ipa')
 
-/** The identifiers that tell the iOS flavors apart. */
+/**
+ * The identifiers that tell the iOS flavors apart.
+ */
 export interface IosIdentity {
   bundleIdentifier: string
   appGroup: string
@@ -45,7 +47,9 @@ async function assertAppexes(app: string, flavor: IosIdentity): Promise<void> {
   }
 }
 
-/** Checks the bundle id, the App Group and the app extensions of the app in an IPA. */
+/**
+ * Checks the bundle id, the App Group and the app extensions of the app in an IPA.
+ */
 export async function assertIpa(ipaPath: string, flavor: IosIdentity): Promise<void> {
   await runWithTempDir(async (tempDir) => {
     await exec('unzip', ['-q', ipaPath, 'Payload/*', '-d', tempDir], { throwOnError: true })

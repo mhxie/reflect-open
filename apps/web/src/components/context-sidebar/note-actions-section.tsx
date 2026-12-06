@@ -22,9 +22,13 @@ import { NoteTrashAction } from './note-trash-action.tsx'
 import { SidebarSection } from './sidebar-section.tsx'
 
 interface NoteActionsSectionProps {
-  /** Graph-relative path of the note the actions operate on. */
+  /**
+   * Graph-relative path of the note the actions operate on.
+   */
   path: string
-  /** Whether this context can offer deleting the note. Daily sidebars leave this off. */
+  /**
+   * Whether this context can offer deleting the note. Daily sidebars leave this off.
+   */
   showTrash?: boolean
 }
 

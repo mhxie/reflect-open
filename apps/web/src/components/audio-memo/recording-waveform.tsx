@@ -99,7 +99,7 @@ export function RecordingWaveform({ source }: RecordingWaveformProps): ReactElem
       audioContext = new AudioContext()
       input = audioContext.createMediaStreamSource(stream)
     } catch {
-      // Context limit reached or the stream already died — keep the static
+      // Context limit reached or the stream already died, keep the static
       // baseline rather than crash the tree over a decoration.
       return
     }

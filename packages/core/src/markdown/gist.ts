@@ -7,9 +7,8 @@
 
 /**
  * The gist filename for a note title: `<title>.md`, so the gist renders as
- * markdown under a human name (dailies' titles are already their ISO date).
- * Path separators would read as structure that isn't there — they fold to
- * dashes — and an empty or whitespace title falls back to `Untitled`.
+ * markdown. Path separators fold to dashes, and an empty title falls back to
+ * `Untitled`.
  */
 export function gistFilename(title: string): string {
   const safe = title.replaceAll(/[/\\]/g, '-').trim()

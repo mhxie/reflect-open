@@ -5,29 +5,26 @@ import { comparePinPrecedence } from '../indexing/pin-precedence.ts'
 import type { OpenTask } from './open-task.ts'
 
 /**
- * Grouping for the Tasks view (Plan 18), faithful to V1's `task-view.ts`: open
- * tasks split into date buckets — **Current / Overdue / Upcoming** in that
- * display order — followed by one section per note that holds undated tasks.
+ * Grouping for the Tasks view (Plan 18), faithful to Reflect Classic's
+ * `task-view.ts`: open tasks split into the date buckets Current, Overdue,
+ * and Upcoming, then one section per note that holds undated tasks.
  *
- * A task's date is its explicit **due date** when it has one — the first calendar
- * `[[YYYY-MM-DD]]` link inside the item (V1's "scheduling is association") — else
- * its source note's daily date. The buckets follow V1 exactly, and Overdue is
- * **asymmetric**: only an explicit due date in the past makes a task overdue. A
- * bare checkbox in a past daily note is *Current*, not Overdue — V1 treats an
- * un-rescheduled daily task as still current, not late. A task with no date at
- * all (no due date, in a regular note) groups under its note's title.
- *
- * Lives in core (not the desktop view) so the same grouping serves any surface —
- * the desktop list today, a `reflect tasks` CLI later — without re-deriving it.
- * Pure: the caller supplies `today` (an ISO `YYYY-MM-DD`, the app's local day).
+ * A task's date is its due date (the first `[[YYYY-MM-DD]]` link inside the
+ * item), else its source note's daily date. Overdue is asymmetric: only a due
+ * date in the past makes a task overdue. A bare checkbox in a past daily note
+ * is Current, as in Reflect Classic.
  */
 
-/** A date bucket (tasks aggregated across daily notes) or a single regular note. */
+/**
+ * A date bucket (tasks aggregated across daily notes) or a single regular note.
+ */
 export type TaskGroupKind = 'current' | 'overdue' | 'upcoming' | 'note'
 
 type DateGroupKind = Exclude<TaskGroupKind, 'note'>
 
-/** The date buckets in display order, with their section headings. */
+/**
+ * The date buckets in display order, with their section headings.
+ */
 const DATE_GROUPS: ReadonlyArray<readonly [DateGroupKind, string]> = [
   ['current', 'Current'],
   ['overdue', 'Overdue'],
@@ -36,16 +33,23 @@ const DATE_GROUPS: ReadonlyArray<readonly [DateGroupKind, string]> = [
 
 export interface TaskGroup {
   kind: TaskGroupKind
-  /** Section heading — the bucket name, or (for `note` groups) the note's display title. */
+  /**
+   * The bucket name, or the note's display title for `note` groups.
+   */
   label: string
-  /** The note a `note` group's header opens; null for the date buckets. */
+  /**
+   * The note a `note` group's header opens. Null for the date buckets.
+   */
   notePath: string | null
   tasks: OpenTask[]
 }
 
 const PUNCTUATION_RE = /[\p{P}\p{S}]/gu
 
-/** What a label reduces to, spacing and punctuation removed, when it only says "these are tasks". */
+/**
+ * What a label reduces to, spacing and punctuation removed, when it only says
+ * "these are tasks".
+ */
 const GENERIC_TASK_WORDS: ReadonlySet<string> = new Set(['task', 'tasks', 'todo', 'todos'])
 
 /**
@@ -69,10 +73,14 @@ export function visibleTaskBreadcrumbs(breadcrumbs: readonly string[]): string[]
   return lone !== undefined && isGenericTaskLabel(lone) ? [] : visible
 }
 
-/** One consecutive run of task rows sharing the same parent outline labels. */
+/**
+ * One consecutive run of task rows sharing the same parent outline labels.
+ */
 export interface TaskContext {
   readonly breadcrumbs: readonly string[]
-  /** What the UI labels this context ({@link visibleTaskBreadcrumbs}); empty → unlabeled. */
+  /**
+   * {@link visibleTaskBreadcrumbs} of the run. Empty means unlabeled.
+   */
   readonly visibleBreadcrumbs: readonly string[]
   readonly tasks: readonly OpenTask[]
 }
@@ -81,7 +89,9 @@ function haveSameBreadcrumbs(left: readonly string[], right: readonly string[]):
   return left.length === right.length && left.every((part, index) => part === right[index])
 }
 
-/** Group consecutive task rows of one note that share the same visible context. */
+/**
+ * Group consecutive task rows of one note that share the same visible context.
+ */
 export function groupTaskContexts(tasks: readonly OpenTask[]): TaskContext[] {
   const contexts: {
     breadcrumbs: readonly string[]
@@ -106,25 +116,21 @@ export function groupTaskContexts(tasks: readonly OpenTask[]): TaskContext[] {
   return contexts
 }
 
-/** The date a task is bucketed by: its explicit due date, else its note's date. */
 function effectiveDate(task: OpenTask): string | null {
   return task.dueDate ?? task.dailyDate
 }
 
 /**
- * Which bucket a task falls in: the one rule {@link groupTasks} and the view's
- * Return-to-add (deciding which note a new task joins) share. `today` is an
- * ISO `YYYY-MM-DD`. `'note'` means undated (grouped under its source note).
+ * `today` is an ISO `YYYY-MM-DD`. `'note'` means undated (grouped under its
+ * source note).
  */
 export function taskDateBucket(task: OpenTask, today: string): TaskGroupKind {
   const date = effectiveDate(task)
   if (date === null) {
-    // No due date and no daily date: V1's "unscheduled", grouped by note.
     return 'note'
   }
   if (task.dueDate !== null && task.dueDate < today) {
-    // Overdue keys off the explicit due date ALONE (V1's asymmetry): a bare
-    // task in a past daily note is not overdue, it is Current.
+    // Only the due date makes a task overdue (Reflect Classic's asymmetry).
     return 'overdue'
   }
   if (date > today) {
@@ -133,10 +139,12 @@ export function taskDateBucket(task: OpenTask, today: string): TaskGroupKind {
   return 'current'
 }
 
-/** Within a date bucket: earliest effective date first, then document order. */
+/**
+ * Within a date bucket: earliest effective date first, then document order.
+ */
 function compareDated(left: OpenTask, right: OpenTask): number {
-  // Every task in a date bucket has an effective date; ISO `YYYY-MM-DD` sorts
-  // chronologically. (The `?? ''` only satisfies the type — it never fires here.)
+  // Every task in a date bucket has an effective date, so `?? ''` only
+  // satisfies the type. ISO `YYYY-MM-DD` sorts chronologically.
   const leftDate = effectiveDate(left) ?? ''
   const rightDate = effectiveDate(right) ?? ''
   if (leftDate !== rightDate) {
@@ -195,12 +203,11 @@ export function tasksForDay(tasks: readonly OpenTask[], day: string, today: stri
 }
 
 /**
- * Order the per-note groups: pinned notes first ({@link comparePinPrecedence}),
- * then by most-recently edited, then by path for a stable tiebreak. Each group's
- * note metadata is shared by all its tasks, so the first task carries the sort key.
+ * Pinned notes first, then most recently edited, then by path. All tasks of a
+ * group share the note metadata, so the first task carries the sort key.
  */
 function compareNoteGroups(left: TaskGroup, right: TaskGroup): number {
-  // Groups are never built empty, so each has a first task carrying the sort key.
+  // Groups are never built empty.
   const first = left.tasks[0]!
   const second = right.tasks[0]!
   const byPin = comparePinPrecedence(first, second)
@@ -214,10 +221,9 @@ function compareNoteGroups(left: TaskGroup, right: TaskGroup): number {
 }
 
 /**
- * Group open tasks for the Tasks view. `today` is an ISO `YYYY-MM-DD` date (the
- * app's local day). Empty buckets are omitted; the result is ordered
- * Current → Overdue → Upcoming → per-note. Pure and self-sorting, so it does not
- * depend on the order the index read returns.
+ * `today` is an ISO `YYYY-MM-DD` date (the app's local day). Empty buckets are
+ * omitted. The result is ordered Current, Overdue, Upcoming, then per-note,
+ * whatever the input order.
  */
 export function groupTasks(tasks: readonly OpenTask[], today: string): TaskGroup[] {
   const dated = new DefaultMap<DateGroupKind, OpenTask[]>(() => [])

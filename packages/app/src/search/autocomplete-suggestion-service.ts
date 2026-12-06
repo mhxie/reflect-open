@@ -64,11 +64,9 @@ export interface TagMenuItem {
 }
 
 /**
- * The editor's `[[` and `#` autocomplete, shared by every note editor (the
- * note pane and the Tasks view's inline editor). The menu UI hands over the
- * raw text typed after `[[` (case preserved, spaces and slashes intact — only
- * `[`, `]`, and newlines close the menu); ranking stays the index's job, so
- * neither menu re-sorts the rows.
+ * The editor's `[[` and `#` autocomplete. The menu UI hands over the raw text
+ * typed after `[[`, with case, spaces, and slashes intact. Ranking is the
+ * index's job, so neither menu re-sorts the rows.
  */
 export interface AutocompleteSuggestionService {
   /**
@@ -116,8 +114,8 @@ class AutocompleteSuggestionServiceImpl implements AutocompleteSuggestionService
     const createsNotes = sourcePath === null || !isLocalOnlyPath(session.localOnly, sourcePath)
     const current = settings.get()
     const { dateFormat, weekStartDay } = current
-    // Contacts join the menu (v1's backlink-menu behavior) only while the
-    // integration is on and the permission readable.
+    // Contacts join the menu only while the integration is on and the
+    // permission readable.
     const contactsInMenu = contacts.canLookup(current)
     const dateContext = {
       today: today.get(),

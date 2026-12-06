@@ -6,9 +6,7 @@ import type { Unlisten } from '../unlisten.ts'
 import { isDeepEqual } from '@ocavue/utils'
 
 /**
-
  * Byte counts for an active model download; absent until it starts.
-
  */
 export const embedProgressSchema = z.object({
   /**
@@ -37,15 +35,12 @@ export type EmbedStatus = z.infer<typeof embedStatusSchema>
 const vectorSchema = z.array(z.number())
 
 /**
- * The local embedding model (Plan 09): download, load, status, and text
+ * The local embedding model: download, load, status, and text
  * vectors. Platforms without a runtime answer `unsupported`. As a store, it
  * holds the last observed status (events and polls), `uninitialized` before
  * the first one; it listens for status events only while subscribed.
  */
 export interface EmbeddingRuntimeService extends Store<EmbedStatus> {
-  /**
-   * Poll the runtime status.
-   */
   status(): Promise<EmbedStatus>
   /**
    * Load (downloading on first use) the model. Resolves with the outcome, or

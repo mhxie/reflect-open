@@ -36,9 +36,9 @@ import type { CloudSafe } from '../../privacy/cloud-safe.ts'
 export const MAX_READ_ASSETS = 10
 
 /**
- * Cap on one asset's returned description text — the same bound the indexer
+ * Cap on one asset's returned description text: the same bound the indexer
  * puts on a note's folded asset text (`MAX_ASSET_TEXT_CHARS`), so the tool
- * never returns wildly more than search could have matched on.
+ * never returns much more than search could have matched on.
  */
 export const MAX_ASSET_DESCRIPTION_CHARS = 8_000
 
@@ -92,9 +92,6 @@ export const readAssetsInput = z.object({
     ),
 })
 
-/**
- * The effects {@link buildReadOneAsset} needs.
- */
 export interface ReadAssetDeps {
   /**
    * The tier's note reader for sidecars and referencing notes: it rejects a
@@ -131,13 +128,11 @@ export interface ReadAssetDeps {
  * Build the per-asset reader for read_assets: the sidecar body (frontmatter
  * stripped, capped), or a structured per-asset miss/refusal. The model copies
  * paths verbatim from note markdown, so the href is first collapsed to the
- * canonical `assets/…` form the sidecar, index, and privacy gate all key off
- * (`./`-prefixes, percent-escapes). Existence is checked next — a missing
- * sidecar reveals nothing — then the live privacy verdict over the
- * referencing notes (the sidecar on disk can predate a note turning private)
- * gates the mint, failing closed. Once a sidecar exists, the verdict outranks
- * everything else about it — even an empty body answers "unavailable", not
- * "no description", when the asset is blocked.
+ * canonical `assets/…` form. Existence is checked next, because a missing
+ * sidecar reveals nothing. Then the live privacy verdict over the referencing
+ * notes gates the mint and fails closed, since the sidecar can predate a note
+ * turning private. For a blocked asset, even an empty body answers
+ * "unavailable", not "no description".
  *
  * An attachment with device-only OCR is never readable by a cloud model; a
  * verified on-device model reads the OCR text, unless a user-authored
@@ -224,9 +219,8 @@ export function buildReadOneAsset(deps: ReadAssetDeps) {
           ? localSafeAssetDescription(deps.localOnly, onDevice, content)
           : deps.privacy.cloudSafeAssetDescription(content)
       if (body === '') {
-        // An existing-but-empty sidecar reads as "no description" — but only
-        // for a sendable asset; a blocked one threw above, so the two miss
-        // messages stay consistent with the privacy contract.
+        // An empty sidecar reads as "no description" only for a sendable
+        // asset; a blocked one threw above.
         return { ok: false, path, error: NO_ASSET_DESCRIPTION_ERROR }
       }
       return { ok: true, asset }

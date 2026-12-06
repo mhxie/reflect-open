@@ -52,11 +52,9 @@ const KNN_CANDIDATES = 100
  * Neighbors farther than this cosine distance are noise, not matches: KNN
  * always fills the candidate list with the nearest chunks however unrelated
  * they are (worst in small graphs), so without a cutoff a gibberish query
- * still "finds" notes. Calibrated for EmbeddingGemma at 256 dimensions on an
- * English and Chinese notes corpus: almost every correct note's best chunk is
- * nearer, and almost every unrelated or gibberish query's nearest chunk is
- * farther. The `embedding_vectors` table's metric is cosine, so vec0
- * distances threshold directly.
+ * still "finds" notes. Calibrated for EmbeddingGemma on an English and
+ * Chinese notes corpus. The `embedding_vectors` table's metric is cosine, so
+ * vec0 distances threshold directly.
  */
 const MAX_COSINE_DISTANCE = 0.6
 
@@ -165,7 +163,6 @@ export function bestChunkPerNote(
  * The standard reciprocal-rank-fusion damping constant.
  */
 const RRF_K = 60
-
 /**
  * Reciprocal rank fusion: order-based, scale-free, deterministic. A note's
  * privacy and device-only provenance survive from either leg, and hits of one
@@ -254,10 +251,9 @@ export function mergeNearestFirst(lists: ReadonlyArray<readonly ChunkHitRow[]>):
 }
 
 /**
- * Seed-vector cap for {@link RetrievalService.relatedNotes}: one KNN query runs per seed, so
- * a pathological note (a huge import) must not turn every sidebar refetch
- * into hundreds of queries. Sixteen seeds cover ~16k chars of note text —
- * past any real daily note — before later topics stop influencing neighbors.
+ * Seed-vector cap for {@link RetrievalService.relatedNotes}. One KNN query runs
+ * per seed, so the cap keeps a huge imported note from turning every sidebar
+ * refetch into hundreds of queries.
  */
 const MAX_RELATED_SEEDS = 16
 

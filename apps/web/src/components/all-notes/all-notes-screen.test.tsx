@@ -114,7 +114,9 @@ function RoutedScreen(): ReactElement {
   return <AllNotesScreen filter={route.kind === 'allNotes' ? route.filter : null} />
 }
 
-/** Navigates to the already-active route — the sidebar-click-while-here case. */
+/**
+ * Navigates to the already-active route, the sidebar-click-while-here case.
+ */
 function ReArrive(): ReactElement {
   const { navigate, back } = useRouterActions()
   return (
@@ -569,7 +571,7 @@ describe('AllNotesScreen', () => {
     expect(scroller.scrollTop).toBe(400)
 
     // Same-route navigation pushes no entry, but the router clears the saved
-    // offset and bumps arrivalSeq — the list must re-anchor, not stay put.
+    // offset and bumps arrivalSeq, the list must re-anchor, not stay put.
     await view.getByTestId('re-arrive').click()
 
     await vi.waitFor(() => expect(scroller.scrollTop).toBe(0))
@@ -578,7 +580,7 @@ describe('AllNotesScreen', () => {
 
   it('renders rows from a warm cache without a refetch', async () => {
     // The app client uses staleTime: Infinity, so returning to All Notes with
-    // fresh cached data commits exactly one render — no fetch, no follow-up.
+    // fresh cached data commits exactly one render, no fetch, no follow-up.
     // virtua windows against its parent (the scroll container) and measures it a
     // microtask later, so the rows arrive a tick after that lone render. The
     // regression guarded here is a permanently blank list, not the tick.
@@ -1106,7 +1108,7 @@ describe('AllNotesScreen — selection and bulk trash', () => {
     const view = await renderScreen()
     await expect.element(view.getByText('Health Stacked')).toBeInTheDocument()
 
-    // Clicking the row body (the snippet, not a button) selects without opening.
+    // The row body (the snippet, not a button) selects without opening.
     await view.getByText('Shop your health goals.').click()
     expect(probedRoute(view)).toEqual({ kind: 'allNotes', filter: null })
     const trashButton = view.getByRole('button', { name: /Trash \(1\)/ })
@@ -1118,7 +1120,6 @@ describe('AllNotesScreen — selection and bulk trash', () => {
         ?.contains(view.getByRole('group', { name: 'Filter notes' }).element()),
     ).toBe(true)
 
-    // ⌘-click a second row extends the selection.
     await view.getByText('Dandelion chocolate.').click({ modifiers: ['ControlOrMeta'] })
     await expect.element(view.getByRole('button', { name: /Trash \(2\)/ })).toBeInTheDocument()
     expect(openedNoteWindows(view)).toEqual([])
@@ -1134,8 +1135,6 @@ describe('AllNotesScreen — selection and bulk trash', () => {
     const view = await renderScreen({ notes: rows })
     await expect.element(view.getByText('Note A')).toBeInTheDocument()
 
-    // Click the first row's body (the snippet), then Shift-click the third →
-    // the whole range is selected (the row passes the modifier through).
     await view.getByText('alpha').click()
     await view.getByText('charlie').click({ modifiers: ['Shift'] })
 
@@ -1310,7 +1309,6 @@ describe('AllNotesScreen — selection and bulk trash', () => {
     await view.getByText('Dandelion chocolate.').click({ modifiers: ['ControlOrMeta'] })
     await view.getByRole('button', { name: /Trash \(2\)/ }).click()
 
-    // Confirm, then the two notes go to the trash via `note_delete`.
     await expect.element(page.getByText('Trash 2 notes?')).toBeInTheDocument()
     await page.getByRole('button', { name: 'Trash', exact: true }).click()
 
@@ -1319,7 +1317,7 @@ describe('AllNotesScreen — selection and bulk trash', () => {
       expect(deleteNote).toHaveBeenCalledWith('notes/tokyo.md', 1)
     })
     expect(view.core.noteFile.trashed()).toEqual(['notes/health.md', 'notes/tokyo.md'])
-    // Optimistic removal: the rows leave at once — the test harness has no file
+    // Optimistic removal: the rows leave at once, the test harness has no file
     // watcher to drive the reindex that would otherwise refresh the list.
     await expectLocatorToHaveCount(view.getByText('Health Stacked'), 0)
     expect(view.getByText('Tokyo Gâteau').query()).toBeNull()

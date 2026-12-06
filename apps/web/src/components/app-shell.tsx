@@ -2,9 +2,13 @@ import type { ReactElement, ReactNode } from 'react'
 import { cn } from '@/lib/utils.ts'
 
 interface AppShellProps {
-  /** The workspace sidebar; omit to render the note pane edge-to-edge. */
+  /**
+   * The workspace sidebar; omit to render the note pane edge-to-edge.
+   */
   sidebar?: ReactNode
-  /** Resize affordance for the workspace aside's inner edge (a separator). */
+  /**
+   * Resize affordance for the workspace aside's inner edge (a separator).
+   */
   sidebarEdge?: ReactNode
   /** Rendered in the sidebar's place while it is hidden (the hover reveal). */
   hiddenSidebar?: ReactNode
@@ -13,19 +17,19 @@ interface AppShellProps {
    * clips, so the panel mounts its own scroll container.
    */
   context?: ReactNode
-  /** Resize affordance for the context aside's inner edge (a separator). */
+  /**
+   * Resize affordance for the context aside's inner edge (a separator).
+   */
   contextEdge?: ReactNode
-  /** The center note pane. */
   children: ReactNode
   className?: string
 }
 
 /**
- * The application frame, in the original app's shape: a sunken sidebar beside
- * the raised note pane, no header bar — the document is the chrome. Layout
- * and landmark regions only; what fills the slots (and whether the sidebar
- * shows at all) is the workspace's business — including the edge slots,
- * which the workspace fills with resize handles. The aside widths read the
+ * The application frame: a sunken sidebar beside the raised note pane, no
+ * header bar (the document is the chrome). Layout and landmark regions only;
+ * the slots, including the edge slots for resize handles, hold whatever the
+ * workspace passes. The aside widths read the
  * `--sidebar-width` / `--context-sidebar-width` root variables, which
  * `SidebarWidthEffect` derives from the persisted preferences and the
  * viewport. The context edge renders before the panel so the separator

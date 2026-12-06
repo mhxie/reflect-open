@@ -41,7 +41,9 @@ import { useWikiArticleIdentities } from '@/editor/wiki-anchors/use-wiki-article
 
 interface MarkdownPreviewProps {
   titleMetadata?: NoteTitleMetadata | undefined
-  /** The markdown body to render (callers strip frontmatter first). */
+  /**
+   * The markdown body to render (callers strip frontmatter first).
+   */
   content: string
   /** Demote displayed headings for an embedded source without rewriting its Markdown. */
   headingOffset?: number
@@ -93,7 +95,9 @@ interface MarkdownPreviewProps {
    * Task rows pass this: their content is one paragraph by definition.
    */
   singleParagraph?: boolean
-  /** Extra classes for the rendered root. */
+  /**
+   * Extra classes for the rendered root.
+   */
   className?: string
   /** Reveal exact claim extents without changing the source document. */
   showClaimRanges?: boolean

@@ -12,15 +12,12 @@ export type BacklinkWikilinkClick = (
   sourcePath: string,
 ) => void
 
-/** The click plumbing a backlinks surface wires into its rows and snippets. */
 export interface BacklinkNavigation {
   /**
-   * Open an already-resolved source-note path: a daily note opens the daily
-   * view (on mobile that swipes the carousel to the date — the surface stays
-   * mounted), anything else opens the note. The arrival never requests focus
-   * — on mobile that would raise the keyboard through the stack animation;
-   * desktop autofocuses note arrivals anyway. `event` (desktop) lets ⌘-click
-   * open a new window; mobile taps omit it.
+   * Open a resolved source-note path: a daily note opens the daily view, and
+   * anything else opens the note. The arrival requests no focus: on mobile it
+   * would raise the keyboard during the stack animation. `event` (desktop)
+   * lets ⌘-click open a new window.
    */
   openSource: (path: string, event?: ModClickEvent) => void
   /**
@@ -35,9 +32,7 @@ export interface BacklinkNavigation {
 }
 
 /**
- * Navigation for an incoming-backlinks surface, shared by the desktop panel
- * and the mobile section. Wiki links inside snippets resolve through the same
- * pipeline as the editor.
+ * Navigation for an incoming-backlinks surface.
  */
 export function useBacklinkNavigation(): BacklinkNavigation {
   const navigateNoteLink = useNoteLinkNavigation()

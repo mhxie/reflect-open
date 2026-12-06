@@ -12,8 +12,12 @@ pluginManagement {
                 includeGroupByRegex("com\\.google.*")
             }
         }
-        mavenCentral()
+        // Google's Maven Central mirror: Maven Central rate-limits GitHub runners.
+        // https://maven-central.storage.googleapis.com/index.html
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         gradlePluginPortal()
+        // Last, so only artifacts missing from the mirror and the portal reach it.
+        mavenCentral()
     }
 }
 
@@ -21,7 +25,7 @@ plugins { id("com.android.settings") }
 
 android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
-    minSdk { version = release(26) }
+    minSdk { version = release(36) }
     targetSdk { version = release(37) }
 }
 
@@ -29,7 +33,16 @@ dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
         google()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
+        exclusiveContent {
+            forRepository {
+                maven(
+                    "https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/",
+                )
+            }
+            filter { includeGroup("org.rustls") }
+        }
     }
 }
 

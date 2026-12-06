@@ -93,7 +93,7 @@ describe('SettingsNavigator', () => {
     const scroller = await renderNavigatorPage()
     scrollPageTo(scroller, CONTENT_PX - VIEWPORT_PX)
     // Danger zone's top never crosses the reading line, but the page can scroll no
-    // further — the bottom override keeps the last entry reachable.
+    // further, the bottom override keeps the last entry reachable.
     await expect.element(activeEntry()).toMatchTextContent('Danger zone')
   })
 

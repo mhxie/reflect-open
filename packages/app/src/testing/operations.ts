@@ -30,9 +30,6 @@ export type OperationSnapshot = Omit<Operation, 'id' | 'action'> & {
   action: string | null
 }
 
-/**
- * Forwards every member to the real service and adds lookup helpers.
- */
 class TestOperationsServiceImpl implements TestOperationsService {
   readonly #inner: OperationsService
 

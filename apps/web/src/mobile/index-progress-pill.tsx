@@ -5,10 +5,9 @@ import { useCoreServices } from '@/services/services-provider.tsx'
 
 /**
  * Progress for the running index pass, in the sync pill's shape. Appears only
- * during a pass doing real work over a large graph — the first open of a
- * synced-down graph reads every note, which on a big graph takes long enough
- * that a silent shell reads as frozen. Subscribes to the service
- * directly (not graph context) so per-tick updates re-render this pill alone.
+ * during a pass doing real work over a large graph, where a silent shell would
+ * read as frozen. Subscribes to the service directly (not graph context), so
+ * per-tick updates re-render this pill alone.
  */
 export function IndexProgressPill(): ReactElement | null {
   const { indexLifecycle } = useCoreServices()

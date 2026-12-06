@@ -20,11 +20,15 @@ import type { NoteDocumentService } from './note-document-service.ts'
  * computed from, and is computed again over a concurrent change.
  */
 
-/** A settled rename, `from` already known to be a real previous title. */
+/**
+ * A settled rename, `from` already known to be a real previous title.
+ */
 export interface SettledRename {
   from: string
   to: string
-  /** The aliases this session's previous rename added (pruned, never user-authored ones). */
+  /**
+   * The aliases this session's previous rename added (pruned, never user-authored ones).
+   */
   previousAutoAliases: readonly string[]
 }
 
@@ -65,7 +69,9 @@ function renamePatch(
     : null
 }
 
-/** The entries of `next` that `current` did not already carry. */
+/**
+ * The entries of `next` that `current` did not already carry.
+ */
 function addedAliases(current: readonly string[], next: readonly string[]): string[] {
   const kept = new Set(current.map((alias) => foldKey(alias)))
   return next.filter((alias) => !kept.has(foldKey(alias)))
@@ -75,10 +81,9 @@ function addedAliases(current: readonly string[], next: readonly string[]): stri
  * Record `rename.from` as an alias on the note at `path`, returning the
  * aliases that were added (empty when nothing changed) so the next rename in
  * the chain can prune exactly those. Aliases are computed against the note's
- * **current** frontmatter at placement time — `aliases` replaces the whole
+ * **current** frontmatter at placement time: `aliases` replaces the whole
  * key, and any earlier snapshot can be stale (an external edit adopted
- * mid-rewrite, a racing chained rename): replacing from it would drop
- * concurrently-gained entries. Throws on failure; the caller owns reporting.
+ * mid-rewrite, a racing chained rename). Throws on failure; the caller owns reporting.
  */
 export async function placeOldTitleAlias(
   noteDocuments: NoteDocumentService,

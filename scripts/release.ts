@@ -1,12 +1,13 @@
 // Release helpers that the desktop (`apps/tauri/scripts`) and iOS
 // (`apps/ios/scripts`) build scripts share.
 
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { exec } from 'tinyexec'
+import { exec } from './exec.ts'
 
-/** `tinyexec` options for a command that prints straight to the terminal. */
+/**
+ * `tinyexec` options for a command that prints straight to the terminal.
+ */
 export const INHERIT = { throwOnError: true, nodeOptions: { stdio: 'inherit' } } as const
 
 const SENTRY_DSN_PATTERN =
@@ -16,19 +17,9 @@ export function log(message: string): void {
   console.log(`[release] ${message}`)
 }
 
-/** Calls `action` with a temporary directory and removes the directory afterwards. */
-export async function runWithTempDir<Result>(
-  action: (dir: string) => Promise<Result>,
-): Promise<Result> {
-  const dir = mkdtempSync(join(tmpdir(), 'reflect-release-'))
-  try {
-    return await action(dir)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-}
-
-/** Official builds must report to the production Sentry project or not at all. */
+/**
+ * Official builds must report to the production Sentry project or not at all.
+ */
 export function assertSentryDsn(): void {
   // The app trims the value before it parses it.
   const dsn = (process.env.VITE_SENTRY_DSN ?? '').trim()
@@ -37,9 +28,11 @@ export function assertSentryDsn(): void {
   }
 }
 
-/** The Mach-O UUIDs of binaries or dSYMs, sorted and joined. */
+/**
+ * The Mach-O UUIDs of binaries or dSYMs, sorted and joined.
+ */
 async function readUuids(paths: readonly string[]): Promise<string> {
-  const { stdout } = await exec('xcrun', ['dwarfdump', '--uuid', ...paths], { throwOnError: true })
+  const { stdout } = await exec('xcrun', ['dwarfdump', '--uuid', ...paths], { stdout: 'pipe' })
   return [...stdout.matchAll(/^UUID: ([0-9A-F-]{36})/gim)]
     .map((match) => match[1])
     .toSorted()
@@ -47,7 +40,8 @@ async function readUuids(paths: readonly string[]): Promise<string> {
 }
 
 async function readSymbols(path: string): Promise<string> {
-  return (await exec('xcrun', ['nm', '-j', path], { throwOnError: true })).stdout
+  const { stdout } = await exec('xcrun', ['nm', '-j', path], { stdout: 'pipe' })
+  return stdout
 }
 
 /**

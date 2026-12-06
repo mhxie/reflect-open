@@ -17,7 +17,9 @@ import { createServer } from 'node:http'
 import { text } from 'node:stream/consumers'
 import { parseArgs } from 'node:util'
 import { createRemoteDebugger, type RemoteDebugger } from 'appium-remote-debugger'
-import { exec } from 'tinyexec'
+import { exec } from './exec.ts'
+import { assertSimctlList } from './ios-simulator.ts'
+import { withTimeout } from './utils.ts'
 
 const { values } = parseArgs({
   options: {
@@ -27,17 +29,15 @@ const { values } = parseArgs({
   },
 })
 
-interface SimulatorDevice {
-  udid: string
-  name: string
-}
-
-/** Returns the udid of the only booted simulator. */
+/**
+ * Returns the udid of the only booted simulator.
+ */
 async function findBootedSimulator(): Promise<string> {
   const { stdout } = await exec('xcrun', ['simctl', 'list', 'devices', 'booted', '--json'], {
-    throwOnError: true,
+    stdout: 'pipe',
   })
-  const parsed = JSON.parse(stdout) as { devices: Record<string, SimulatorDevice[]> }
+  const parsed: unknown = JSON.parse(stdout)
+  assertSimctlList(parsed)
   const devices = Object.values(parsed.devices).flat()
   const [device] = devices
   if (!device) {
@@ -50,12 +50,14 @@ async function findBootedSimulator(): Promise<string> {
   return device.udid
 }
 
-/** Returns the Web Inspector socket of a booted simulator. */
+/**
+ * Returns the Web Inspector socket of a booted simulator.
+ */
 async function findSocketPath(udid: string): Promise<string> {
   const { stdout } = await exec('xcrun', ['simctl', 'getenv', udid, 'RWI_LISTEN_SOCKET'], {
-    throwOnError: true,
+    stdout: 'pipe',
   })
-  return stdout.trim()
+  return stdout
 }
 
 interface Target {
@@ -65,7 +67,9 @@ interface Target {
   url: string
 }
 
-/** Connects to the Web Inspector and selects the first page that is not blank. */
+/**
+ * Connects to the Web Inspector and selects the first page that is not blank.
+ */
 async function connect(socketPath: string): Promise<Target> {
   const remoteDebugger = createRemoteDebugger(
     {
@@ -92,20 +96,9 @@ async function connect(socketPath: string): Promise<Target> {
   return { debugger: remoteDebugger, appIdKey, pageIdKey, url: page.url }
 }
 
-/** Rejects when a promise takes longer than the given time. */
-async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms)
-  })
-  try {
-    return await Promise.race([promise, timeout])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-/** Evaluates source text in the page and returns the string it produces. */
+/**
+ * Evaluates source text in the page and returns the string it produces.
+ */
 async function evaluateString(target: Target, source: string): Promise<string> {
   const send = target.debugger.requireRpcClient(true).send('Runtime.evaluate', {
     expression: source,
@@ -122,6 +115,22 @@ type Settlement =
   | { state: 'pending' }
   | { state: 'done'; json?: string }
   | { state: 'error'; message: string }
+
+function isSettlement(value: unknown): value is Settlement {
+  if (!value || typeof value !== 'object' || !('state' in value)) {
+    return false
+  }
+  switch (value.state) {
+    case 'pending':
+      return true
+    case 'done':
+      return !('json' in value) || typeof value.json === 'string'
+    case 'error':
+      return 'message' in value && typeof value.message === 'string'
+    default:
+      return false
+  }
+}
 
 const STORE = 'window.__reflectWebInspector'
 let nextId = 0
@@ -147,9 +156,12 @@ async function evaluate(target: Target, expression: string, timeoutMs: number): 
   const deadline = Date.now() + timeoutMs
   while (true) {
     const text = await evaluateString(target, `JSON.stringify(${STORE}.get(${key}) ?? null)`)
-    const settlement = JSON.parse(text) as Settlement | null
-    if (!settlement) {
+    const settlement: unknown = JSON.parse(text)
+    if (settlement === null) {
       throw new Error('The page reloaded before the expression settled')
+    }
+    if (!isSettlement(settlement)) {
+      throw new Error(`Invalid settlement: ${text}`)
     }
     if (settlement.state !== 'pending') {
       await evaluateString(target, `String(${STORE}.delete(${key}))`)
@@ -170,7 +182,9 @@ const socketPath = await findSocketPath(udid)
 const timeoutMs = Number(values.timeout)
 let target: Target | undefined
 
-/** Closes a connection and ignores a failure to close it. */
+/**
+ * Closes a connection and ignores a failure to close it.
+ */
 async function disconnect(remoteDebugger: RemoteDebugger): Promise<void> {
   try {
     await withTimeout(remoteDebugger.disconnect(), 2000, 'The connection did not close')
@@ -179,7 +193,9 @@ async function disconnect(remoteDebugger: RemoteDebugger): Promise<void> {
   }
 }
 
-/** Evaluates on the open connection, and opens a new one when it is dead. */
+/**
+ * Evaluates on the open connection, and opens a new one when it is dead.
+ */
 async function evaluateWithReconnect(expression: string): Promise<unknown> {
   if (target) {
     try {

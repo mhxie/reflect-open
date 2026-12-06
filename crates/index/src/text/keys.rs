@@ -1,4 +1,4 @@
-//! Match-key folding and script classification — the Rust mirror of
+//! Match-key folding and script classification: the Rust mirror of
 //! `packages/core/src/markdown/keys.ts` and `containsUnsegmentedScript`
 //! (`packages/core/src/indexing/search-query.ts`). This must produce the same
 //! keys the TS indexer wrote to `notes.title_key` / `aliases.alias_key` and
