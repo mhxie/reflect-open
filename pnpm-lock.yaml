@@ -183,9 +183,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz
-  '@meowdown/core': file:vendor/meowdown/meowdown-core-0.86.0-2aa8bcdb6844.tgz
-  '@meowdown/react': file:vendor/meowdown/meowdown-react-0.85.5-2aa8bcdb6844.tgz
+  '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz
+  '@meowdown/core': file:vendor/meowdown/meowdown-core-0.86.0-c0e4ba5c46b5.tgz
+  '@meowdown/react': file:vendor/meowdown/meowdown-react-0.85.5-c0e4ba5c46b5.tgz
 
 patchedDependencies:
   mdast-util-gfm-autolink-literal@2.0.1: 1fd87652bc23282c7da331ac55c7aeabaf443ec44cc29811ca31a38f471671d2
@@ -359,14 +359,14 @@ importers:
         specifier: ^13.15.1
         version: 13.15.1(react@19.3.1)
       '@meowdown/core':
-        specifier: file:../../vendor/meowdown/meowdown-core-0.86.0-2aa8bcdb6844.tgz
-        version: file:vendor/meowdown/meowdown-core-0.86.0-2aa8bcdb6844.tgz(@lezer/common@1.5.7)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(supports-color@7.2.0)(typescript@6.0.3)
+        specifier: file:../../vendor/meowdown/meowdown-core-0.86.0-c0e4ba5c46b5.tgz
+        version: file:vendor/meowdown/meowdown-core-0.86.0-c0e4ba5c46b5.tgz(@lezer/common@1.5.7)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(supports-color@7.2.0)(typescript@6.0.3)
       '@meowdown/markdown':
-        specifier: file:../../vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz
-        version: file:vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz(typescript@6.0.3)
+        specifier: file:../../vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz
+        version: file:vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz(typescript@6.0.3)
       '@meowdown/react':
-        specifier: file:../../vendor/meowdown/meowdown-react-0.85.5-2aa8bcdb6844.tgz
-        version: file:vendor/meowdown/meowdown-react-0.85.5-2aa8bcdb6844.tgz(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(@types/react@19.3.3)(date-fns@4.4.0)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(react-dom@19.3.1)(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)
+        specifier: file:../../vendor/meowdown/meowdown-react-0.85.5-c0e4ba5c46b5.tgz
+        version: file:vendor/meowdown/meowdown-react-0.85.5-c0e4ba5c46b5.tgz(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(@types/react@19.3.3)(date-fns@4.4.0)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(react-dom@19.3.1)(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)
       '@ocavue/utils':
         specifier: ^1.13.0
         version: 1.13.0
@@ -567,8 +567,8 @@ importers:
   packages/core:
     dependencies:
       '@meowdown/markdown':
-        specifier: file:../../vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz
-        version: file:vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz(typescript@6.0.3)
+        specifier: file:../../vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz
+        version: file:vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz(typescript@6.0.3)
       '@ocavue/utils':
         specifier: ^1.13.0
         version: 1.13.0
@@ -1390,9 +1390,6 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@lezer/common@1.5.5':
-    resolution: {integrity: sha512-Pw7PVCndruF1pb3ebCxpSVpkMHSDjwRCLcTRw+RizUKco5QbWylwq2g4lnG/RYN7yTTQDXE9F77MwtkAyphrjg==}
-
   '@lezer/common@1.5.7':
     resolution: {integrity: sha512-3+3PN+M/3xSjrlQz8/wBPOl+JYGJ+G37ZszHfnhphFwj41qPUPxsz4WEic3ZyVpL23rX1qefaGqz0lA7jGUqwg==}
 
@@ -1423,9 +1420,6 @@ packages:
   '@lezer/lr@1.4.12':
     resolution: {integrity: sha512-On9HU4oMMiHPMkQDgoTnGahjgG5n/MkN38CgG77sMraKLL+3JBbeQNi1FcCXV9QRqwF9/BUXP3caHyJC1fBOTQ==}
 
-  '@lezer/markdown@1.8.1':
-    resolution: {integrity: sha512-M5YmEcKWO4mJ45Y1hECwqyu8cLv25EiXOK554PVOvDOWOP0olwelHHQUWr9sjF+d1bENVhy0nfJ8E57XZUTiXg==}
-
   '@lezer/markdown@1.8.3':
     resolution: {integrity: sha512-rI5BN6IpWmigtUPwvWvFck8/nptMhyYshEKCnyponMu8B+lBlt1d9rMbwHm4ejS+wd1fwd6P7hgAWZirfZ1lYg==}
 
@@ -1453,19 +1447,19 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@meowdown/core@file:vendor/meowdown/meowdown-core-0.86.0-2aa8bcdb6844.tgz':
-    resolution: {integrity: sha512-sIAEfNkDdoD/56HRp+sHSjisn8nJTLIEgRcvRZG1uslzU9c9RGv0tX59fW7mXoSvOObvsF034o/ioG1/Hu37FQ==, tarball: file:vendor/meowdown/meowdown-core-0.86.0-2aa8bcdb6844.tgz}
+  '@meowdown/core@file:vendor/meowdown/meowdown-core-0.86.0-c0e4ba5c46b5.tgz':
+    resolution: {integrity: sha512-3kpGpBiwewF8M/TyqG3klRnlpYpuCJTxwrSAGE6uZ2vNiEDIq1Tx4JBSNBu3Gg9fwILrLCntr3EEYqpZHPBvSw==, tarball: file:vendor/meowdown/meowdown-core-0.86.0-c0e4ba5c46b5.tgz}
     version: 0.86.0
 
   '@meowdown/embed@0.3.3':
     resolution: {integrity: sha512-F3vUu4fqLgoSB1NpJQnaQ6/cVPW9y/wLahrJEcRpxdEpz/eZnE04UCYQ29G2zF2CB6uuOI+GukY6AG5BGnWEiA==}
 
-  '@meowdown/markdown@file:vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz':
-    resolution: {integrity: sha512-Pq9dTnEb9ivZCKNkq8QDxBY+OClZ/vZDkt7eH5FNJHG40d99w7kGWHcqH7N9Y1OoWBAq4m4tV9h8HrN18xP7bA==, tarball: file:vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz}
+  '@meowdown/markdown@file:vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz':
+    resolution: {integrity: sha512-gyGJFn3FkJeNJJU2Oz/Ji/Li3JFVyrdiBGjvzH5MOp7N7mtj/c8ppvqqi5tirGO9nMSMtMgfoDhqVSJysGQnHw==, tarball: file:vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz}
     version: 0.78.0
 
-  '@meowdown/react@file:vendor/meowdown/meowdown-react-0.85.5-2aa8bcdb6844.tgz':
-    resolution: {integrity: sha512-84o0eCs3oZr36tnzS1IIpBeBFtG+XVvTNkMX5L9T1mDZyXk79jIO/upCKPYYh0OIlc+RhHlbRTE+wY46eMLpJA==, tarball: file:vendor/meowdown/meowdown-react-0.85.5-2aa8bcdb6844.tgz}
+  '@meowdown/react@file:vendor/meowdown/meowdown-react-0.85.5-c0e4ba5c46b5.tgz':
+    resolution: {integrity: sha512-Km7fqnYkOCk8yfNbScV3IPOuzYaZDPzQ5Rs4j11WMj1bYDBhEfjRVqiXggpkUeoLBOPdpHUZMOlf7cidFxWgXA==, tarball: file:vendor/meowdown/meowdown-react-0.85.5-c0e4ba5c46b5.tgz}
     version: 0.85.5
     peerDependencies:
       react: ^19.3.0
@@ -2260,8 +2254,8 @@ packages:
   '@prosekit/core@0.13.7':
     resolution: {integrity: sha512-DH/Gu3bPe0gPKczRhUr74r9ILrVjh/Le287Eu2poWBKh0q+vW4KMXfHLQhtvT5zIJlbTHfvO2YR5nkmMolJP1w==}
 
-  '@prosekit/extensions@0.18.10':
-    resolution: {integrity: sha512-+LOm1m0aHrLasZKINAoRDXhaLTfQ+RJmITdbWwMzwNBReVeOI7OZSSenpYQeS2gv+pq5vKww6KotgVBWRUQ8vQ==}
+  '@prosekit/extensions@0.18.11':
+    resolution: {integrity: sha512-TiJt4BXE+cV2SYPmLANnHgT266b571FI5nTNBPpwdbN+/lihJ+LqqFPlgJapgDABonADOEIDRmAGFP5BkZQ7sQ==}
     peerDependencies:
       loro-crdt: '>= 1.10.0'
       loro-prosemirror: '>= 0.4.1'
@@ -2280,8 +2274,8 @@ packages:
   '@prosekit/pm@0.1.22':
     resolution: {integrity: sha512-Xv1LGnpocGP9rr8Z6QDlXvc8XGRL3x4dhKnlcs4T9UVaBmVlHZOfjF8WrEDxLp/FINIdAlShvI7EmkMyQ0lcOw==}
 
-  '@prosekit/react@0.9.5':
-    resolution: {integrity: sha512-9Pmm3bxS+K70v4xsWbV+nmVdt9zb7AenXfyupoJ5PInhVHfGuL/bcW/21/018dgsBbEKJYjI1LUWdTLRwpMhJg==}
+  '@prosekit/react@0.9.6':
+    resolution: {integrity: sha512-4d9qzZYgyWRPME9gK17xdFkyDWGnJjIiDuBPicKCZWzSgY+5S50O4zCx/dOHWXz2hCHj5A9x+vOlgJJ279AfFA==}
     peerDependencies:
       react: '>= 18.2.0'
       react-dom: '>= 18.2.0'
@@ -2291,8 +2285,8 @@ packages:
       react-dom:
         optional: true
 
-  '@prosekit/web@0.10.5':
-    resolution: {integrity: sha512-VNDBl8Q/FwcOA3J4TcqQkoE1pDaYUxNhDOAp5hlxI4hgDFslanjZNH3KtHat2IYqCPggG8gBcko1pZv+8grSbQ==}
+  '@prosekit/web@0.10.6':
+    resolution: {integrity: sha512-/omsTlwmgF6VAHTvXgmIHsJLuniQjtzEdsjEYJw4TMyg//e+6ZNfoBGr9mBJ5ppCZg6WlB6sx3fBi6K0SNHe1Q==}
 
   '@prosemirror-adapter/core@0.5.5':
     resolution: {integrity: sha512-R1BV/up0qApb0mtZt81I4TCBmalclqb43ecCQXiVHD5LpoarYHMMBzEoZFanSFg+8YxB1CmvbJwN+DLqbXJwsg==}
@@ -6962,14 +6956,14 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
 
   '@codemirror/lang-angular@0.1.4':
     dependencies:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/lang-javascript': 6.2.5
       '@codemirror/language': 6.13.1
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
@@ -6983,7 +6977,7 @@ snapshots:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/css': 1.3.9
 
   '@codemirror/lang-go@6.0.1':
@@ -6991,7 +6985,7 @@ snapshots:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/go': 1.0.1
 
   '@codemirror/lang-html@6.4.12':
@@ -7002,7 +6996,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/css': 1.3.9
       '@lezer/html': 1.3.13
 
@@ -7018,7 +7012,7 @@ snapshots:
       '@codemirror/lint': 6.9.7
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/javascript': 1.5.6
 
   '@codemirror/lang-jinja@6.0.1':
@@ -7028,7 +7022,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
@@ -7041,7 +7035,7 @@ snapshots:
     dependencies:
       '@codemirror/lang-css': 6.3.1
       '@codemirror/language': 6.13.1
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
@@ -7052,7 +7046,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
@@ -7063,15 +7057,15 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
-      '@lezer/common': 1.5.5
-      '@lezer/markdown': 1.8.1
+      '@lezer/common': 1.5.7
+      '@lezer/markdown': 1.8.3
 
   '@codemirror/lang-php@6.0.2':
     dependencies:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/php': 1.0.6
 
   '@codemirror/lang-python@6.2.1':
@@ -7079,7 +7073,7 @@ snapshots:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/python': 1.1.19
 
   '@codemirror/lang-rust@6.0.2':
@@ -7092,7 +7086,7 @@ snapshots:
       '@codemirror/lang-css': 6.3.1
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/sass': 1.1.0
 
   '@codemirror/lang-sql@6.10.0':
@@ -7100,7 +7094,7 @@ snapshots:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
@@ -7109,14 +7103,14 @@ snapshots:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/lang-javascript': 6.2.5
       '@codemirror/language': 6.13.1
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@codemirror/lang-wast@6.0.2':
     dependencies:
       '@codemirror/language': 6.13.1
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
@@ -7126,7 +7120,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.15
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/xml': 1.0.6
 
   '@codemirror/lang-yaml@6.1.3':
@@ -7134,7 +7128,7 @@ snapshots:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
       '@lezer/yaml': 1.0.4
@@ -7170,7 +7164,7 @@ snapshots:
       '@codemirror/state': 6.7.6
       '@codemirror/streamparser': 6.0.0
       '@codemirror/view': 6.43.15
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
       style-mod: 4.1.4
@@ -7526,64 +7520,57 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@lezer/common@1.5.5': {}
-
   '@lezer/common@1.5.7': {}
 
   '@lezer/cpp@1.1.6':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/css@1.3.9':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/go@1.0.1':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/highlight@1.2.5':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
 
   '@lezer/html@1.3.13':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/java@1.1.5':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/javascript@1.5.6':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/json@1.0.3':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/lr@1.4.12':
     dependencies:
-      '@lezer/common': 1.5.5
-
-  '@lezer/markdown@1.8.1':
-    dependencies:
-      '@lezer/common': 1.5.5
-      '@lezer/highlight': 1.2.5
+      '@lezer/common': 1.5.7
 
   '@lezer/markdown@1.8.3':
     dependencies:
@@ -7592,37 +7579,37 @@ snapshots:
 
   '@lezer/php@1.0.6':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/python@1.1.19':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/rust@1.0.3':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/sass@1.1.0':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/xml@1.0.6':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
   '@lezer/yaml@1.0.4':
     dependencies:
-      '@lezer/common': 1.5.5
+      '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.12
 
@@ -7630,22 +7617,22 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@meowdown/core@file:vendor/meowdown/meowdown-core-0.86.0-2aa8bcdb6844.tgz(@lezer/common@1.5.7)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(supports-color@7.2.0)(typescript@6.0.3)':
+  '@meowdown/core@file:vendor/meowdown/meowdown-core-0.86.0-c0e4ba5c46b5.tgz(@lezer/common@1.5.7)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/language-data': 6.5.2
       '@floating-ui/dom': 1.8.0
       '@lezer/highlight': 1.2.5
       '@meowdown/embed': 0.3.3(typescript@6.0.3)
-      '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz(typescript@6.0.3)
+      '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz(typescript@6.0.3)
       '@ocavue/utils': 1.13.0
       '@post-embed/exporter': 0.5.0(typescript@6.0.3)
       '@post-embed/schema': 0.5.2(typescript@6.0.3)
       '@post-embed/types': 0.5.0
       '@prosekit/core': 0.13.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
-      '@prosekit/extensions': 0.18.10(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
+      '@prosekit/extensions': 0.18.11(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
       '@prosekit/pm': 0.1.22
-      '@prosekit/web': 0.10.5(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
+      '@prosekit/web': 0.10.6(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
       hast-util-from-dom: 5.0.1
       hast-util-to-mdast: 10.1.4
       katex: 0.19.1
@@ -7689,7 +7676,7 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@meowdown/markdown@file:vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz(typescript@6.0.3)':
+  '@meowdown/markdown@file:vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz(typescript@6.0.3)':
     dependencies:
       '@lezer/common': 1.5.7
       '@lezer/markdown': 1.8.3
@@ -7699,18 +7686,18 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@meowdown/react@file:vendor/meowdown/meowdown-react-0.85.5-2aa8bcdb6844.tgz(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(@types/react@19.3.3)(date-fns@4.4.0)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(react-dom@19.3.1)(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)':
+  '@meowdown/react@file:vendor/meowdown/meowdown-react-0.85.5-c0e4ba5c46b5.tgz(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(@types/react@19.3.3)(date-fns@4.4.0)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(react-dom@19.3.1)(react@19.3.1)(supports-color@7.2.0)(typescript@6.0.3)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1)(react@19.3.1)
-      '@meowdown/core': file:vendor/meowdown/meowdown-core-0.86.0-2aa8bcdb6844.tgz(@lezer/common@1.5.7)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(supports-color@7.2.0)(typescript@6.0.3)
+      '@meowdown/core': file:vendor/meowdown/meowdown-core-0.86.0-c0e4ba5c46b5.tgz(@lezer/common@1.5.7)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(supports-color@7.2.0)(typescript@6.0.3)
       '@meowdown/embed': 0.3.3(typescript@6.0.3)
-      '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-2aa8bcdb6844.tgz(typescript@6.0.3)
+      '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-c0e4ba5c46b5.tgz(typescript@6.0.3)
       '@ocavue/utils': 1.13.0
       '@post-embed/types': 0.5.0
       '@prosekit/core': 0.13.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
       '@prosekit/pm': 0.1.22
-      '@prosekit/react': 0.9.5(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(react-dom@19.3.1)(react@19.3.1)
-      '@prosekit/web': 0.10.5(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
+      '@prosekit/react': 0.9.6(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(react-dom@19.3.1)(react@19.3.1)
+      '@prosekit/web': 0.10.6(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
       clsx: 2.1.1
       dompurify: 3.5.1
       github-slugger: 2.0.0
@@ -8202,7 +8189,7 @@ snapshots:
       - prosemirror-state
       - prosemirror-transform
 
-  '@prosekit/extensions@0.18.10(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)':
+  '@prosekit/extensions@0.18.11(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)':
     dependencies:
       '@ocavue/utils': 1.13.0
       '@prosekit/core': 0.13.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
@@ -8243,11 +8230,11 @@ snapshots:
       prosemirror-transform: 1.12.8
       prosemirror-view: 1.44.3
 
-  '@prosekit/react@0.9.5(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(react-dom@19.3.1)(react@19.3.1)':
+  '@prosekit/react@0.9.6(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)(react-dom@19.3.1)(react@19.3.1)':
     dependencies:
       '@prosekit/core': 0.13.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
       '@prosekit/pm': 0.1.22
-      '@prosekit/web': 0.10.5(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
+      '@prosekit/web': 0.10.6(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
       '@prosemirror-adapter/core': 0.5.5
       '@prosemirror-adapter/react': 0.5.5(react-dom@19.3.1)(react@19.3.1)
     optionalDependencies:
@@ -8271,7 +8258,7 @@ snapshots:
       - y-prosemirror
       - yjs
 
-  '@prosekit/web@0.10.5(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)':
+  '@prosekit/web@0.10.6(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)':
     dependencies:
       '@aria-ui/core': 0.2.1
       '@aria-ui/elements': 0.2.0
@@ -8279,7 +8266,7 @@ snapshots:
       '@floating-ui/dom': 1.8.0
       '@ocavue/utils': 1.13.0
       '@prosekit/core': 0.13.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)
-      '@prosekit/extensions': 0.18.10(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
+      '@prosekit/extensions': 0.18.11(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@shikijs/types@4.6.0)(@types/hast@3.0.5)(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-transform@1.12.8)(prosemirror-view@1.44.3)
       '@prosekit/pm': 0.1.22
       prosemirror-tables: 1.8.5
     transitivePeerDependencies:
