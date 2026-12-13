@@ -257,7 +257,7 @@ export function SessionEditorView({
   })
   const aiMenu = useEditorAiMenu({ path, isPrivate, editorRef })
 
-  const aiSelectionMenuSearch = aiMenu.onSelectionMenuSearch
+  const { onSelectionMenuSearch: aiSelectionMenuSearch, openMenu: openAiMenu } = aiMenu
   const onSelectionMenuSearch = useCallback<SelectionMenuSearchHandler>(
     async (query, context) => {
       const existing = (await aiSelectionMenuSearch?.(query, context)) ?? []
@@ -290,6 +290,14 @@ export function SessionEditorView({
     },
     [aiSelectionMenuSearch, dailyNote, path],
   )
+  const openSelectionMenu = useCallback((): boolean => {
+    const editor = editorRef.current
+    if (!dailyNote && isPrivate && editor && editor.getSelectedText() !== '') {
+      editor.openSelectionMenu()
+      return true
+    }
+    return openAiMenu()
+  }, [dailyNote, isPrivate, openAiMenu])
 
   const { saveSelection, loadSelection } = useScreenSelection()
   // The caret starts where it was left, or else after the title.
@@ -460,6 +468,7 @@ export function SessionEditorView({
         onWikilinkSearch={onWikilinkSearch}
         onTagSearch={onTagSearch}
         onSelectionMenuSearch={onSelectionMenuSearch}
+        selectionMenuAffordance={aiMenu.selectionMenuAffordance}
         pendingReplacementActions={aiMenu.pendingReplacementActions}
         onPendingReplacementResolve={aiMenu.onPendingReplacementResolve}
         onSlashMenuSearch={onSlashMenuSearch}
@@ -474,7 +483,7 @@ export function SessionEditorView({
         handleRef={handleRef}
         onExitBoundary={handleExitBoundary}
       >
-        <EditorAiKeymap onTrigger={aiMenu.openMenu} />
+        <EditorAiKeymap onTrigger={openSelectionMenu} />
         <NoteTitlePresentationBridge
           metadata={markModeFromSyntax(editorMarkdownSyntax) === 'show' ? undefined : titleMetadata}
         />

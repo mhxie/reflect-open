@@ -277,6 +277,11 @@ interface NoteEditorProps {
    * and its selection affordance entirely (e.g. for `private: true` notes).
    */
   onSelectionMenuSearch?: SelectionMenuSearchHandler | undefined
+  /**
+   * Show the floating button beside a non-empty selection. Applies only when
+   * `onSelectionMenuSearch` is set.
+   */
+  selectionMenuAffordance?: boolean | undefined
   pendingReplacementActions?: ReactNode
   onPendingReplacementResolve?: PendingReplacementResolveHandler
   /**
@@ -341,6 +346,7 @@ export function NoteEditor({
   onWikilinkSearch,
   onTagSearch,
   onSelectionMenuSearch,
+  selectionMenuAffordance,
   pendingReplacementActions,
   onPendingReplacementResolve,
   onSlashMenuSearch,
@@ -617,6 +623,7 @@ export function NoteEditor({
         onWikilinkSearch={onWikilinkSearch}
         onTagSearch={onTagSearch}
         onSelectionMenuSearch={onSelectionMenuSearch}
+        selectionMenuAffordance={selectionMenuAffordance}
         collisionBoundary={menuBoundary}
         pendingReplacementActions={pendingReplacementActions}
         onPendingReplacementResolve={onPendingReplacementResolve}

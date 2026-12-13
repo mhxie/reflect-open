@@ -6,8 +6,8 @@
 //! virtual tables (Plan 09) require the sqlite-vec extension. Read-only
 //! consumers build with `default-features = false` and get just the constants.
 //!
-//! `rusqlite_migration` tracks the applied version in SQLite's `user_version`
-//! pragma. Append a new `up(include_str!(...))` (never edit a shipped one)
+//! SQLite's `user_version` pragma holds the number of applied migrations.
+//! Append a new `include_str!(...)` to `MIGRATIONS` (never edit a shipped one)
 //! as later plans add tables — and bump [`LATEST_SCHEMA_VERSION`] with it.
 //! Then decide [`MIN_COMPATIBLE_SCHEMA_VERSION`].
 //!
@@ -135,67 +135,76 @@ mod schema {
     use std::fmt;
     #[cfg(not(target_family = "wasm"))]
     use std::path::Path;
-    use std::sync::{LazyLock, OnceLock};
+    use std::sync::OnceLock;
 
     use rusqlite::ffi::{sqlite3, sqlite3_api_routines};
-    use rusqlite::{Connection, Transaction, TransactionBehavior};
-    use rusqlite_migration::{HookResult, M, MigrationDefinitionError, Migrations};
+    use rusqlite::{Connection, TransactionBehavior};
 
     const UPSERT_STAMP: &str = "INSERT INTO index_meta(key, value) VALUES (?1, ?2) \
          ON CONFLICT(key) DO UPDATE SET value = excluded.value";
 
-    /// A migration that also writes the stamp, so it commits with the new
-    /// `user_version`.
-    fn up(sql: &'static str) -> M<'static> {
-        M::up_with_hook(sql, |tx: &Transaction| -> HookResult {
-            let stamp = crate::MIN_COMPATIBLE_SCHEMA_VERSION.to_string();
-            tx.execute(UPSERT_STAMP, (crate::MIN_COMPATIBLE_SCHEMA_KEY, stamp))?;
-            Ok(())
-        })
-    }
-
     /// Ordered schema migrations, loaded from `migrations/*.sql`.
-    static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
-        Migrations::new(vec![
-            up(include_str!("../migrations/0001_initial.sql")),
-            up(include_str!("../migrations/0002_embeddings.sql")),
-            up(include_str!("../migrations/0003_cosine_vectors.sql")),
-            up(include_str!("../migrations/0004_pinned.sql")),
-            up(include_str!("../migrations/0005_note_list_projection.sql")),
-            up(include_str!("../migrations/0006_conflicts.sql")),
-            up(include_str!("../migrations/0007_note_id_index.sql")),
-            up(include_str!("../migrations/0008_chat.sql")),
-            up(include_str!("../migrations/0009_gist.sql")),
-            up(include_str!("../migrations/0010_tag_search_indexes.sql")),
-            up(include_str!("../migrations/0011_tasks.sql")),
-            up(include_str!("../migrations/0012_task_due_date.sql")),
-            up(include_str!("../migrations/0013_perf_indexes.sql")),
-            up(include_str!("../migrations/0014_note_kind.sql")),
-            up(include_str!("../migrations/0015_note_kind_invariant.sql")),
-            up(include_str!("../migrations/0016_note_emails.sql")),
-            up(include_str!("../migrations/0017_task_breadcrumbs.sql")),
-            up(include_str!("../migrations/0018_note_key_precedence.sql")),
-            up(include_str!("../migrations/0019_note_claims.sql")),
-            up(include_str!(
-                "../migrations/0020_backlink_name_fallback.sql"
-            )),
-            up(include_str!("../migrations/0021_note_has_content.sql")),
-            up(include_str!("../migrations/0022_drop_note_text.sql")),
-            up(include_str!("../migrations/0023_search_fts_cjk.sql")),
-            up(include_str!("../migrations/0024_task_ast_path.sql")),
-            up(include_str!("../migrations/0025_note_body_chars.sql")),
-            up(include_str!("../migrations/0026_device_only_content.sql")),
-            up(include_str!("../migrations/0027_note_summary_fresh.sql")),
-            up(include_str!(
-                "../migrations/0028_note_title_presentation.sql"
-            )),
-            up(include_str!("../migrations/0029_note_summary.sql")),
-            // Upstream's 0024; see the file for an index that has the table already.
-            up(include_str!("../migrations/0030_note_visits.sql")),
-            // Upstream's 0025.
-            up(include_str!("../migrations/0031_embedding_gemma.sql")),
-        ])
-    });
+    const MIGRATIONS: &[&str] = &[
+        include_str!("../migrations/0001_initial.sql"),
+        include_str!("../migrations/0002_embeddings.sql"),
+        include_str!("../migrations/0003_cosine_vectors.sql"),
+        include_str!("../migrations/0004_pinned.sql"),
+        include_str!("../migrations/0005_note_list_projection.sql"),
+        include_str!("../migrations/0006_conflicts.sql"),
+        include_str!("../migrations/0007_note_id_index.sql"),
+        include_str!("../migrations/0008_chat.sql"),
+        include_str!("../migrations/0009_gist.sql"),
+        include_str!("../migrations/0010_tag_search_indexes.sql"),
+        include_str!("../migrations/0011_tasks.sql"),
+        include_str!("../migrations/0012_task_due_date.sql"),
+        include_str!("../migrations/0013_perf_indexes.sql"),
+        include_str!("../migrations/0014_note_kind.sql"),
+        include_str!("../migrations/0015_note_kind_invariant.sql"),
+        include_str!("../migrations/0016_note_emails.sql"),
+        include_str!("../migrations/0017_task_breadcrumbs.sql"),
+        include_str!("../migrations/0018_note_key_precedence.sql"),
+        include_str!("../migrations/0019_note_claims.sql"),
+        include_str!("../migrations/0020_backlink_name_fallback.sql"),
+        include_str!("../migrations/0021_note_has_content.sql"),
+        include_str!("../migrations/0022_drop_note_text.sql"),
+        include_str!("../migrations/0023_search_fts_cjk.sql"),
+        include_str!("../migrations/0024_task_ast_path.sql"),
+        include_str!("../migrations/0025_note_body_chars.sql"),
+        include_str!("../migrations/0026_device_only_content.sql"),
+        include_str!("../migrations/0027_note_summary_fresh.sql"),
+        include_str!("../migrations/0028_note_title_presentation.sql"),
+        include_str!("../migrations/0029_note_summary.sql"),
+        // Upstream's 0024; see the file for an index that has the table already.
+        include_str!("../migrations/0030_note_visits.sql"),
+        // Upstream's 0025.
+        include_str!("../migrations/0031_embedding_gemma.sql"),
+    ];
+
+    const _: () = assert!(MIGRATIONS.len() == crate::LATEST_SCHEMA_VERSION);
+
+    /// Runs the migrations from `user_version` up to `target` in one
+    /// transaction. It also writes the stamp, so it commits with the new
+    /// `user_version`.
+    fn migrate_up(conn: &mut Connection, target: usize) -> Result<(), SchemaError> {
+        let current = crate::read_user_version(conn)?;
+        let Some(pending) = MIGRATIONS.get(current..target) else {
+            return Err(SchemaError::Migration(format!(
+                "no migration path from version {current} to {target}"
+            )));
+        };
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let tx = conn.transaction()?;
+        for sql in pending {
+            tx.execute_batch(sql)?;
+        }
+        let stamp = crate::MIN_COMPATIBLE_SCHEMA_VERSION.to_string();
+        tx.execute(UPSERT_STAMP, (crate::MIN_COMPATIBLE_SCHEMA_KEY, stamp))?;
+        tx.pragma_update(None, "user_version", target as i64)?;
+        tx.commit()?;
+        Ok(())
+    }
 
     /// Why a schema operation failed; `Display` carries the full story.
     #[derive(Debug)]
@@ -311,31 +320,23 @@ mod schema {
         Ok(conn)
     }
 
-    /// Migrates to the latest schema and reconciles its CJK projection; each
-    /// migration stamps [`MIN_COMPATIBLE_SCHEMA_VERSION`]. A newer index is
-    /// never written, not even by the CJK repair: it is used unchanged when its
-    /// stamp allows this app, else [`SchemaError::TooNew`].
+    /// Migrates to the latest schema and reconciles its CJK projection. A
+    /// migration run stamps [`MIN_COMPATIBLE_SCHEMA_VERSION`]. A newer index
+    /// is used unchanged when its stamp allows this app, else [`SchemaError::TooNew`].
     ///
     /// [`MIN_COMPATIBLE_SCHEMA_VERSION`]: crate::MIN_COMPATIBLE_SCHEMA_VERSION
     pub fn migrate(conn: &mut Connection) -> Result<(), SchemaError> {
-        match MIGRATIONS.to_latest(conn) {
-            Ok(()) => repair_cjk_projection(conn),
-            Err(rusqlite_migration::Error::MigrationDefinition(
-                MigrationDefinitionError::DatabaseTooFarAhead,
-            )) => {
-                if crate::is_compatible_schema(conn)? {
-                    Ok(())
-                } else {
-                    Err(SchemaError::TooNew {
-                        found: crate::read_user_version(conn)?,
-                        supported: crate::LATEST_SCHEMA_VERSION,
-                    })
-                }
-            }
-            Err(rusqlite_migration::Error::RusqliteError { err, .. }) => {
-                Err(SchemaError::Sqlite(err))
-            }
-            Err(err) => Err(SchemaError::Migration(err.to_string())),
+        if crate::read_user_version(conn)? <= MIGRATIONS.len() {
+            migrate_up(conn, MIGRATIONS.len())?;
+            return repair_cjk_projection(conn);
+        }
+        if crate::is_compatible_schema(conn)? {
+            Ok(())
+        } else {
+            Err(SchemaError::TooNew {
+                found: crate::read_user_version(conn)?,
+                supported: crate::LATEST_SCHEMA_VERSION,
+            })
         }
     }
 
@@ -373,9 +374,7 @@ mod schema {
     /// Stop at schema `version`, so schema-evolution tests can stage data in an
     /// older shape and assert what a later migration does with it.
     pub fn migrate_to(conn: &mut Connection, version: usize) -> Result<(), SchemaError> {
-        MIGRATIONS
-            .to_version(conn, version)
-            .map_err(|err| SchemaError::Migration(format!("to version {version}: {err}")))?;
+        migrate_up(conn, version)?;
         if version >= super::cjk::COLUMN_SCHEMA_VERSION {
             repair_cjk_projection(conn)?;
         }
@@ -434,26 +433,10 @@ mod schema {
         Ok(conn)
     }
 
-    /// Check the migration set itself (each `up` parses and applies in order).
-    pub fn validate() -> Result<(), SchemaError> {
-        // Validation replays the migrations on its own connection; vec0 must be
-        // registered first (the auto-extension is process-global but not innate
-        // — without this the check is order-dependent on who registers first).
-        register_sqlite_vec()?;
-        MIGRATIONS
-            .validate()
-            .map_err(|err| SchemaError::Migration(format!("invalid migration set: {err}")))
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
         use rusqlite::OptionalExtension;
-
-        #[test]
-        fn migrations_are_valid() {
-            validate().unwrap();
-        }
 
         #[test]
         fn a_quoted_name_that_is_no_column_is_an_error() {
@@ -582,6 +565,29 @@ mod schema {
             migrate(&mut conn).unwrap();
 
             assert!(!crate::cjk::has_column(&conn).unwrap());
+        }
+
+        #[test]
+        fn a_failed_migration_rolls_back() {
+            let mut conn = open_in_memory().unwrap();
+            let older = crate::LATEST_SCHEMA_VERSION - 2;
+            migrate_to(&mut conn, older).unwrap();
+            set_min_compatible(&conn, 1);
+            conn.execute_batch("DROP TABLE embedding_vectors").unwrap();
+
+            let error = migrate(&mut conn).unwrap_err();
+
+            assert!(matches!(error, SchemaError::Sqlite(_)), "{error}");
+            assert_eq!(crate::read_user_version(&conn).unwrap(), older);
+            assert_eq!(crate::read_min_compatible_schema(&conn).unwrap(), Some(1));
+            let note_visits: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE name = 'note_visits'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(note_visits, 0);
         }
 
         #[test]
@@ -755,8 +761,6 @@ mod schema {
 }
 
 #[cfg(feature = "vec")]
-pub use schema::{
-    SchemaError, migrate, migrate_to, open_in_memory, register_sqlite_vec, reset, validate,
-};
+pub use schema::{SchemaError, migrate, migrate_to, open_in_memory, register_sqlite_vec, reset};
 #[cfg(all(feature = "vec", not(target_family = "wasm")))]
 pub use schema::{open_index_at, open_index_read_only_at};

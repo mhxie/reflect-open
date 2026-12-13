@@ -224,10 +224,7 @@ impl From<rusqlite::Error> for AppError {
         Self::Io {
             message: err.to_string(),
             git_code: None,
-            sqlite_code: match &err {
-                rusqlite::Error::SqliteFailure(failure, _) => Some(failure.extended_code),
-                _ => None,
-            },
+            sqlite_code: err.sqlite_extended_error_code(),
         }
     }
 }

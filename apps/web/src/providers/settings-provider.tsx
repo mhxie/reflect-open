@@ -47,6 +47,10 @@ function selectEditorSmoothCaretAnimation(
   return settings.editorSmoothCaretAnimation
 }
 
+function selectEditorSelectionAiButton(settings: Settings): Settings['editorSelectionAiButton'] {
+  return settings.editorSelectionAiButton
+}
+
 function selectEditorSpellCheck(settings: Settings): Settings['editorSpellCheck'] {
   return settings.editorSpellCheck
 }
@@ -149,6 +153,10 @@ export function useWeekStartDay(): WeekStartDay {
 
 export function useEditorSmoothCaretAnimation(): Settings['editorSmoothCaretAnimation'] {
   return useSettingsSelector(selectEditorSmoothCaretAnimation)
+}
+
+export function useEditorSelectionAiButton(): Settings['editorSelectionAiButton'] {
+  return useSettingsSelector(selectEditorSelectionAiButton)
 }
 
 export function useEditorSpellCheck(): Settings['editorSpellCheck'] {

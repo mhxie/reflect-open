@@ -407,6 +407,19 @@ describe('SettingsScreen', () => {
     })
   })
 
+  it('turns off the AI button on selection and persists the preference', async () => {
+    await renderScreen()
+    const toggle = page.getByRole('switch', { name: /ai button on selection/i })
+    await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
+
+    await toggle.click()
+
+    await expect.element(toggle).toHaveAttribute('aria-checked', 'false')
+    await vi.waitFor(() => {
+      expect(saved().at(-1)).toMatchObject({ editorSelectionAiButton: false })
+    })
+  })
+
   it('reflects a persisted default-bullet opt-out', async () => {
     stored = { editorDefaultBullet: false }
     await renderScreen()
@@ -1176,7 +1189,7 @@ describe('SettingsScreen', () => {
     await expect.element(dialog.getByText('Toggle Sidebar')).toBeInTheDocument()
     await expect.element(dialog.getByText('Go to Today')).toBeInTheDocument()
     await expect.element(dialog.getByText('Bold')).toBeInTheDocument()
-    await expect.element(dialog.getByText('Heading 1')).toBeInTheDocument()
+    await expect.element(dialog.getByText('Heading 1–6')).toBeInTheDocument()
     await expect.element(dialog.getByText('Open the AI menu on the selection')).toBeInTheDocument()
   })
 
