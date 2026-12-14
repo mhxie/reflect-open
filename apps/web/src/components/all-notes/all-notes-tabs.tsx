@@ -6,49 +6,49 @@ import {
   type NoteTagFacet,
   formatShortDate,
 } from '@reflect/core'
-import { useSettingsStore } from '@/providers/settings-provider.tsx'
+import { useSetting } from '@/providers/settings-provider.tsx'
 import { usePinnedTagFilters } from '@/hooks/use-pinned-tag-filters.ts'
 import { PinnedTagFiltersEditor } from '@/components/tag-filters/pinned-tag-filters-editor.tsx'
-import type { AllNotesFilter } from '@reflect/app'
+import type { AllNotesTab } from '@reflect/app'
 import { ATTACHMENT_FILTER_LABELS } from './attachment-filter-labels.ts'
 import { CustomFilterMenu } from './custom-filter-menu.tsx'
 import { FilterTab } from './filter-tab.tsx'
 import { KnowledgeLevelFilter } from './knowledge-level-filter.tsx'
 
-interface AllNotesFiltersProps {
-  /** The active filter (`null` = the All tab). */
-  filter: AllNotesFilter | null
+interface AllNotesTabsProps {
+  active: AllNotesTab
   /**
    * Every tag carried by a non-daily note, for the Custom menu.
    */
   facets: NoteTagFacet[]
   levels: readonly KnowledgeClassification['level'][]
-  onSelect: (filter: AllNotesFilter | null) => void
+  onSelect: (tab: AllNotesTab) => void
 }
 
 /**
- * The All Notes filter bar: an All tab, the edit day when one is set,
+ * The All Notes filter bar: All and Pinned tabs, the edit day when one is set,
  * one tab per pinned tag (the `allNotesFilterTags` setting), one per enabled
  * attachment type (the `allNotesFilterAttachments` setting), a Wiki menu, and a Custom
  * combobox offering every tag, free entry, and pinned-filter management. One
  * filter at a time. Tag matching is case-insensitive throughout, same as the
  * `#tag` search token.
  */
-export function AllNotesFilters({
-  filter,
+export function AllNotesTabs({
+  active,
   facets,
   levels,
   onSelect,
-}: AllNotesFiltersProps): ReactElement {
-  const settings = useSettingsStore()
+}: AllNotesTabsProps): ReactElement {
+  const attachments = useSetting('allNotesFilterAttachments')
+  const dateFormat = useSetting('dateFormat')
   const { tags: pinned, pinTag } = usePinnedTagFilters()
   const stripRef = useRef<HTMLDivElement>(null)
-  const tag = filter?.kind === 'tag' ? filter.tag : null
-  const activeType = filter?.kind === 'attachment' ? filter.type : null
-  const activeLevel = filter?.kind === 'level' ? filter.level : null
+  const tag = active.kind === 'tag' ? active.tag : null
+  const activeType = active.kind === 'attachment' ? active.type : null
+  const activeLevel = active.kind === 'level' ? active.level : null
   // A type switched off in settings keeps its tab while it is the active filter.
   const types = NOTE_ATTACHMENT_TYPES.filter(
-    (type) => settings.allNotesFilterAttachments.includes(type) || type === activeType,
+    (type) => attachments.includes(type) || type === activeType,
   )
 
   const pinnedKeys = new Set(pinned)
@@ -66,7 +66,7 @@ export function AllNotesFilters({
       block: 'nearest',
       inline: 'nearest',
     })
-  }, [filter, pinned])
+  }, [active, pinned])
 
   return (
     <div
@@ -74,16 +74,25 @@ export function AllNotesFilters({
       aria-label="Filter notes"
       className="flex min-w-0 max-w-full items-stretch overflow-hidden rounded-lg border border-border bg-surface shadow-sm"
     >
-      <FilterTab label="All" active={filter === null} onClick={() => onSelect(null)} />
+      <FilterTab
+        label="All"
+        active={active.kind === 'all'}
+        onClick={() => onSelect({ kind: 'all' })}
+      />
       <div
         ref={stripRef}
         className="scrollbar-none flex min-w-0 flex-1 items-stretch divide-x divide-border overflow-x-auto border-x border-border"
       >
-        {filter?.kind === 'updated' ? (
+        <FilterTab
+          label="Pinned"
+          active={active.kind === 'pinned'}
+          onClick={() => onSelect({ kind: 'pinned' })}
+        />
+        {active.kind === 'updated' ? (
           <FilterTab
-            label={`Edited ${formatShortDate(filter.date, settings.dateFormat)}`}
+            label={`Edited ${formatShortDate(active.date, dateFormat)}`}
             active
-            onClick={() => onSelect(filter)}
+            onClick={() => onSelect(active)}
           />
         ) : null}
         {pinned.map((pinnedTag) => (
@@ -107,7 +116,7 @@ export function AllNotesFilters({
           <KnowledgeLevelFilter
             levels={levels}
             level={activeLevel}
-            onSelect={(level) => onSelect(level === null ? null : { kind: 'level', level })}
+            onSelect={(level) => onSelect(level === null ? { kind: 'all' } : { kind: 'level', level })}
           />
         ) : null}
       </div>

@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, type MouseEvent, type ReactElement } from 'react'
+import { useCallback, type MouseEvent, type ReactElement, type RefObject } from 'react'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 import type { DateFormat, NoteListEntry, NoteListSort, NoteListSortKey } from '@reflect/core'
 import { formatShortDate } from '@reflect/core'
 import type { ListSelection } from '@/lib/selection/use-list-selection.ts'
 import { cn } from '@/lib/utils.ts'
 import type { ModClickEvent } from '@/hooks/use-note-link-navigation.ts'
-import { useSettingsStore } from '@/providers/settings-provider.tsx'
-import type { AllNotesFilter } from '@reflect/app'
+import { useSetting } from '@/providers/settings-provider.tsx'
+import type { AllNotesTab } from '@reflect/app'
 import { ALL_NOTES_GRID, ALL_NOTES_ROW_HEIGHT_PX, AllNotesRow } from './all-notes-row.tsx'
 import { ATTACHMENT_FILTER_NOUNS } from './attachment-filter-labels.ts'
 import { SortHeader } from './sort-header.tsx'
@@ -16,28 +16,46 @@ import { SortHeader } from './sort-header.tsx'
  */
 const HEADER_HEIGHT_PX = 38
 
+/**
+ * Scrolls row `index` of the table into view, below the sticky header. Only
+ * the virtualizer reaches an off-screen row, which is not in the DOM.
+ */
+export function scrollRowIntoView(virtualizer: VirtualizerHandle | null, index: number): void {
+  if (virtualizer === null || index < 0) {
+    return
+  }
+  // Item offsets exclude the header, and the sticky header covers the top
+  // of the viewport.
+  const top = virtualizer.getItemOffset(index)
+  const bottom = HEADER_HEIGHT_PX + top + virtualizer.getItemSize(index)
+  if (top < virtualizer.scrollOffset) {
+    virtualizer.scrollToIndex(index, { align: 'start', offset: -HEADER_HEIGHT_PX })
+  } else if (bottom > virtualizer.scrollOffset + virtualizer.viewportSize) {
+    virtualizer.scrollToIndex(index, { align: 'end' })
+  }
+}
+
 interface AllNotesTableProps {
   /**
    * `undefined` while the index query settles (renders nothing, not "empty").
    */
   notes: readonly NoteListEntry[] | undefined
   /** The active filter, for the empty state's wording. */
-  filter: AllNotesFilter | null
+  tab: AllNotesTab
   /** The order `notes` arrive in, shown on the sortable column headers. */
   sort: NoteListSort
   /** Order the list by a column (a header click). */
   onSort: (key: NoteListSortKey) => void
+  showPinIcon: boolean
   /**
    * The shared row selection (click/keyboard); rows read their selected state from it.
    */
   selection: ListSelection
   onOpen: (path: string, event?: ModClickEvent) => void
   /**
-   * Hand the screen a way to scroll a row index into view, a virtualized
-   * off-screen row isn't in the DOM, so the keyboard nav can't `scrollIntoView`
-   * it; only the virtualizer's own `scrollToIndex` reaches an unmounted row.
+   * The list's virtualizer, for {@link scrollRowIntoView}.
    */
-  registerScrollToIndex: (scrollToIndex: (index: number) => void) => void
+  virtualizerRef: RefObject<VirtualizerHandle | null>
 }
 
 /**
@@ -51,17 +69,17 @@ interface AllNotesTableProps {
  */
 export function AllNotesTable({
   notes,
-  filter,
+  tab,
   sort,
   onSort,
+  showPinIcon,
   selection,
   onOpen,
-  registerScrollToIndex,
+  virtualizerRef,
 }: AllNotesTableProps): ReactElement | null {
-  const settings = useSettingsStore()
-  const rows = notes ?? []
   const { clickSelect, isSelected } = selection
-  const virtualizerRef = useRef<VirtualizerHandle>(null)
+  const dateFormat = useSetting('dateFormat')
+  const timeFormat = useSetting('timeFormat')
   const handleToggle = useCallback(
     (path: string, event: Pick<MouseEvent, 'shiftKey'>) => {
       clickSelect(
@@ -73,24 +91,6 @@ export function AllNotesTable({
     },
     [clickSelect],
   )
-
-  useEffect(() => {
-    registerScrollToIndex((index) => {
-      const virtualizer = virtualizerRef.current
-      if (virtualizer === null || index < 0) {
-        return
-      }
-      // Item offsets exclude the header, and the sticky header covers the top
-      // of the viewport.
-      const top = virtualizer.getItemOffset(index)
-      const bottom = HEADER_HEIGHT_PX + top + virtualizer.getItemSize(index)
-      if (top < virtualizer.scrollOffset) {
-        virtualizer.scrollToIndex(index, { align: 'start', offset: -HEADER_HEIGHT_PX })
-      } else if (bottom > virtualizer.scrollOffset + virtualizer.viewportSize) {
-        virtualizer.scrollToIndex(index, { align: 'end' })
-      }
-    })
-  }, [registerScrollToIndex])
 
   if (notes === undefined) {
     return null
@@ -124,14 +124,14 @@ export function AllNotesTable({
       </div>
       {notes.length === 0 ? (
         <p className="py-8 pl-12 pr-7 text-sm text-text-muted">
-          {emptyListMessage(filter, settings.dateFormat)}
+          {emptyListMessage(tab, dateFormat)}
         </p>
       ) : (
         <Virtualizer
           ref={virtualizerRef}
           as="ul"
           item="li"
-          data={rows}
+          data={notes}
           itemSize={ALL_NOTES_ROW_HEIGHT_PX}
           bufferSize={10 * ALL_NOTES_ROW_HEIGHT_PX}
           startMargin={HEADER_HEIGHT_PX}
@@ -144,6 +144,9 @@ export function AllNotesTable({
               onSelect={clickSelect}
               onToggle={handleToggle}
               onOpen={onOpen}
+              showPinIcon={showPinIcon}
+              dateFormat={dateFormat}
+              timeFormat={timeFormat}
             />
           )}
         </Virtualizer>
@@ -152,18 +155,20 @@ export function AllNotesTable({
   )
 }
 
-/** What an empty list says under `filter`. */
-function emptyListMessage(filter: AllNotesFilter | null, dateFormat: DateFormat): string {
-  switch (filter?.kind) {
-    case undefined:
+/** What an empty list says under `tab`. */
+function emptyListMessage(tab: AllNotesTab, dateFormat: DateFormat): string {
+  switch (tab.kind) {
+    case 'pinned':
+      return 'No pinned notes.'
+    case 'all':
       return 'No notes yet.'
     case 'tag':
-      return `No notes tagged #${filter.tag}.`
+      return `No notes tagged #${tab.tag}.`
     case 'attachment':
-      return `No notes with ${ATTACHMENT_FILTER_NOUNS[filter.type]}.`
+      return `No notes with ${ATTACHMENT_FILTER_NOUNS[tab.type]}.`
     case 'updated':
-      return `No notes edited on ${formatShortDate(filter.date, dateFormat)}.`
+      return `No notes edited on ${formatShortDate(tab.date, dateFormat)}.`
     case 'level':
-      return `No L${filter.level} notes.`
+      return `No L${tab.level} notes.`
   }
 }

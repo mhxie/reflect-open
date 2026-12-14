@@ -69,23 +69,8 @@ import { useGraphActions, useGraphInfo } from '@/providers/graph-provider.tsx'
 import { useMobileStorageKind } from '@/providers/use-mobile-graph-boot.ts'
 import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
 import { getMobileSyncStatus, remoteLabel, type MobileSyncDetail } from '@reflect/app'
-import {
-  useChatSystemPrompt,
-  useDateFormat,
-  useEditorBulletAfterHeading,
-  useEditorDefaultBullet,
-  useEditorSelectionAiButton,
-  useEditorSmoothCaretAnimation,
-  useEditorTextSize,
-  useQuickNoteParent,
-  useSettingsService,
-  useSettingsStore,
-  useThemeSetting,
-  useTimeFormat,
-  useTranscriptionFormat,
-  useTranscriptionPrompt,
-  useWeekStartDay,
-} from '@/providers/settings-provider.tsx'
+import { useAllNotesPinnedFirst } from '@/hooks/use-all-notes-pinned-first.ts'
+import { useSetting, useSettingsService } from '@/providers/settings-provider.tsx'
 import { CountdownText } from '@/components/countdown-text.tsx'
 import { useGitSyncActions, useGitSyncState } from '@/providers/sync-provider.tsx'
 import { useScreenEntry, useRouterActions } from '@/routing/router.tsx'
@@ -235,22 +220,30 @@ export function MobileSettings(): ReactElement {
   const isIos = platform === 'ios'
   const subscriptionControls = useSubscriptionControls()
   const { opener, review } = useAppServices()
-  const { githubAuth, platform: platformService, noteList, logger, diagnostics } = useCoreServices()
-  const theme = useThemeSetting()
-  const editorTextSize = useEditorTextSize()
-  const selectedDateFormat = useDateFormat()
-  const weekStartDay = useWeekStartDay()
-  const timeFormat = useTimeFormat()
-  const editorSmoothCaretAnimation = useEditorSmoothCaretAnimation()
-  const editorDefaultBullet = useEditorDefaultBullet()
-  const editorBulletAfterHeading = useEditorBulletAfterHeading()
-  const editorSelectionAiButton = useEditorSelectionAiButton()
-  const chatSystemPrompt = useChatSystemPrompt()
-  const transcriptionFormat = useTranscriptionFormat()
-  const transcriptionPrompt = useTranscriptionPrompt()
-  const quickNoteParent = useQuickNoteParent()
+  const {
+    githubAuth,
+    platform: platformService,
+    indexQuery,
+    logger,
+    diagnostics,
+  } = useCoreServices()
+  const theme = useSetting('theme')
+  const editorTextSize = useSetting('editorTextSize')
+  const selectedDateFormat = useSetting('dateFormat')
+  const weekStartDay = useSetting('weekStartDay')
+  const timeFormat = useSetting('timeFormat')
+  const editorSmoothCaretAnimation = useSetting('editorSmoothCaretAnimation')
+  const editorDefaultBullet = useSetting('editorDefaultBullet')
+  const editorBulletAfterHeading = useSetting('editorBulletAfterHeading')
+  const editorSelectionAiButton = useSetting('editorSelectionAiButton')
+  const pinnedFirst = useAllNotesPinnedFirst()
+  const chatSystemPrompt = useSetting('chatSystemPrompt')
+  const transcriptionFormat = useSetting('transcriptionFormat')
+  const transcriptionPrompt = useSetting('transcriptionPrompt')
+  const quickNoteParent = useSetting('quickNoteParent')
   const settingsService = useSettingsService()
-  const settings = useSettingsStore()
+  const wikiTrustDisplay = useSetting('wikiTrustDisplay')
+  const wikiTrustReportPath = useSetting('wikiTrustReportPath')
   const [today] = useState(() => new Date())
   const { unlocked: debugUnlocked, tap: versionTap } = useDebugUnlockTap()
   const crashTest = useCrashTest()
@@ -304,9 +297,9 @@ export function MobileSettings(): ReactElement {
     managedProvider !== null && managedProvider.id === defaultProvider?.id,
   )
 
-  const { data: notes } = useQuery({
+  const { data: noteCount } = useQuery({
     queryKey: queryKeys.index.mobileNoteCount(graph?.root),
-    queryFn: () => noteList.listNotes(),
+    queryFn: () => indexQuery.countNotes(),
     enabled: graph !== null,
   })
 
@@ -458,6 +451,16 @@ export function MobileSettings(): ReactElement {
             />
           </SettingsGroup>
 
+          <SettingsGroup header="All notes">
+            <SettingsSwitchRow
+              label="List pinned notes first"
+              checked={pinnedFirst}
+              onCheckedChange={(checked) => {
+                settingsService.update({ allNotesPinnedFirst: checked ? 'on' : 'off' })
+              }}
+            />
+          </SettingsGroup>
+
           <SemanticSearchGroup />
 
           {isIos ? (
@@ -479,13 +482,13 @@ export function MobileSettings(): ReactElement {
           >
             <SettingsMenuRow
               label="Claim trust"
-              value={settings.wikiTrustDisplay}
+              value={wikiTrustDisplay}
               options={TRUST_DISPLAY_OPTIONS}
               onChange={(wikiTrustDisplay) => settingsService.update({ wikiTrustDisplay })}
             />
             <SettingsNavRow
               label="Trust report"
-              value={settings.wikiTrustReportPath}
+              value={wikiTrustReportPath}
               onPress={() => setTrustReportOpen(true)}
             />
           </SettingsGroup>
@@ -681,7 +684,7 @@ export function MobileSettings(): ReactElement {
             <SettingsValueRow label="Version" value={versionLabel} onPress={versionTap} />
             <SettingsValueRow
               label="Notes"
-              value={notes === undefined ? '…' : String(notes.length)}
+              value={noteCount === undefined ? '…' : String(noteCount)}
             />
             <SettingsNavRow
               label="Open Source Licenses"
@@ -790,7 +793,7 @@ export function MobileSettings(): ReactElement {
         maxLength={512}
         rows={1}
         normalize={(path) => normalizeWikiTrustReportPath(path) ?? ''}
-        value={settings.wikiTrustReportPath}
+        value={wikiTrustReportPath}
         open={trustReportOpen}
         onOpenChange={setTrustReportOpen}
         onSave={(path) => {

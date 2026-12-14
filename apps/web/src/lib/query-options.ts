@@ -78,10 +78,10 @@ export function createAllNotesQueryOptions(
   root: string | undefined,
   filter: AllNotesFilter | null,
 ) {
-  return queryOptions({
+  return {
     queryKey: allNotesQueryKey(root, filter),
     queryFn: () => noteList.listNotes(noteListOptions(filter)),
-  })
+  }
 }
 
 /** Note paths per previewable attachment type, for the All Notes galleries. */

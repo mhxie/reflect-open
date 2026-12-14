@@ -1,6 +1,4 @@
-import { isIsoDate } from '@reflect/utils'
 import type { Database } from '@reflect/db'
-import type { VisitedNote } from '@reflect/types'
 import { sql, type Kysely, type RawBuilder, type SqlBool } from 'kysely'
 import {
   ATTACHMENT_TYPE_EXTENSIONS,
@@ -13,8 +11,8 @@ import { AUDIO_MEMOS_DIR } from '../graph/paths.ts'
 import { foldTag } from '../markdown/index.ts'
 import type { AttachmentNoteTagRow, AttachmentReferenceRow } from './attachment-library.ts'
 import type { DatabaseService } from './database-service.ts'
-import { localDayStartMs } from './filter-query.ts'
-import { recallOrder } from './queries-shared.ts'
+import { localDayStartMs, tagSearchQuery } from './filter-query.ts'
+import type { SearchService } from './search-service.ts'
 
 /**
  * The All Notes list: every regular note, pinned first then newest, optionally
@@ -90,38 +88,6 @@ export interface NoteListOptions {
 }
 
 /**
- * One row of the recent-notes listing (the AI chat's recents tool).
- */
-export interface RecentNoteRow {
-  path: string
-  title: string
-  /**
-   * The indexed row preview (`buildIndexedNote`; may be empty).
-   */
-  preview: string
-  /**
-   * File modification time (epoch ms).
-   */
-  mtime: number
-  isPrivate: boolean
-}
-
-export interface RecentNotesOptions {
-  /**
-   * Row cap: the most recently edited notes win.
-   */
-  limit: number
-  /**
-   * Only notes carrying this tag (case-insensitive). `null` lists all.
-   */
-  tag?: string | null
-  /**
-   * Local callers may include private rows; cloud-facing callers keep the default.
-   */
-  includePrivate?: boolean
-}
-
-/**
  * One tag facet over the note list: display casing + non-daily note count.
  */
 export interface NoteTagFacet {
@@ -159,27 +125,11 @@ const AUDIO_MEMO_PATTERNS = [`${AUDIO_MEMOS_DIR}/%`, `%/${AUDIO_MEMOS_DIR}/%`]
 const MEDIA_EXTENSIONS = NOTE_ATTACHMENT_TYPES.flatMap((type) => ATTACHMENT_TYPE_EXTENSIONS[type])
 
 /**
- * The columns of one All Notes row.
- */
-const NOTE_LIST_COLUMNS = [
-  'notes.path',
-  'notes.title',
-  'notes.displayTitle',
-  'notes.lang',
-  'notes.mtime',
-  'notes.preview',
-  'notes.summary',
-  'notes.isPinned',
-  'notes.pinnedOrder',
-  'notes.isPrivate',
-] as const
-
-/**
  * Paths of notes referencing an attachment of `type` by extension (a missing
  * file still counts). Audio adds everything under `audio-memos/`, which video
  * excludes; video adds YouTube links. `LIKE` is ASCII case-insensitive.
  */
-function notesWithAttachment(db: Kysely<Database>, type: NoteAttachmentType) {
+export function notesWithAttachment(db: Kysely<Database>, type: NoteAttachmentType) {
   const files = db
     .selectFrom('assets')
     .select('assets.notePath as path')
@@ -221,86 +171,8 @@ function notesWithAttachment(db: Kysely<Database>, type: NoteAttachmentType) {
  * day is named after. Raw, like `recallOrder`, so differently-rooted queries
  * can share it.
  */
-function editedOnDay(date: string): RawBuilder<SqlBool> {
+export function editedOnDay(date: string): RawBuilder<SqlBool> {
   return sql<SqlBool>`(("notes"."mtime" >= ${localDayStartMs(date)} and "notes"."mtime" < ${localDayStartMs(date, 1)}) or "notes"."daily_date" = ${date})`
-}
-
-/**
- * The All Notes filter in force: one of tag, attachment type, and edit day,
- * in that precedence, or none.
- */
-interface NoteListFilter {
-  readonly tag: string | null
-  readonly attachment: NoteAttachmentType | null
-  readonly updatedOn: string | null
-  readonly includeDaily: boolean
-}
-
-/**
- * The All Notes rows for one filter (or none), before ordering.
- */
-function noteListQuery(db: Kysely<Database>, filter: NoteListFilter) {
-  const { tag, attachment, updatedOn, includeDaily } = filter
-  if (tag !== null) {
-    return db
-      .selectFrom('tags')
-      .innerJoin('notes', 'notes.path', 'tags.notePath')
-      .where('tags.tagKey', '=', foldTag(tag))
-      .where('notes.kind', 'in', ['note', 'daily'])
-      .select(NOTE_LIST_COLUMNS)
-      .distinct()
-  }
-  if (attachment !== null) {
-    return db
-      .selectFrom('notes')
-      .where('notes.kind', 'in', ['note', 'daily'])
-      .where('notes.path', 'in', notesWithAttachment(db, attachment))
-      .select(NOTE_LIST_COLUMNS)
-  }
-  if (updatedOn !== null) {
-    return db
-      .selectFrom('notes')
-      .where('notes.kind', 'in', ['note', 'daily'])
-      .where(editedOnDay(updatedOn))
-      .select(NOTE_LIST_COLUMNS)
-  }
-  const notes = db.selectFrom('notes').select(NOTE_LIST_COLUMNS)
-  return includeDaily
-    ? notes.where('notes.kind', 'in', ['note', 'daily'])
-    : notes.where('notes.kind', '=', 'note')
-}
-
-/**
- * The tags of {@link noteListQuery}'s notes, by join or subquery: an `IN (…)`
- * list of paths would hit SQLite's bound-parameter ceiling. Ordered on the
- * folded key so a row's tags read in the same alphabetical order as the facet
- * list, regardless of display casing.
- */
-function noteListTagsQuery(db: Kysely<Database>, filter: NoteListFilter) {
-  const { tag, attachment, updatedOn, includeDaily } = filter
-  const tags = db
-    .selectFrom('tags')
-    .innerJoin('notes', 'notes.path', 'tags.notePath')
-    .select(['tags.notePath', 'tags.tag'])
-    .orderBy('tags.tagKey')
-  if (tag !== null) {
-    return tags
-      .innerJoin('tags as filterTags', 'filterTags.notePath', 'notes.path')
-      .where('filterTags.tagKey', '=', foldTag(tag))
-      .where('notes.kind', 'in', ['note', 'daily'])
-      .distinct()
-  }
-  if (attachment !== null) {
-    return tags
-      .where('notes.kind', 'in', ['note', 'daily'])
-      .where('notes.path', 'in', notesWithAttachment(db, attachment))
-  }
-  if (updatedOn !== null) {
-    return tags.where('notes.kind', 'in', ['note', 'daily']).where(editedOnDay(updatedOn))
-  }
-  return includeDaily
-    ? tags.where('notes.kind', 'in', ['note', 'daily'])
-    : tags.where('notes.kind', '=', 'note')
 }
 
 /**
@@ -322,11 +194,12 @@ function mediaReferences(db: Kysely<Database>) {
 
 export interface NoteListServiceDeps {
   readonly database: DatabaseService
+  readonly search: SearchService
 }
 
 /**
- * The All Notes list, the recent-notes listing, the tag facets, and the
- * attachment reads of the All Notes galleries and the Attachments library.
+ * The filtered lists and attachment reads for galleries, the activity heatmap
+ * and the Attachments library.
  */
 export interface NoteListService {
   /**
@@ -338,22 +211,6 @@ export interface NoteListService {
    * result for another sort without a new query.
    */
   listNotes(options?: NoteListOptions): Promise<NoteListEntry[]>
-  /**
-   * The most recently edited non-daily notes, newest first. Same population as
-   * {@link NoteListService.listNotes} (dailies live in their own date-keyed listing) but capped,
-   * without the per-note tag fetch, and with private notes excluded in SQL so
-   * they don't consume cap slots — the AI privacy gate still re-checks every
-   * row live before anything leaves the device. A local-only caller (an
-   * on-device model) may include them.
-   */
-  listRecentNotes(options: RecentNotesOptions): Promise<RecentNoteRow[]>
-  /**
-   * Every tag carried by at least one non-daily note, with how many such notes
-   * carry it, alphabetical. Grouped on the stored `tag_key`, matching the tag
-   * filter (and the `#tag` search token): `#Book` and `#book` are one facet,
-   * displayed with one deterministic casing.
-   */
-  listNoteTags(): Promise<NoteTagFacet[]>
   /**
    * Each note's attachments of `type`, for the All Notes gallery: note path →
    * graph-relative paths in document order. A reference contributes every
@@ -373,11 +230,6 @@ export interface NoteListService {
    * paths would hit SQLite's bound-parameter ceiling.
    */
   listAttachmentNoteTags(): Promise<AttachmentNoteTagRow[]>
-  /**
-   * The notes this device opened, most recent first, at most `limit`. Daily
-   * notes and templates are left out.
-   */
-  listVisitedNotes(limit: number): Promise<VisitedNote[]>
 }
 
 class NoteListServiceImpl implements NoteListService {
@@ -388,44 +240,20 @@ class NoteListServiceImpl implements NoteListService {
   }
 
   async listNotes(options: NoteListOptions = {}): Promise<NoteListEntry[]> {
-    const { db } = this.#deps.database
     const tag = options.tag ?? null
     const attachment = tag === null ? (options.attachment ?? null) : null
     const updatedOn = tag === null && attachment === null ? (options.updatedOn ?? null) : null
-    if (updatedOn !== null && !isIsoDate(updatedOn)) {
-      return []
-    }
-    const filter: NoteListFilter = {
-      tag,
-      attachment,
-      updatedOn,
-      includeDaily: options.includeDaily ?? false,
-    }
-
-    let listQuery = noteListQuery(db, filter)
-    for (const order of recallOrder(true)) {
-      listQuery = listQuery.orderBy(order)
-    }
-    const rows = await listQuery.execute()
-
-    if (rows.length === 0) {
-      return []
-    }
-
-    // Tags for the same note set, via the same predicates — a join rather than a
-    // `note_path IN (…)` list, which would put a per-row parameter between the
-    // list and SQLite's bound-parameter ceiling.
-    const tagRows = await noteListTagsQuery(db, filter).execute()
-    const tagsByPath = new Map<string, string[]>()
-    for (const row of tagRows) {
-      const tags = tagsByPath.get(row.notePath)
-      if (tags === undefined) {
-        tagsByPath.set(row.notePath, [row.tag])
-      } else {
-        tags.push(row.tag)
-      }
-    }
-
+    const rows = await this.#deps.search.searchWithFilters(
+      tagSearchQuery(tag === null ? [] : [foldTag(tag)]),
+      {
+        notesOnly: tag === null && attachment === null && updatedOn === null && !options.includeDaily,
+        pinnedFirst: true,
+        includeTags: true,
+        limit: null,
+        attachment,
+        updatedOn,
+      },
+    )
     return rows.map((row) => ({
       path: row.path,
       title: row.title,
@@ -433,70 +261,11 @@ class NoteListServiceImpl implements NoteListService {
       lang: row.lang,
       mtime: row.mtime,
       snippet: row.summary || row.preview,
-      tags: tagsByPath.get(row.path) ?? [],
-      isPinned: row.isPinned !== 0,
-      pinnedOrder: row.pinnedOrder,
-      isPrivate: row.isPrivate !== 0,
+      tags: row.tags,
+      isPinned: row.isPinned,
+      pinnedOrder: row.pinnedOrder ?? null,
+      isPrivate: row.isPrivate,
     }))
-  }
-
-  async listRecentNotes(options: RecentNotesOptions): Promise<RecentNoteRow[]> {
-    const { db } = this.#deps.database
-    const tag = options.tag ?? null
-    const includePrivate = options.includePrivate === true
-
-    const rows =
-      tag === null
-        ? await db
-            .selectFrom('notes')
-            .where('notes.kind', '=', 'note')
-            .$if(!includePrivate, (query) => query.where('notes.isPrivate', '=', 0))
-            .select([
-              'notes.path',
-              'notes.title',
-              'notes.preview',
-              'notes.mtime',
-              'notes.isPrivate',
-            ])
-            .orderBy('notes.mtime', 'desc')
-            .orderBy('notes.path')
-            .limit(options.limit)
-            .execute()
-        : await db
-            .selectFrom('tags')
-            .innerJoin('notes', 'notes.path', 'tags.notePath')
-            .where('tags.tagKey', '=', foldTag(tag))
-            .where('notes.kind', '=', 'note')
-            .$if(!includePrivate, (query) => query.where('notes.isPrivate', '=', 0))
-            .select([
-              'notes.path',
-              'notes.title',
-              'notes.preview',
-              'notes.mtime',
-              'notes.isPrivate',
-            ])
-            .distinct()
-            .orderBy('notes.mtime', 'desc')
-            .orderBy('notes.path')
-            .limit(options.limit)
-            .execute()
-    return rows.map((row) => ({ ...row, isPrivate: row.isPrivate !== 0 }))
-  }
-
-  async listNoteTags(): Promise<NoteTagFacet[]> {
-    const { db } = this.#deps.database
-    return await db
-      .selectFrom('tags')
-      .innerJoin('notes', 'notes.path', 'tags.notePath')
-      .where('notes.kind', '=', 'note')
-      .select([sql<string>`min(tags.tag)`.as('tag'), sql<number>`count(*)`.as('count')])
-      .groupBy('tags.tagKey')
-      .orderBy('tags.tagKey')
-      .execute()
-  }
-
-  async listVisitedNotes(limit: number): Promise<VisitedNote[]> {
-    return await this.#deps.database.read('index_visited_notes', { limit })
   }
 
   async listAttachmentPreviews(type: PreviewableAttachmentType): Promise<Map<string, string[]>> {

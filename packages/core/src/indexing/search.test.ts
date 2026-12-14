@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { cleanSnippetText, HIGHLIGHT_END, HIGHLIGHT_START, parseHighlights } from './search.ts'
-
-const mark = (text: string): string => `${HIGHLIGHT_START}${text}${HIGHLIGHT_END}`
+import { cleanSnippetText, HIGHLIGHT_END, HIGHLIGHT_START, markHighlight, parseHighlights } from './search.ts'
 
 describe('parseHighlights', () => {
   it('splits a snippet into plain and highlighted runs', () => {
-    expect(parseHighlights(`…notes about ${mark('rust')} and ${mark('sqlite')} here`)).toEqual([
+    expect(
+      parseHighlights(`…notes about ${markHighlight('rust')} and ${markHighlight('sqlite')} here`),
+    ).toEqual([
       { text: '…notes about ', highlighted: false },
       { text: 'rust', highlighted: true },
       { text: ' and ', highlighted: false },
@@ -20,7 +20,9 @@ describe('parseHighlights', () => {
   })
 
   it('handles a snippet that is one whole match', () => {
-    expect(parseHighlights(mark('everything'))).toEqual([{ text: 'everything', highlighted: true }])
+    expect(parseHighlights(markHighlight('everything'))).toEqual([
+      { text: 'everything', highlighted: true },
+    ])
   })
 })
 

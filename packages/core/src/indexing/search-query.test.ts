@@ -9,6 +9,10 @@ import {
   titleRecallNeedles,
 } from './search-query.ts'
 
+const PRIVATE_USE_CHAR = '\u{F8FF}'
+const COMBINING_YPOGEGRAMMENI = '\u{345}'
+const CIRCLED_CAPITAL_A = '\u{24B6}'
+
 describe('buildFtsMatch', () => {
   it('returns null for an empty or whitespace-only query', () => {
     expect(buildFtsMatch('')).toBeNull()
@@ -76,15 +80,15 @@ describe('buildFtsMatch', () => {
 
   it('classifies terms by the tokenizer categories, not by `is alphabetic`', () => {
     // Private use is a token character (`L* N* Co`), so the term constrains.
-    expect(buildFtsMatch('\u{F8FF}')).toBe(
-      '(title : "\u{F8FF}"* OR body : "\u{F8FF}"* OR cjk : "\u{F8FF}"*)',
+    expect(buildFtsMatch(PRIVATE_USE_CHAR)).toBe(
+      `(title : "${PRIVATE_USE_CHAR}"* OR body : "${PRIVATE_USE_CHAR}"* OR cjk : "${PRIVATE_USE_CHAR}"*)`,
     )
     // A combining mark and an enclosed alphanumeric are separators, even
     // though both carry the Unicode `Alphabetic` property.
-    expect(buildFtsMatch('hello \u{345}')).toBe(
+    expect(buildFtsMatch(`hello ${COMBINING_YPOGEGRAMMENI}`)).toBe(
       '(title : "hello"* OR body : "hello"* OR cjk : "hello"*)',
     )
-    expect(buildFtsMatch('hello \u{24B6}')).toBe(
+    expect(buildFtsMatch(`hello ${CIRCLED_CAPITAL_A}`)).toBe(
       '(title : "hello"* OR body : "hello"* OR cjk : "hello"*)',
     )
   })

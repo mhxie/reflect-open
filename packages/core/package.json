@@ -11,7 +11,7 @@
     "./testing": "./src/testing/index.ts"
   },
   "scripts": {
-    "test:node": "vitest run",
+    "test:node": "vitest run --maxWorkers=50%",
     "bench": "vitest bench --run --config vitest.config.ts --reporter=verbose"
   },
   "dependencies": {

@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { tagSearchQuery } from './filter-query.ts'
+import { createSearchService } from './search-service.ts'
+import { createWikiResolverService } from './wiki-resolver-service.ts'
+import { createIndexQueryService } from './index-query-service.ts'
 import { noteBodyHash } from '../markdown/body-hash.ts'
 import { upsertFrontmatter } from '../markdown/frontmatter.ts'
 import { createTestDatabaseService, seedNotes, type TestNote } from '../testing/database.ts'
@@ -34,8 +38,9 @@ const NOTES: TestNote[] = [
 function setup(notes: TestNote[] = NOTES) {
   const database = createTestDatabaseService()
   seedNotes(database, notes)
-  const noteList: NoteListService = createNoteListService({ database })
-  return { database, noteList }
+  const search = createSearchService({ database, wikiResolver: createWikiResolverService({ database }) })
+  const noteList: NoteListService = createNoteListService({ database, search })
+  return { database, noteList, search }
 }
 
 /**
@@ -85,12 +90,9 @@ describe('listNotes', () => {
     expect(list?.sql).toContain('"notes"."is_private"')
     // Uncapped: the screen virtualizes instead.
     expect(list?.sql).not.toContain('limit')
-    // The tag fetch joins the same note predicates — never a `note_path IN`
-    // list, whose per-row parameter would hit SQLite's bound-parameter
-    // ceiling on large graphs.
-    expect(tags?.sql).toContain('inner join "notes"')
-    expect(tags?.sql).not.toContain(' in (')
-    expect(tags?.params).toEqual(['note'])
+    // The shared search binds one array, even for an uncapped list.
+    expect(tags?.sql).toContain('json_each')
+    expect(tags?.params).toEqual([JSON.stringify(entries.map((entry) => entry.path))])
   })
 
   it('includes dailies and their tags when a caller will filter by path', async () => {
@@ -102,10 +104,8 @@ describe('listNotes', () => {
     expect(entries.map((entry) => entry.path)).not.toContain('templates/reading.md')
     const queries = database.getQueries()
     expect(queries).toHaveLength(2)
-    for (const query of queries) {
-      expect(query.sql).toContain('"notes"."kind" in (?, ?)')
-      expect(query.params).toEqual(['note', 'daily'])
-    }
+    expect(queries[0]?.params).toEqual(['template'])
+    expect(queries[1]?.params).toEqual([JSON.stringify(entries.map((entry) => entry.path))])
   })
 
   it('shows a fresh AI summary in place of the opening text', async () => {
@@ -145,9 +145,8 @@ describe('listNotes', () => {
     expect(list?.sql).toContain('from "tags"')
     expect(list?.sql).not.toContain('exists')
     expect(list?.sql).not.toContain('lower(')
-    expect(list?.params).toEqual(['book', 'note', 'daily'])
-    expect(tags?.sql).toContain('inner join "tags" as "filter_tags"')
-    expect(tags?.params).toEqual(['book', 'note', 'daily'])
+    expect(list?.params).toEqual(['book', 'template'])
+    expect(tags?.params).toEqual([JSON.stringify(entries.map((entry) => entry.path))])
   })
 
   it('narrows to notes referencing an attachment type, daily notes included', async () => {
@@ -164,14 +163,13 @@ describe('listNotes', () => {
       ['papers/socc.md', ['paper']],
       ['daily/2026-10-02.md', []],
     ])
-    for (const query of database.getQueries()) {
-      expect(query.sql).toContain(
-        '"notes"."path" in (select "assets"."note_path" as "path" from "assets"',
-      )
-      expect(query.sql).toContain('"assets"."asset_path" like ?')
-      expect(query.sql).not.toContain('union')
-      expect(query.params).toEqual(expect.arrayContaining(['note', 'daily', '%.pdf']))
-    }
+    const [query] = database.getQueries()
+    expect(query?.sql).toContain(
+      '"notes"."path" in (select "assets"."note_path" as "path" from "assets"',
+    )
+    expect(query?.sql).toContain('"assets"."asset_path" like ?')
+    expect(query?.sql).not.toContain('union')
+    expect(query?.params).toContain('%.pdf')
   })
 
   it('narrows to notes edited on a local day, plus that day’s daily note', async () => {
@@ -192,12 +190,8 @@ describe('listNotes', () => {
     const end = new Date(2026, 9, 3).getTime()
     const queries = database.getQueries()
     expect(queries).toHaveLength(2)
-    for (const query of queries) {
-      expect(query.sql).toContain('"notes"."daily_date" =')
-      expect(query.params).toEqual(
-        expect.arrayContaining(['note', 'daily', start, end, '2026-10-02']),
-      )
-    }
+    expect(queries[0]?.sql).toContain('"notes"."daily_date" =')
+    expect(queries[0]?.params).toEqual(expect.arrayContaining([start, end, '2026-10-02']))
   })
 
   it('lists nothing for an invalid edit day', async () => {
@@ -258,7 +252,7 @@ describe('listNotes', () => {
 
     const [list] = database.getQueries()
     expect(list?.sql).not.toContain('"assets"')
-    expect(list?.params).toEqual(['book', 'note', 'daily'])
+    expect(list?.params).toEqual(['book', 'template'])
   })
 
   it('skips the tag fetch entirely when no notes match', async () => {
@@ -269,11 +263,13 @@ describe('listNotes', () => {
   })
 })
 
-describe('listRecentNotes', () => {
+describe('recent notes through filtered search', () => {
   it('caps public non-daily rows, newest first, with a boolean privacy flag', async () => {
-    const { database, noteList } = setup()
+    const { search } = setup()
 
-    await expect(noteList.listRecentNotes({ limit: 2 })).resolves.toEqual([
+    await expect(
+      search.searchWithFilters(tagSearchQuery([]), { limit: 2, notesOnly: true, excludePrivate: true }),
+    ).resolves.toMatchObject([
       {
         path: 'notes/bare-pin.md',
         title: 'Bare Pin',
@@ -289,34 +285,42 @@ describe('listRecentNotes', () => {
         isPrivate: false,
       },
     ])
-    expect(database.getQueries()[0]?.params).toEqual(['note', 0, 2])
   })
 
   it('includes private rows for a local-only caller', async () => {
-    const { noteList } = setup()
+    const { search } = setup()
 
-    const rows = await noteList.listRecentNotes({ limit: 1, includePrivate: true })
+    const rows = await search.searchWithFilters(tagSearchQuery([]), {
+      limit: 1,
+      notesOnly: true,
+      excludePrivate: false,
+    })
 
-    expect(rows).toEqual([
+    expect(rows).toMatchObject([
       { path: 'notes/secret.md', title: 'Secret', preview: '#book', mtime: 4000, isPrivate: true },
     ])
   })
 
   it('narrows to one tag via the stored folded tag key', async () => {
-    const { database, noteList } = setup()
-    const rows = await noteList.listRecentNotes({ limit: 5, tag: 'Book' })
+    const { database, search } = setup()
+    const rows = await search.searchWithFilters(tagSearchQuery(['book']), {
+      limit: 5,
+      notesOnly: true,
+      excludePrivate: true,
+    })
 
     expect(rows.map((row) => row.path)).toEqual(['notes/older.md'])
     const [query] = database.getQueries()
     expect(query?.sql).not.toContain('exists')
     expect(query?.sql).not.toContain('lower(')
-    expect(query?.params).toEqual(['book', 'note', 0, 5])
+    expect(query?.params).toEqual(['book', 'template', 0, 'note', 5])
   })
 })
 
 describe('listNoteTags', () => {
   it('groups tags on the stored key over non-daily notes, alphabetical', async () => {
-    await expect(setup().noteList.listNoteTags()).resolves.toEqual([
+    const { database } = setup()
+    await expect(createIndexQueryService({ database }).listNoteTags()).resolves.toEqual([
       { tag: 'book', count: 2 },
       { tag: 'Health', count: 1 },
       { tag: 'link', count: 1 },

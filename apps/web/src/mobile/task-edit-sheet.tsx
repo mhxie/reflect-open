@@ -24,13 +24,7 @@ import { useTaskDraft } from '@/lib/tasks/use-task-draft.ts'
 import { cn } from '@/lib/utils.ts'
 import { hapticImpactLight } from '@/mobile/haptics.ts'
 import { useMobileServices } from '@/mobile/mobile-services.ts'
-import {
-  useDateFormat,
-  useEditorMarkdownSyntax,
-  useEditorSmoothCaretAnimation,
-  useEditorSpellCheck,
-  useTimeFormat,
-} from '@/providers/settings-provider.tsx'
+import { useSetting } from '@/providers/settings-provider.tsx'
 import { useCoreServices } from '@/services/services-provider.tsx'
 import { noop } from '@ocavue/utils'
 
@@ -77,11 +71,11 @@ export function MobileTaskEditSheet({
   autoFocusEditor = false,
 }: MobileTaskEditSheetProps): ReactElement {
   const { haptics } = useMobileServices()
-  const dateFormat = useDateFormat()
-  const timeFormat = useTimeFormat()
-  const editorMarkdownSyntax = useEditorMarkdownSyntax()
-  const editorSpellCheck = useEditorSpellCheck()
-  const editorSmoothCaretAnimation = useEditorSmoothCaretAnimation()
+  const dateFormat = useSetting('dateFormat')
+  const timeFormat = useSetting('timeFormat')
+  const editorMarkdownSyntax = useSetting('editorMarkdownSyntax')
+  const editorSpellCheck = useSetting('editorSpellCheck')
+  const editorSmoothCaretAnimation = useSetting('editorSmoothCaretAnimation')
   // The task's note decides the policy: a link from a local-only note only
   // navigates, never creating a note, and a private note stays off the network.
   const localOnlyFolders = useLocalOnlyFolders()

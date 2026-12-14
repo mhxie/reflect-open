@@ -58,7 +58,11 @@ export const routeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('today') }),
   z.object({ kind: z.literal('daily'), date: z.string() }),
   z.object({ kind: z.literal('note'), path: z.string() }),
-  z.object({ kind: z.literal('allNotes'), filter: allNotesFilterSchema.nullable() }),
+  z.object({
+    kind: z.literal('allNotes'),
+    filter: allNotesFilterSchema.nullable(),
+    pinned: z.literal(true).optional(),
+  }),
   // Every media attachment in the graph, optionally narrowed to one type
   // and/or to files linked from notes carrying a tag.
   z.object({
@@ -87,6 +91,24 @@ export const routeSchema = z.discriminatedUnion('kind', [
 ])
 
 export type Route = z.infer<typeof routeSchema>
+
+/**
+ * The tab that an `allNotes` route shows.
+ */
+export type AllNotesTab = { kind: 'all' } | { kind: 'pinned' } | AllNotesFilter
+
+/**
+ * An explicit filter wins over pinned, so a route shows one tab.
+ */
+export function allNotesTabForRoute(route: RouteOf<'allNotes'>): AllNotesTab {
+  return route.filter ?? (route.pinned === true ? { kind: 'pinned' } : { kind: 'all' })
+}
+
+export function routeForAllNotesTab(tab: AllNotesTab): RouteOf<'allNotes'> {
+  return tab.kind === 'pinned'
+    ? { kind: 'allNotes', filter: null, pinned: true }
+    : { kind: 'allNotes', filter: tab.kind === 'all' ? null : tab }
+}
 
 /**
  * Parses a section that was stored as JSON.
@@ -198,7 +220,8 @@ export function routesEqual(a: Route, b: Route): boolean {
   }
   // The filters are objects: two routes that name the same filter are equal.
   if (a.kind === 'allNotes') {
-    return allNotesFiltersEqual(a.filter, (b as Extract<Route, { kind: 'allNotes' }>).filter)
+    const other = b as RouteOf<'allNotes'>
+    return a.pinned === other.pinned && allNotesFiltersEqual(a.filter, other.filter)
   }
   if (a.kind === 'wiki') {
     const other = b as Extract<Route, { kind: 'wiki' }>

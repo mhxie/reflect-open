@@ -2,11 +2,7 @@ import type { ReactElement } from 'react'
 import type { ThemePreference } from '@reflect/core'
 import { Monitor, Moon, Sun, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils.ts'
-import {
-  useSettingsService,
-  useSettingsStore,
-  useThemeSetting,
-} from '@/providers/settings-provider.tsx'
+import { useSetting, useSettingsService } from '@/providers/settings-provider.tsx'
 import { useAppServices } from '@/services/services-provider.tsx'
 import { SettingsField } from './field.tsx'
 import { SettingsOptionCard } from './option-card.tsx'
@@ -29,9 +25,10 @@ const THEME_OPTIONS: ThemeOption[] = [
  * Theme picker as radio cards, with activity heatmap and status bar toggles.
  */
 export function AppearanceSection(): ReactElement {
-  const settings = useSettingsStore()
   const settingsService = useSettingsService()
-  const theme = useThemeSetting()
+  const activityHeatmapEnabled = useSetting('activityHeatmapEnabled')
+  const statusBarEnabled = useSetting('statusBarEnabled')
+  const theme = useSetting('theme')
   const { theme: themeService } = useAppServices()
 
   return (
@@ -67,13 +64,13 @@ export function AppearanceSection(): ReactElement {
       <SettingsSwitchField
         legend="Activity heatmap"
         description="Show how much you wrote each day in the daily sidebar."
-        checked={settings.activityHeatmapEnabled}
+        checked={activityHeatmapEnabled}
         onCheckedChange={(checked) => settingsService.update({ activityHeatmapEnabled: checked })}
       />
       <SettingsSwitchField
         legend="Status bar"
         description="Show the note's character count along the bottom of the editor."
-        checked={settings.statusBarEnabled}
+        checked={statusBarEnabled}
         onCheckedChange={(checked) => settingsService.update({ statusBarEnabled: checked })}
       />
     </SettingsSection>

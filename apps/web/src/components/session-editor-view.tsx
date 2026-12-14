@@ -63,16 +63,7 @@ import { useWikiLinkHoverPreview } from '@/editor/use-wiki-link-hover-preview.ts
 import { cn } from '@/lib/utils.ts'
 import { useGraphInfo } from '@/providers/graph-provider.tsx'
 import { useNoteSearchQuery, useNoteSearchReport } from '@/providers/note-find-provider.tsx'
-import {
-  useDateFormat,
-  useEditorBulletAfterHeading,
-  useEditorDefaultBullet,
-  useEditorMarkdownSyntax,
-  useEditorSmoothCaretAnimation,
-  useEditorSpellCheck,
-  useTimeFormat,
-  useSettingsStore,
-} from '@/providers/settings-provider.tsx'
+import { useSetting } from '@/providers/settings-provider.tsx'
 import { useCoreServices } from '@/services/services-provider.tsx'
 
 interface SessionEditorViewProps {
@@ -153,7 +144,7 @@ export function SessionEditorView({
   } = snapshot
   const graph = useGraphInfo()
   const generation = graph?.generation ?? null
-  const settings = useSettingsStore()
+  const statusBarEnabled = useSetting('statusBarEnabled')
   const localOnlyFolders = useLocalOnlyFolders()
   const localOnly = isLocalOnlyPath(localOnlyFolders, path)
   // The body the editor opens on: what the session holds when the editor
@@ -165,13 +156,13 @@ export function SessionEditorView({
   const statusContent = adoptedContent === opened.adopted ? initialContent : adoptedContent
   const [seedRevision] = useState(() => session.editorRevision())
   const editorRevisionRef = useRef(seedRevision)
-  const dateFormat = useDateFormat()
-  const timeFormat = useTimeFormat()
-  const editorMarkdownSyntax = useEditorMarkdownSyntax()
-  const editorSpellCheck = useEditorSpellCheck()
-  const editorSmoothCaretAnimation = useEditorSmoothCaretAnimation()
-  const editorDefaultBullet = useEditorDefaultBullet()
-  const editorBulletAfterHeading = useEditorBulletAfterHeading()
+  const dateFormat = useSetting('dateFormat')
+  const timeFormat = useSetting('timeFormat')
+  const editorMarkdownSyntax = useSetting('editorMarkdownSyntax')
+  const editorSpellCheck = useSetting('editorSpellCheck')
+  const editorSmoothCaretAnimation = useSetting('editorSmoothCaretAnimation')
+  const editorDefaultBullet = useSetting('editorDefaultBullet')
+  const editorBulletAfterHeading = useSetting('editorBulletAfterHeading')
   const { platform, linkPreview } = useCoreServices()
 
   const openPeek = usePeek()?.openPeek
@@ -215,7 +206,8 @@ export function SessionEditorView({
   const editorRef = useRef<NoteEditorHandle | null>(null)
   // Template rows read the editor at select time, so a late resolve after the
   // unmount inserts nowhere rather than somewhere stale.
-  const onSlashMenuSearch = useTemplateSlashItems(useCallback(() => editorRef.current, []))
+  const getEditor = useCallback(() => editorRef.current, [])
+  const onSlashMenuSearch = useTemplateSlashItems(getEditor)
   const revealInPane = useCallback((fragment: string): void => {
     const editor = editorRef.current
     if (editor === null) return
@@ -410,11 +402,11 @@ export function SessionEditorView({
         <KnowledgeLevelLabel path={path} className="mb-2 block" />
         {localOnly ? <LocalOnlyNotice editable className="mb-3" /> : null}
         {isPrivate && !localOnly ? (
-          <PrivateNoteNotice path={path} interactive={settings.statusBarEnabled} className="mb-3" />
+          <PrivateNoteNotice path={path} interactive={statusBarEnabled} className="mb-3" />
         ) : null}
         {recovery !== null ? (
           <NoteRecoveryBanner
-            keptAt={formatRecencyLabel(recovery.savedAtMs, settings)}
+            keptAt={formatRecencyLabel(recovery.savedAtMs, { dateFormat, timeFormat })}
             onRestore={restoreRecovery}
             onDiscard={discardRecovery}
           />

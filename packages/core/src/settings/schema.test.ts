@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { CHAT_SYSTEM_PROMPT_MAX_LENGTH, DEFAULT_SETTINGS, settingsSchema } from './schema.ts'
+import {
+  CHAT_SYSTEM_PROMPT_MAX_LENGTH,
+  DEFAULT_SETTINGS,
+  resolveAllNotesPinnedFirst,
+  settingsSchema,
+} from './schema.ts'
 
 describe('settingsSchema', () => {
   it('defaults every key on an empty document (fresh install)', () => {
@@ -45,6 +50,7 @@ describe('settingsSchema', () => {
       dateFormat: 'mdy',
       weekStartDay: 'monday',
       allNotesFilterTags: ['book', 'link', 'person'],
+      allNotesPinnedFirst: 'auto',
       allNotesFilterAttachments: ['pdf', 'image', 'audio', 'video'],
       allNotesSort: { key: 'updated', direction: 'desc' },
       wikiLanguages: [
@@ -508,6 +514,7 @@ describe('settingsSchema', () => {
       dateFormat: 'mdy',
       weekStartDay: 'monday',
       allNotesFilterTags: ['book', 'link', 'person'],
+      allNotesPinnedFirst: 'auto',
       allNotesFilterAttachments: ['pdf', 'image', 'audio', 'video'],
       allNotesSort: { key: 'updated', direction: 'desc' },
       wikiLanguages: [
@@ -531,6 +538,20 @@ describe('settingsSchema', () => {
       aiPrompts: [],
       chatgptPlanNoticeShown: false,
       futureKey: true,
+    })
+  })
+
+  describe('allNotesPinnedFirst', () => {
+    it('follows the platform on auto and the choice otherwise', () => {
+      expect(resolveAllNotesPinnedFirst('auto', 'desktop')).toBe(false)
+      expect(resolveAllNotesPinnedFirst('auto', 'ios')).toBe(true)
+      expect(resolveAllNotesPinnedFirst('auto', 'android')).toBe(true)
+      expect(resolveAllNotesPinnedFirst('on', 'desktop')).toBe(true)
+      expect(resolveAllNotesPinnedFirst('off', 'ios')).toBe(false)
+    })
+
+    it('falls back to auto for an unknown value', () => {
+      expect(settingsSchema.parse({ allNotesPinnedFirst: true }).allNotesPinnedFirst).toBe('auto')
     })
   })
 

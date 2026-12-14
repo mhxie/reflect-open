@@ -74,6 +74,7 @@ function hit(fields: {
     isPinned: false,
     isPrivate: false,
     hasDeviceOnlyContent: false,
+    tags: [],
   }
 }
 
@@ -197,7 +198,7 @@ describe('CommandPalette', () => {
   it('leaves the note on screen out of the recent notes', async () => {
     suggestWikiTargets.mockResolvedValue([])
     const { view, core, appLayer } = await renderPalette('')
-    const listVisitedNotes = vi.spyOn(core.noteList, 'listVisitedNotes')
+    const listVisitedNotes = vi.spyOn(core.indexQuery, 'listVisitedNotes')
     listVisitedNotes.mockResolvedValue([
       { path: 'notes/a.md', title: 'Note A' },
       { path: 'notes/b.md', title: 'Note B' },

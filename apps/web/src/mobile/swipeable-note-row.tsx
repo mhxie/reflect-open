@@ -3,7 +3,7 @@ import { Pin, PinOff, Trash2 } from 'lucide-react'
 import { type HighlightSegment, formatRecencyLabel, type WritableStore } from '@reflect/core'
 import { NoteStateIndicator } from '@/components/note-state-indicator.tsx'
 import { SwipeRow, type SwipeAction } from '@/mobile/swipe-row.tsx'
-import { useDateFormat, useTimeFormat } from '@/providers/settings-provider.tsx'
+import { useSetting } from '@/providers/settings-provider.tsx'
 
 /**
  * Reflect Classic's fixed row height (px), so placeholder resolution never
@@ -69,8 +69,8 @@ export const SwipeableNoteRow = memo(function SwipeableNoteRow({
   onTogglePin,
   onDelete,
 }: SwipeableNoteRowProps): ReactElement {
-  const dateFormat = useDateFormat()
-  const timeFormat = useTimeFormat()
+  const dateFormat = useSetting('dateFormat')
+  const timeFormat = useSetting('timeFormat')
   const title = row.titleSegments.map((segment) => segment.text).join('')
   const pinLabel = row.isPinned ? 'Unpin' : 'Pin'
   const actions: SwipeAction[] = [

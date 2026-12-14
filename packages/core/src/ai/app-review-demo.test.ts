@@ -19,7 +19,6 @@ import {
 import { createAssetPrivacyService } from '../assets/asset-privacy-service.ts'
 import { NO_LOCAL_ONLY_FOLDERS } from '../graph/local-only.ts'
 import { createPrivacyService } from '../privacy/privacy-service.ts'
-import { createNoteListService } from '../indexing/note-list-service.ts'
 import { createChatPrivacyService } from './chat/chat-privacy-service.ts'
 import { createNoteToolsService } from './chat/note-tools-service.ts'
 import { createChatEngineService, type ChatStreamEvent } from './chat/chat-engine-service.ts'
@@ -83,7 +82,7 @@ describe('createDemoModel', () => {
         retrieval: createTestRetrievalService(),
         noteFile,
         assetStore,
-        noteList: createNoteListService({ database }),
+        search: { searchWithFilters: () => Promise.resolve([]) },
         dailyNotes: { listDailyNotes: () => [] },
         assetReferences,
         assetPrivacy,

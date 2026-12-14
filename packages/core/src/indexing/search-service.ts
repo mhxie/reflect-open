@@ -1,7 +1,9 @@
+import { isIsoDate } from '@reflect/utils'
 import { sql } from 'kysely'
 import { displayNoteTitle, noteTitlePresentation } from '../markdown/note-title.ts'
 import type { DatabaseService } from './database-service.ts'
 import type { ParsedSearchQuery } from './filter-query.ts'
+import { editedOnDay, notesWithAttachment, type NoteListOptions } from './note-list-service.ts'
 import { recallOrder } from './queries-shared.ts'
 import { buildFtsMatch, buildTitleMatchSql, cjkSnippetSql } from './search-query.ts'
 import { HIGHLIGHT_END, HIGHLIGHT_START } from './search.ts'
@@ -9,7 +11,7 @@ import { highlightTitle } from './title-highlight.ts'
 import type { WikiResolverService } from './wiki-resolver-service.ts'
 
 /**
- * Palette search runs composable Kysely queries over the index.
+ * The shared note search runs composable Kysely queries over the index.
  * Filter tokens become predicates on `notes`; free text constrains and ranks
  * through FTS plus folded title recall. Title recall matches each term at a
  * title word start, except terms in unsegmented scripts such as Japanese: FTS5's
@@ -54,6 +56,7 @@ export interface FilteredSearchHit {
    */
   mtime: number
   isPinned: boolean
+  pinnedOrder?: number | null
   /**
    * Privacy flags from the same index snapshot as the snippet.
    */
@@ -63,9 +66,14 @@ export interface FilteredSearchHit {
    * Identity of attachment text folded into this search snapshot.
    */
   assetTextHash?: string
+  /**
+   * The display casing of each tag, ordered by tag key. Empty unless
+   * `includeTags` asks for tags.
+   */
+  tags: string[]
 }
 
-export interface FilteredSearchOptions {
+export interface FilteredSearchOptions extends Pick<NoteListOptions, 'attachment' | 'updatedOn'> {
   /**
    * Result cap (default 12, the palette's row budget). `null` removes the cap,
    * for the no-text recall feed behind a virtualized list.
@@ -81,6 +89,14 @@ export interface FilteredSearchOptions {
    * filter wins over this.
    */
   notesOnly?: boolean
+  /**
+   * Leave private notes out.
+   */
+  excludePrivate?: boolean
+  /**
+   * Fill each hit's `tags`.
+   */
+  includeTags?: boolean
 }
 
 /**
@@ -99,6 +115,7 @@ const HIT_COLUMNS = [
   'notes.summary',
   'notes.mtime',
   'notes.isPinned',
+  'notes.pinnedOrder',
 ] as const
 
 type HitFlags = Pick<FilteredSearchHit, 'isPinned' | 'isPrivate' | 'hasDeviceOnlyContent'>
@@ -120,7 +137,7 @@ export interface SearchServiceDeps {
 }
 
 /**
- * The palette's full-text search with filters.
+ * Full-text search over the notes, with filters.
  */
 export interface SearchService {
   searchWithFilters(
@@ -134,6 +151,32 @@ class SearchServiceImpl implements SearchService {
 
   constructor(deps: SearchServiceDeps) {
     this.#deps = deps
+  }
+
+  async #withTags(
+    hits: Omit<FilteredSearchHit, 'tags'>[],
+    includeTags: boolean | undefined,
+  ): Promise<FilteredSearchHit[]> {
+    const tags = new Map<string, string[]>()
+    if (includeTags && hits.length > 0) {
+      // One parameter even for the uncapped list, in the same order as the tag facets.
+      const paths = JSON.stringify(hits.map((hit) => hit.path))
+      const rows = await this.#deps.database.db
+        .selectFrom('tags')
+        .select(['notePath', 'tag'])
+        .where('notePath', 'in', sql<string>`(select value from json_each(${paths}))`)
+        .orderBy('tagKey')
+        .execute()
+      for (const { notePath, tag } of rows) {
+        const current = tags.get(notePath)
+        if (current === undefined) {
+          tags.set(notePath, [tag])
+        } else {
+          current.push(tag)
+        }
+      }
+    }
+    return hits.map((hit) => ({ ...hit, tags: tags.get(hit.path) ?? [] }))
   }
 
   async searchWithFilters(
@@ -192,6 +235,9 @@ class SearchServiceImpl implements SearchService {
           )
         })
       }
+      if (options.excludePrivate) {
+        taggedQuery = taggedQuery.where('notes.isPrivate', '=', 0)
+      }
       if (filters.dailyOnly) {
         taggedQuery = taggedQuery.where('notes.dailyDate', 'is not', null)
       }
@@ -239,16 +285,31 @@ class SearchServiceImpl implements SearchService {
         taggedQuery = taggedQuery.orderBy(order)
       }
       const rows = await taggedQuery.execute()
-      return rows.map((row) => ({
+      const hits = rows.map((row) => ({
         ...row,
         highlightedTitle: noteTitlePresentation(row.title, row).text,
         snippet: null,
         ...hitFlags(row),
       }))
+      return await this.#withTags(hits, options.includeTags)
     }
 
     // Templates never surface in search — they are boilerplate, not notes.
     let query = db.selectFrom('notes').select(HIT_COLUMNS).where('notes.kind', '!=', 'template')
+
+    if (filters.tags.length === 0) {
+      if (options.attachment != null) {
+        query = query.where('notes.path', 'in', notesWithAttachment(db, options.attachment))
+      } else if (options.updatedOn != null) {
+        if (!isIsoDate(options.updatedOn)) {
+          return []
+        }
+        query = query.where(editedOnDay(options.updatedOn))
+      }
+    }
+    if (options.excludePrivate) {
+      query = query.where('notes.isPrivate', '=', 0)
+    }
 
     // `filters.tags` are folded keys (filter-query) matched against the stored
     // `tag_key` — folded in JS at index time, since SQLite's lower() is
@@ -313,12 +374,13 @@ class SearchServiceImpl implements SearchService {
         recallQuery = recallQuery.limit(limit)
       }
       const rows = await recallQuery.execute()
-      return rows.map((row) => ({
+      const hits = rows.map((row) => ({
         ...row,
         highlightedTitle: noteTitlePresentation(row.title, row).text,
         snippet: null,
         ...hitFlags(row),
       }))
+      return await this.#withTags(hits, options.includeTags)
     }
 
     // SQLite rejects `MATCH ... OR title_key LIKE ...`, and flattening an FTS
@@ -438,7 +500,7 @@ class SearchServiceImpl implements SearchService {
       .orderBy('ranked.mtime', 'desc')
       .orderBy('ranked.path', 'asc')
     const rows = await rankedQuery.execute()
-    return rows.map(({ ftsHighlightedTitle, snippet, cjkSnippet, ...row }) => ({
+    const hits = rows.map(({ ftsHighlightedTitle, snippet, cjkSnippet, ...row }) => ({
       ...row,
       summary: '',
       // SQLite returns an unmarked body fragment when only the title or the
@@ -456,6 +518,7 @@ class SearchServiceImpl implements SearchService {
       ),
       ...hitFlags(row),
     }))
+    return await this.#withTags(hits, options.includeTags)
   }
 }
 

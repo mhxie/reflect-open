@@ -10,7 +10,7 @@ import {
   formatDayLabel,
 } from '@reflect/core'
 import { isIsoDate, getIsoToday } from '@reflect/utils'
-import { useDateFormat } from '@/providers/settings-provider.tsx'
+import { useSetting } from '@/providers/settings-provider.tsx'
 
 /**
  * The wiki-link chip rule shared by every meowdown surface: `[[target|alias]]`
@@ -56,6 +56,6 @@ export function createWikilinkResolver(dateFormat: DateFormat): WikilinkResolver
  * identity makes meowdown resolve every chip again.
  */
 export function useWikilinkResolver(): WikilinkResolver {
-  const dateFormat = useDateFormat()
+  const dateFormat = useSetting('dateFormat')
   return useMemo(() => createWikilinkResolver(dateFormat), [dateFormat])
 }

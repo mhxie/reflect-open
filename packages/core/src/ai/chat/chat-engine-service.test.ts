@@ -12,7 +12,8 @@ import { createAssetPrivacyService } from '../../assets/asset-privacy-service.ts
 import { AppError } from '../../errors.ts'
 import { NO_LOCAL_ONLY_FOLDERS } from '../../graph/local-only.ts'
 import { project } from '../../indexing/flow-test-harness.ts'
-import { createNoteListService } from '../../indexing/note-list-service.ts'
+import { createSearchService } from '../../indexing/search-service.ts'
+import { createWikiResolverService } from '../../indexing/wiki-resolver-service.ts'
 import { cloudTarget, modelTarget, type VerifiedModelTarget } from '../../privacy/on-device.ts'
 import { cloudSafeGraphContext, createPrivacyService } from '../../privacy/privacy-service.ts'
 import type { AiProviderConfig } from '../../settings/schema.ts'
@@ -125,7 +126,7 @@ function graphOver(
     retrieval,
     noteFile,
     assetStore,
-    noteList: createNoteListService({ database }),
+    search: createSearchService({ database, wikiResolver: createWikiResolverService({ database }) }),
     dailyNotes: { listDailyNotes: () => [] },
     assetReferences,
     assetPrivacy,

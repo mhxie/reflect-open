@@ -7,13 +7,16 @@ import {
   type MouseEvent,
   type ReactElement,
 } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import type { VirtualizerHandle } from 'virtua'
 import {
   canTrashNote,
   chooseNoteListSort,
   classifyKnowledgePath,
   sortNoteListRows,
   type NoteListSortKey,
+  type NoteListEntry,
+  type FilteredSearchHit,
 } from '@reflect/core'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button.tsx'
@@ -24,33 +27,45 @@ import { queryKeys } from '@/lib/query-client.ts'
 import { useOpenNoteMenu } from '@/lib/notes/use-open-note-menu.ts'
 import { createAllNotesQueryOptions } from '@/lib/query-options.ts'
 import { useListSelection } from '@/lib/selection/use-list-selection.ts'
-import { useFrozen } from '@/lib/use-frozen.ts'
 import { useScrollRestoration } from '@/lib/use-scroll-restoration.ts'
-import { useScrollToIndexBridge } from '@/lib/use-scroll-to-index-bridge.ts'
 import { useGraphInfo } from '@/providers/graph-provider.tsx'
-import { routeForPath, type AllNotesFilter } from '@reflect/app'
-import { useSettingsStore, useSettingsService } from '@/providers/settings-provider.tsx'
+import {
+  buildAllNotesSearch,
+  EMPTY_ALL_NOTES_FILTERS,
+  routeForAllNotesTab,
+  routeForPath,
+  type AllNotesTab,
+} from '@reflect/app'
+import { useSetting, useSettingsService } from '@/providers/settings-provider.tsx'
 import { useRouterActions } from '@/routing/router.tsx'
-import { useCoreServices } from '@/services/services-provider.tsx'
-import { AllNotesFilters } from './all-notes-filters.tsx'
+import { useAppServices, useCoreServices } from '@/services/services-provider.tsx'
+import { useAllNotesPinnedFirst } from '@/hooks/use-all-notes-pinned-first.ts'
+import { AllNotesTabs } from './all-notes-tabs.tsx'
+import { AllNotesTable, scrollRowIntoView } from './all-notes-table.tsx'
 import { AllNotesPrivacyButton } from './all-notes-privacy-button.tsx'
-import { AllNotesTable } from './all-notes-table.tsx'
 import { AttachmentGallery } from './attachment-gallery.tsx'
 import { AllNotesTrashDialog } from './all-notes-trash-dialog.tsx'
 import { NewNoteButton } from './new-note-button.tsx'
 import { useAllNotesKeyboard } from './use-all-notes-keyboard.ts'
 import { isModEvent } from '@meowdown/core'
 
+function listEntries(rows: FilteredSearchHit[] | NoteListEntry[]): NoteListEntry[] {
+  return rows.map((row) =>
+    'preview' in row
+      ? { ...row, snippet: row.summary || row.preview, pinnedOrder: row.pinnedOrder ?? null }
+      : row,
+  )
+}
+
 interface AllNotesScreenProps {
-  /** Active filter carried by the route (`null` = all non-daily notes). */
-  filter: AllNotesFilter | null
+  tab: AllNotesTab
 }
 
 /**
  * The All Notes screen (a routed view, like settings): every non-daily note,
  * newest first or in the order chosen from the column headers (the
  * `allNotesSort` setting, so it holds across filters and restarts), filterable
- * by a tag, attachment type, edit day, or knowledge level. The active filter lives on the route so
+ * by pin, tag, attachment type, edit day, or knowledge level. The active filter lives on the route so
  * back/forward and "open a note, come back" keep it.
  * Daily notes are deliberately absent from the unfiltered view, but appear when
  * they match the active filter.
@@ -59,16 +74,17 @@ interface AllNotesScreenProps {
  * act on the selection. Trash goes to the OS trash, after a confirm.
  *
  * Owns its scroll container (the daily stream's shape, not `ScrollRestored`'s)
- * so the header and filter bar stay put while the virtualized table scrolls,
+ * so the header and tab bar stay put while the virtualized table scrolls,
  * wired to the router's per-entry scroll memory by hand.
  */
-export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
+export function AllNotesScreen({ tab }: AllNotesScreenProps): ReactElement {
   const graph = useGraphInfo()
-  const { noteList } = useCoreServices()
-  const settings = useSettingsStore()
+  const { indexQuery, noteList } = useCoreServices()
+  const { allNotesSearch } = useAppServices()
+  const pinnedFirst = useAllNotesPinnedFirst()
   const settingsService = useSettingsService()
   const knowledgeLevels = useKnowledgeLevels()
-  const sort = settings.allNotesSort
+  const sort = useSetting('allNotesSort')
   const { navigate } = useRouterActions()
   const navigateNoteLink = useNoteLinkNavigation()
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -77,42 +93,60 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
 
   const enabled = graph !== null
 
-  const { data: indexedNotes } = useQuery({
-    ...createAllNotesQueryOptions(noteList, graph?.root, filter),
+  const pinnedOnly = tab.kind === 'pinned'
+  const tag = tab.kind === 'tag' ? tab.tag : null
+  const parsed = useMemo(
+    () => buildAllNotesSearch('', { ...EMPTY_ALL_NOTES_FILTERS, pinned: pinnedOnly }, tag),
+    [pinnedOnly, tag],
+  )
+  const searchOptions = { hybrid: false, pinnedFirst }
+  const extraFilter =
+    tab.kind === 'attachment' || tab.kind === 'updated' || tab.kind === 'level'
+      ? createAllNotesQueryOptions(noteList, graph?.root, tab)
+      : null
+  const { data: indexedNotes, isPlaceholderData } = useQuery({
+    queryKey:
+      extraFilter?.queryKey ?? queryKeys.index.allNotesSearch(graph?.root, parsed, searchOptions),
+    queryFn: extraFilter?.queryFn ?? (() => allNotesSearch.search(parsed, searchOptions)),
+    select: listEntries,
     enabled,
+    // The last loaded list while a filter switch loads the next, so the table
+    // doesn't flash empty.
+    placeholderData: keepPreviousData,
   })
-  // Unfiltered (and for the level filter, which reads every note before it
-  // narrows them), the list holds every note that can be trashed.
+  // Unfiltered, the list holds every note that can be trashed; a held
+  // previous list may not.
   const liveNotes = useNoteRows(indexedNotes, {
-    complete: filter === null || filter.kind === 'level',
+    complete: (tab.kind === 'all' || tab.kind === 'level') && !isPlaceholderData,
   })
   const { data: facets } = useQuery({
     queryKey: queryKeys.index.allNotesTags(graph?.root),
-    queryFn: () => noteList.listNoteTags(),
+    queryFn: () => indexQuery.listNoteTags(),
     enabled,
   })
 
   // The index read is newest first; another order re-sorts the cached rows, so
   // switching order is instant and shares the filter's query.
-  const liveSortedNotes = useMemo(() => {
+  const sortedNotes = useMemo(() => {
     if (liveNotes === undefined) return
-    if (filter?.kind !== 'level') return sortNoteListRows(liveNotes, sort)
+    if (tab.kind !== 'level') return sortNoteListRows(liveNotes, sort, pinnedFirst)
     if (knowledgeLevels === undefined) return
     if (knowledgeLevels.kind !== 'ready') return []
     return sortNoteListRows(
       liveNotes.filter(
-        (note) => classifyKnowledgePath(note.path, knowledgeLevels.config)?.level === filter.level,
+        (note) => classifyKnowledgePath(note.path, knowledgeLevels.config)?.level === tab.level,
       ),
       sort,
+      pinnedFirst,
     )
-  }, [liveNotes, sort, filter, knowledgeLevels])
+  }, [liveNotes, sort, tab, knowledgeLevels, pinnedFirst])
   const levels = useMemo(() => {
     return knowledgeLevels?.kind === 'ready'
       ? knowledgeLevels.config.levels.map(({ level }) => level).sort((left, right) => left - right)
       : []
   }, [knowledgeLevels])
   const levelUnavailable =
-    filter?.kind === 'level' && knowledgeLevels !== undefined && knowledgeLevels.kind !== 'ready'
+    tab.kind === 'level' && knowledgeLevels !== undefined && knowledgeLevels.kind !== 'ready'
   const handleSort = useCallback(
     (key: NoteListSortKey) => {
       settingsService.updateWith((current) => ({
@@ -122,10 +156,7 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
     [settingsService],
   )
 
-  const ready = liveSortedNotes !== undefined
-  // The last loaded list while a filter switch loads the next, so the table
-  // doesn't flash empty. The scroll restore still waits for the live list.
-  const sortedNotes = useFrozen(!ready, liveSortedNotes)
+  const ready = !isPlaceholderData && sortedNotes !== undefined
   const { onScroll } = useScrollRestoration(scrollRef, ready)
 
   // Render order, flat.
@@ -140,8 +171,8 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
     },
     [navigateNoteLink],
   )
-  const handleFilterSelect = useCallback(
-    (next: AllNotesFilter | null) => navigate({ kind: 'allNotes', filter: next }),
+  const selectTab = useCallback(
+    (next: AllNotesTab) => navigate(routeForAllNotesTab(next)),
     [navigate],
   )
 
@@ -207,9 +238,18 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
     [sortedNotes, getSelected, openNoteMenu, requestTrash],
   )
 
-  // The table owns the virtualizer; the bridge lets the keyboard nav pull an
-  // off-screen (unmounted) row into view through the virtualizer's scrollToIndex.
-  const { scrollToIndex, registerScrollToIndex } = useScrollToIndexBridge()
+  const virtualizerRef = useRef<VirtualizerHandle>(null)
+  const galleryScroll = useRef<((index: number) => void) | null>(null)
+  const registerScrollToIndex = useCallback((scroll: (index: number) => void) => {
+    galleryScroll.current = scroll
+  }, [])
+  const scrollToIndex = useCallback((index: number) => {
+    if (virtualizerRef.current !== null) {
+      scrollRowIntoView(virtualizerRef.current, index)
+    } else {
+      galleryScroll.current?.(index)
+    }
+  }, [])
 
   useAllNotesKeyboard({
     selection,
@@ -238,11 +278,11 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
           Notes
         </h1>
         <div className="ml-auto w-full min-w-0 @xs/all-notes:w-auto">
-          <AllNotesFilters
-            filter={filter}
+          <AllNotesTabs
+            active={tab}
             facets={facets ?? []}
             levels={levels}
-            onSelect={handleFilterSelect}
+            onSelect={selectTab}
           />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2 @xs/all-notes:ml-0 @xl/all-notes:gap-3">
@@ -279,12 +319,12 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
           <p role="status" className="py-8 pl-12 pr-7 text-sm text-text-muted">
             Knowledge levels are unavailable. Choose All levels to show notes.
           </p>
-        ) : filter?.kind === 'attachment' &&
-          (filter.type === 'image' || filter.type === 'pdf') &&
+        ) : tab.kind === 'attachment' &&
+          (tab.type === 'image' || tab.type === 'pdf') &&
           sortedNotes !== undefined &&
           sortedNotes.length > 0 ? (
           <AttachmentGallery
-            type={filter.type}
+            type={tab.type}
             notes={sortedNotes}
             selection={selection}
             onOpen={openNote}
@@ -293,12 +333,13 @@ export function AllNotesScreen({ filter }: AllNotesScreenProps): ReactElement {
         ) : (
           <AllNotesTable
             notes={sortedNotes}
-            filter={filter}
+            tab={tab}
+            showPinIcon={pinnedFirst}
             sort={sort}
             onSort={handleSort}
             selection={selection}
             onOpen={openNote}
-            registerScrollToIndex={registerScrollToIndex}
+            virtualizerRef={virtualizerRef}
           />
         )}
       </div>

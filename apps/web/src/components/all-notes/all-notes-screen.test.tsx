@@ -13,6 +13,7 @@ import {
   buildIndexedNote,
   KNOWLEDGE_LEVELS_PATH,
   parseNote,
+  type FilteredSearchHit,
   type NoteFileService,
   type Settings,
 } from '@reflect/core'
@@ -24,7 +25,12 @@ import { expectLocatorToHaveCount } from '@/test-utils/expect.ts'
 import { hover } from '@/test-utils/mouse.ts'
 import { renderInApp } from '@/test-utils/render-in-app.tsx'
 import { AllNotesScreen } from './all-notes-screen.tsx'
-import { deepLinkForRoute } from '@reflect/app'
+import {
+  allNotesTabForRoute,
+  buildAllNotesSearch,
+  deepLinkForRoute,
+  EMPTY_ALL_NOTES_FILTERS,
+} from '@reflect/app'
 
 /**
  * The All Notes screen over the real query layer and a seeded test index:
@@ -44,6 +50,7 @@ interface SeedNote {
   pinnedOrder?: number
   /** The attachments the note references. */
   assets?: readonly string[]
+  pinned?: boolean
 }
 
 // Deterministic regardless of the test run's clock: both timestamps are far in
@@ -106,12 +113,17 @@ const manyNoteRows: SeedNote[] = Array.from({ length: 1000 }, (_, index) => ({
 function noteMarkdown(note: SeedNote): string {
   const tags = (note.tags ?? []).map((tag) => `#${tag}`).join(' ')
   const heading = note.path.startsWith('daily/') ? '' : `# ${note.title}\n\n`
-  return `${heading}${tags}\n`
+  const frontmatter = note.pinned === true ? '---\npinned: true\n---\n' : ''
+  return `${frontmatter}${heading}${tags}\n`
 }
 
 function RoutedScreen(): ReactElement {
   const { route } = useRouterState()
-  return <AllNotesScreen filter={route.kind === 'allNotes' ? route.filter : null} />
+  return (
+    <AllNotesScreen
+      tab={route.kind === 'allNotes' ? allNotesTabForRoute(route) : { kind: 'all' }}
+    />
+  )
 }
 
 /**
@@ -184,14 +196,14 @@ async function renderScreen(options: RenderScreenOptions = {}) {
       }),
       preview: note.preview,
       isPrivate: note.isPrivate ?? false,
-      isPinned: note.pinnedOrder !== undefined,
+      isPinned: note.pinned === true || note.pinnedOrder !== undefined,
       pinnedOrder: note.pinnedOrder ?? null,
       assets: [...(note.assets ?? [])],
     })
   }
   // The facet counts are scripted: the fixture pins `book` although no listed
   // note carries it, so the Custom menu has a pinned facet to mark.
-  vi.spyOn(core.noteList, 'listNoteTags').mockResolvedValue(facetRows)
+  vi.spyOn(core.indexQuery, 'listNoteTags').mockResolvedValue(facetRows)
   deleteNote = vi.spyOn(core.noteFile, 'delete')
   updateSettingsElsewhere = core.settings.update
   settingsUpdates = vi.spyOn(core.settings, 'update')
@@ -226,7 +238,17 @@ function probedRoute(view: ScreenView): unknown {
   return view.appServices.navigation.get().route
 }
 
-function openedNoteWindows(view: ScreenView): readonly string[] {
+function rowPaths(view: Awaited<ReturnType<typeof renderScreen>>): string[] {
+  const rows = view.getByTestId('all-notes-scroll').element().querySelectorAll('[data-note-path]')
+  return Array.from(rows, (row) => row.getAttribute('data-note-path') ?? '')
+}
+
+const pinOrderRows: SeedNote[] = [
+  { path: 'notes/old-pin.md', title: 'Old Pin', mtime: TOKYO_MTIME, preview: '', pinned: true },
+  { path: 'notes/fresh.md', title: 'Fresh', mtime: HEALTH_MTIME, preview: '' },
+]
+
+function openedNoteWindows(view: Awaited<ReturnType<typeof renderScreen>>): readonly string[] {
   return view.appServices.window.openedNoteWindows()
 }
 
@@ -328,6 +350,75 @@ describe('AllNotesScreen', () => {
     await view.unmount()
   })
 
+  it('lists notes by date only on desktop, without the pin icon', async () => {
+    const view = await renderScreen({ notes: pinOrderRows })
+
+    await expect
+      .element(view.getByRole('button', { name: 'Old Pin', exact: true }))
+      .toBeInTheDocument()
+    await expect.element(view.getByRole('button', { name: 'Fresh' })).toBeInTheDocument()
+    expect(rowPaths(view)).toEqual(['notes/fresh.md', 'notes/old-pin.md'])
+    await view.unmount()
+  })
+
+  it('lists pinned notes first, with the pin icon, when the setting asks for it', async () => {
+    const view = await renderScreen({ notes: pinOrderRows, settings: { allNotesPinnedFirst: 'on' } })
+
+    await expect.element(view.getByRole('button', { name: 'Pinned Old Pin' })).toBeInTheDocument()
+    await expect.element(view.getByRole('button', { name: 'Fresh' })).toBeInTheDocument()
+    expect(rowPaths(view)).toEqual(['notes/old-pin.md', 'notes/fresh.md'])
+    await view.unmount()
+  })
+
+  it('reorders the list when the setting changes', async () => {
+    const view = await renderScreen({ notes: pinOrderRows })
+    await expect.element(view.getByRole('button', { name: 'Fresh' })).toBeInTheDocument()
+    expect(rowPaths(view)).toEqual(['notes/fresh.md', 'notes/old-pin.md'])
+
+    view.core.settings.update({ allNotesPinnedFirst: 'on' })
+
+    await vi.waitFor(() => expect(rowPaths(view)).toEqual(['notes/old-pin.md', 'notes/fresh.md']))
+    await view.unmount()
+  })
+
+  it('lists a pinned daily note on the Pinned tab only', async () => {
+    const view = await renderScreen({
+      notes: [
+        { path: 'notes/fresh.md', title: 'Fresh', mtime: HEALTH_MTIME, preview: '' },
+        {
+          path: 'daily/2026-06-09.md',
+          title: '2026-06-09',
+          mtime: TOKYO_MTIME,
+          preview: '',
+          pinned: true,
+        },
+      ],
+    })
+    await expect.element(view.getByRole('button', { name: 'Fresh' })).toBeInTheDocument()
+    expect(rowPaths(view)).toEqual(['notes/fresh.md'])
+
+    await view.getByRole('button', { name: 'Pinned', exact: true }).click()
+
+    await vi.waitFor(() => expect(rowPaths(view)).toEqual(['daily/2026-06-09.md']))
+    await view.unmount()
+  })
+
+  it('filters to the pinned notes through the route', async () => {
+    const view = await renderScreen({ notes: pinOrderRows })
+    await expect.element(view.getByText('Fresh')).toBeInTheDocument()
+
+    await view.getByRole('button', { name: 'Pinned', exact: true }).click()
+
+    expect(probedRoute(view)).toEqual({ kind: 'allNotes', filter: null, pinned: true })
+    await expect
+      .element(view.getByRole('button', { name: 'Pinned', exact: true }))
+      .toHaveAttribute('aria-pressed', 'true')
+    await vi.waitFor(() => expect(rowPaths(view)).toEqual(['notes/old-pin.md']))
+    await view.getByRole('button', { name: 'All', exact: true }).click()
+    expect(probedRoute(view)).toEqual({ kind: 'allNotes', filter: null })
+    await view.unmount()
+  })
+
   it('keeps ISO updated dates on one line', async () => {
     const view = await renderScreen({ settings: { dateFormat: 'iso' } })
 
@@ -403,7 +494,7 @@ describe('AllNotesScreen', () => {
     await view.unmount()
   })
 
-  it('renders pinned tags from settings as tabs and filters through the route', async () => {
+  it('renders filter tags from settings as tabs and filters through the route', async () => {
     const view = await renderScreen()
     await expect.element(view.getByText('Health Stacked')).toBeInTheDocument()
 
@@ -587,25 +678,42 @@ describe('AllNotesScreen', () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     })
-    const listed = { isPinned: false, pinnedOrder: null, isPrivate: false }
-    client.setQueryData(queryKeys.index.allNotesWithTag('/g', null), [
-      {
-        ...listed,
-        path: 'notes/health.md',
-        title: 'Health Stacked',
-        snippet: 'Shop your health goals.',
-        tags: ['link'],
-        mtime: HEALTH_MTIME,
-      },
-      {
-        ...listed,
-        path: 'notes/tokyo.md',
-        title: 'Tokyo Gâteau',
-        snippet: 'Dandelion chocolate.',
-        tags: ['link'],
-        mtime: TOKYO_MTIME,
-      },
-    ])
+    client.setQueryData(
+      queryKeys.index.allNotesSearch('/g', buildAllNotesSearch('', EMPTY_ALL_NOTES_FILTERS, null), {
+        hybrid: false,
+        pinnedFirst: false,
+      }),
+      [
+        {
+          path: 'notes/health.md',
+          title: 'Health Stacked',
+          highlightedTitle: 'Health Stacked',
+          dailyDate: null,
+          snippet: null,
+          preview: 'Shop your health goals.',
+          tags: ['link'],
+          mtime: HEALTH_MTIME,
+          isPinned: false,
+          isPrivate: false,
+          hasDeviceOnlyContent: false,
+          summary: '',
+        } satisfies FilteredSearchHit,
+        {
+          path: 'notes/tokyo.md',
+          title: 'Tokyo Gâteau',
+          highlightedTitle: 'Tokyo Gâteau',
+          dailyDate: null,
+          snippet: null,
+          preview: 'Dandelion chocolate.',
+          tags: ['link'],
+          mtime: TOKYO_MTIME,
+          isPinned: false,
+          isPrivate: false,
+          hasDeviceOnlyContent: false,
+          summary: '',
+        } satisfies FilteredSearchHit,
+      ],
+    )
     client.setQueryData(queryKeys.index.allNotesTags('/g'), facetRows)
 
     const view = await renderScreen({ notes: [], queryClient: client })
@@ -1186,7 +1294,10 @@ describe('AllNotesScreen — selection and bulk trash', () => {
   })
 
   it('marks pinned notes, which lead the list whatever their age', async () => {
-    const view = await renderScreen({ notes: [healthRow, { ...tokyoRow, pinnedOrder: 1024 }] })
+    const view = await renderScreen({
+      notes: [healthRow, { ...tokyoRow, pinnedOrder: 1024 }],
+      settings: { allNotesPinnedFirst: 'on' },
+    })
     await expect.element(view.getByText('Tokyo Gâteau')).toBeInTheDocument()
 
     const text = view.container.textContent ?? ''
@@ -1196,8 +1307,7 @@ describe('AllNotesScreen — selection and bulk trash', () => {
     // The marker sits beside the subject it marks.
     const subjectCell = view.getByRole('img', { name: 'Pinned' }).element().parentElement
     expect(subjectCell?.textContent).toContain('Tokyo Gâteau')
-    // The subject keeps its plain name.
-    await expect.element(view.getByRole('button', { name: 'Tokyo Gâteau' })).toBeInTheDocument()
+    await expect.element(view.getByRole('button', { name: 'Pinned Tokyo Gâteau' })).toBeInTheDocument()
     await view.unmount()
   })
 

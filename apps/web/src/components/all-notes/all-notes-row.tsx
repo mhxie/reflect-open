@@ -1,13 +1,17 @@
 import { memo, type MouseEvent, type ReactElement } from 'react'
-import { type NoteListEntry, formatRecencyLabel } from '@reflect/core'
+import {
+  formatRecencyLabel,
+  type DateFormat,
+  type NoteListEntry,
+  type TimeFormat,
+} from '@reflect/core'
 import { Pin } from 'lucide-react'
 import { cn } from '@/lib/utils.ts'
 import type { ModClickEvent } from '@/hooks/use-note-link-navigation.ts'
-import { useDateFormat, useTimeFormat } from '@/providers/settings-provider.tsx'
+import { formatNoteLabel } from '@/lib/note-label.ts'
 import { NoteStateIndicator } from '@/components/note-state-indicator.tsx'
 import { KnowledgeLevelLabel } from '@/components/knowledge-level-label.tsx'
 import { NoteTitle } from '@/components/note-title.tsx'
-import { useNoteLabel } from '@/hooks/use-note-label.ts'
 import { LIST_ROW_HEIGHT, ListRow } from './list-row.tsx'
 import { ListRowSubject } from './list-row-subject.tsx'
 
@@ -36,6 +40,9 @@ interface AllNotesRowProps {
    */
   onToggle: (path: string, event: Pick<MouseEvent, 'shiftKey'>) => void
   onOpen: (path: string, event?: ModClickEvent) => void
+  showPinIcon: boolean
+  dateFormat: DateFormat
+  timeFormat: TimeFormat
 }
 
 /**
@@ -49,10 +56,10 @@ export const AllNotesRow = memo(function AllNotesRow({
   onSelect,
   onToggle,
   onOpen,
+  showPinIcon,
+  dateFormat,
+  timeFormat,
 }: AllNotesRowProps): ReactElement {
-  const dateFormat = useDateFormat()
-  const timeFormat = useTimeFormat()
-  const noteLabel = useNoteLabel()
   return (
     <ListRow
       path={note.path}
@@ -62,14 +69,9 @@ export const AllNotesRow = memo(function AllNotesRow({
       onSelect={onSelect}
       onToggle={onToggle}
       onOpen={onOpen}
-      className={note.isPinned && !selected ? 'bg-accent-soft/30' : undefined}
+      className={showPinIcon && note.isPinned && !selected ? 'bg-accent-soft/30' : undefined}
     >
       <div className="flex min-w-0 items-center gap-1.5">
-        {note.isPinned ? (
-          <span role="img" aria-label="Pinned" className="flex flex-none text-accent">
-            <Pin aria-hidden className="size-3.5" />
-          </span>
-        ) : null}
         <ListRowSubject
           path={note.path}
           onOpen={onOpen}
@@ -78,7 +80,16 @@ export const AllNotesRow = memo(function AllNotesRow({
             selected ? 'text-accent' : 'text-text',
           )}
         >
-          <NoteTitle title={noteLabel(note)} displayTitle={note.displayTitle} lang={note.lang} />
+          {showPinIcon && note.isPinned ? (
+            <span role="img" aria-label="Pinned" className="flex flex-none text-accent">
+              <Pin aria-hidden className="size-3.5" />
+            </span>
+          ) : null}
+          <NoteTitle
+            title={formatNoteLabel(note, dateFormat)}
+            displayTitle={note.displayTitle}
+            lang={note.lang}
+          />
           <NoteStateIndicator path={note.path} isPrivate={note.isPrivate} />
         </ListRowSubject>
       </div>

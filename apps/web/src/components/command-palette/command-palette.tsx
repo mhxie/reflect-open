@@ -12,7 +12,7 @@ import { cleanSnippetText, parseHighlights, formatDayLabel, type DateFormat } fr
 import { APP_COMMANDS, type AppCommand, routeForPath, type NoteEntry } from '@reflect/app'
 import { cn } from '@/lib/utils.ts'
 import { useChatActions, useChatProviders } from '@/providers/chat-provider.tsx'
-import { useDateFormat } from '@/providers/settings-provider.tsx'
+import { useSetting } from '@/providers/settings-provider.tsx'
 import { useRouterActions } from '@/routing/router.tsx'
 import { useAppServices } from '@/services/services-provider.tsx'
 import { COMMAND_ICONS, FALLBACK_COMMAND_ICON } from './command-icons.ts'
@@ -66,7 +66,7 @@ export function CommandPalette(): ReactElement | null {
   const { commands } = useAppServices()
   const { navigate } = useRouterActions()
   const { open, query, setQuery, closePalette } = usePalette()
-  const dateFormat = useDateFormat()
+  const dateFormat = useSetting('dateFormat')
   const { sections, resultsSettled, searchFailed } = usePaletteResults(open, query)
   const navigateNoteLink = useNoteLinkNavigation()
   const peekNoteLink = usePeekNavigation()

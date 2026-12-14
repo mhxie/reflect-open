@@ -2,8 +2,10 @@ import type { AppCommand } from '../commands/app-commands.ts'
 import {
   aliasHint,
   dailyPath,
+  dateFromDailyPath,
   parseSearchQuery,
   type FilteredSearchHit,
+  type RetrievalHit,
   type WikiSuggestion,
 } from '@reflect/core'
 
@@ -19,6 +21,24 @@ export type PaletteHit = Pick<
    * Found by meaning alone (hybrid search), not by its wording.
    */
   readonly related?: boolean
+}
+
+/**
+ * A retrieval hit in the shape of a search hit. Semantic chunk text rides in
+ * the snippet slot, and the path gives the daily date that retrieval hits do
+ * not carry.
+ */
+export function paletteHitFor(hit: RetrievalHit): PaletteHit {
+  return {
+    path: hit.path,
+    title: hit.title,
+    displayTitle: hit.displayTitle,
+    lang: hit.lang,
+    dailyDate: dateFromDailyPath(hit.path),
+    related: hit.matchedBy === 'semantic',
+    isPrivate: hit.isPrivate,
+    snippet: hit.snippet === '' ? null : hit.snippet,
+  }
 }
 
 /**

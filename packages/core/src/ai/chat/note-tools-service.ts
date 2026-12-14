@@ -17,8 +17,9 @@ import type { AssetStoreService } from '../../graph/asset-store-service.ts'
 import { isLocalOnlyPath, type LocalOnlyFolders } from '../../graph/local-only.ts'
 import type { NoteFileService } from '../../graph/note-file-service.ts'
 import type { AssetReferences } from '../../indexing/asset-refs.ts'
-import type { NoteListService, RecentNoteRow } from '../../indexing/note-list-service.ts'
-import { isTagName } from '../../markdown/extract.ts'
+import { tagSearchQuery } from '../../indexing/filter-query.ts'
+import type { FilteredSearchHit, SearchService } from '../../indexing/search-service.ts'
+import { foldTag, isTagName } from '../../markdown/index.ts'
 import {
   localSafeNoteListing,
   localSafeSearchHit,
@@ -169,13 +170,13 @@ export const listDailyNotesInput = z.object({
  * Shape one query row for the listings gate (epoch mtime → ISO timestamp).
  */
 function listingCandidate(
-  row: RecentNoteRow | DailyNoteRow,
+  row: DailyNoteRow | FilteredSearchHit,
 ): CloudSendable & Omit<CloudNoteListing, 'path'> {
   return {
     path: row.path,
     isPrivate: row.isPrivate,
     title: row.title,
-    dailyDate: 'dailyDate' in row ? row.dailyDate : null,
+    dailyDate: row.dailyDate,
     snippet: row.preview,
     modifiedAt: new Date(row.mtime).toISOString(),
   }
@@ -202,7 +203,7 @@ export interface NoteToolsServiceDeps {
   readonly retrieval: RetrievalService
   readonly noteFile: NoteFileService
   readonly assetStore: AssetStoreService
-  readonly noteList: NoteListService
+  readonly search: Pick<SearchService, 'searchWithFilters'>
   readonly dailyNotes: DailyNoteQueries
   readonly assetReferences: AssetReferences
   readonly assetPrivacy: AssetPrivacyService
@@ -221,7 +222,7 @@ class NoteToolsServiceImpl implements NoteToolsService {
   build(options: BuildNoteToolsOptions): NoteTools {
     const {
       retrieval,
-      noteList,
+      search,
       dailyNotes,
       privacy,
       chatPrivacy,
@@ -319,7 +320,7 @@ class NoteToolsServiceImpl implements NoteToolsService {
         : 'Private notes are excluded.'
 
     const listings = async (
-      rows: ReadonlyArray<RecentNoteRow | DailyNoteRow>,
+      rows: ReadonlyArray<FilteredSearchHit | DailyNoteRow>,
     ): Promise<Array<CloudSafe<CloudNoteListing> | LocalSafe<CloudNoteListing>>> => {
       const entries = rows.map(listingCandidate)
       if (onDevice === null) {
@@ -380,12 +381,13 @@ class NoteToolsServiceImpl implements NoteToolsService {
           if (tag != null && !isTagName(tag)) {
             return { ok: false, tag, error: INVALID_TAG_ERROR }
           }
-          const rows = await noteList.listRecentNotes({
+          const query = tagSearchQuery(tag == null ? [] : [foldTag(tag)])
+          const hits = await search.searchWithFilters(query, {
             limit: limit ?? DEFAULT_RECENT_LIMIT,
-            tag: tag ?? null,
-            ...(onDevice !== null ? { includePrivate: true } : {}),
+            notesOnly: true,
+            excludePrivate: onDevice === null,
           })
-          return { ok: true, notes: await listings(rows) }
+          return { ok: true, notes: await listings(hits) }
         },
       },
 

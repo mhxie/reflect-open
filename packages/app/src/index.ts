@@ -157,6 +157,10 @@ export {
 } from './commands/context-menu-service.ts'
 export { type NoteEntry, type PaletteHit, type PaletteSections } from './search/palette-entries.ts'
 export { type PaletteSearchService } from './search/palette-search-service.ts'
+export {
+  type AllNotesSearchOptions,
+  type AllNotesSearchService,
+} from './search/all-notes-search-service.ts'
 export { deepLinkForRoute } from './navigation/deep-link-format.ts'
 export { type DeepLinkRouter } from './navigation/deep-link-router.ts'
 export {
@@ -184,6 +188,7 @@ export {
   allNotesFilterTag,
   allNotesRoute,
   effectiveDailyDate,
+  allNotesTabForRoute,
   focusedNotePathForRoute,
   normalizeRoute,
   notePathForRoute,
@@ -191,11 +196,13 @@ export {
   ROUTE_META,
   routeMeta,
   sectionSchema,
+  routeForAllNotesTab,
   routeForPath,
   routeSchema,
   routesEqual,
   wikiRoute,
   type AllNotesFilter,
+  type AllNotesTab,
   type NoteRoute,
   type Route,
   type RouteMeta,

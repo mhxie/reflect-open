@@ -3933,54 +3933,6 @@ public enum NoteKind: String, Codable, Sendable, Equatable, CaseIterable {
     case template = "template"
 }
 
-/// One row of the All Notes list.
-public struct NoteListEntry: Codable, Sendable, Equatable {
-    public let path: String
-    public let title: String
-    public let snippet: String
-    public let tags: [String]
-    public let mtime: Int64
-    public let isPinned: Bool
-
-    private enum CodingKeys: String, CodingKey {
-        case path = "path"
-        case title = "title"
-        case snippet = "snippet"
-        case tags = "tags"
-        case mtime = "mtime"
-        case isPinned = "isPinned"
-    }
-
-    public init(path: String, title: String, snippet: String, tags: [String], mtime: Int64, isPinned: Bool) {
-        self.path = path
-        self.title = title
-        self.snippet = snippet
-        self.tags = tags
-        self.mtime = mtime
-        self.isPinned = isPinned
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.path = try container.decode(String.self, forKey: .path)
-        self.title = try container.decode(String.self, forKey: .title)
-        self.snippet = try container.decode(String.self, forKey: .snippet)
-        self.tags = try container.decode([String].self, forKey: .tags)
-        self.mtime = try container.decode(Int64.self, forKey: .mtime)
-        self.isPinned = try container.decode(Bool.self, forKey: .isPinned)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(path, forKey: .path)
-        try container.encode(title, forKey: .title)
-        try container.encode(snippet, forKey: .snippet)
-        try container.encode(tags, forKey: .tags)
-        try container.encode(mtime, forKey: .mtime)
-        try container.encode(isPinned, forKey: .isPinned)
-    }
-}
-
 /// One user-initiated move, with the folded addressing for both directions:
 /// the destination's for the forward row move, the source's for the
 /// compensating reverse move when the disk refuses.
@@ -4511,49 +4463,6 @@ public struct RecentGraph: Codable, Sendable, Equatable {
     }
 }
 
-/// One recently changed note.
-public struct RecentNoteRow: Codable, Sendable, Equatable {
-    public let path: String
-    public let title: String
-    public let preview: String
-    public let mtime: Int64
-    public let isPrivate: Bool
-
-    private enum CodingKeys: String, CodingKey {
-        case path = "path"
-        case title = "title"
-        case preview = "preview"
-        case mtime = "mtime"
-        case isPrivate = "isPrivate"
-    }
-
-    public init(path: String, title: String, preview: String, mtime: Int64, isPrivate: Bool) {
-        self.path = path
-        self.title = title
-        self.preview = preview
-        self.mtime = mtime
-        self.isPrivate = isPrivate
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.path = try container.decode(String.self, forKey: .path)
-        self.title = try container.decode(String.self, forKey: .title)
-        self.preview = try container.decode(String.self, forKey: .preview)
-        self.mtime = try container.decode(Int64.self, forKey: .mtime)
-        self.isPrivate = try container.decode(Bool.self, forKey: .isPrivate)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(path, forKey: .path)
-        try container.encode(title, forKey: .title)
-        try container.encode(preview, forKey: .preview)
-        try container.encode(mtime, forKey: .mtime)
-        try container.encode(isPrivate, forKey: .isPrivate)
-    }
-}
-
 /// The reconcile delta: what changed on disk relative to the index.
 public struct ReconcileScan: Codable, Sendable, Equatable {
     public let total: UInt64
@@ -5031,8 +4940,10 @@ public struct SearchHitRow: Codable, Sendable, Equatable {
     public let preview: String
     public let mtime: Int64
     public let isPinned: Bool
+    public let isPrivate: Bool
     public let ftsHighlightedTitle: String?
     public let snippet: String?
+    public let tags: [String]
 
     private enum CodingKeys: String, CodingKey {
         case path = "path"
@@ -5041,19 +4952,23 @@ public struct SearchHitRow: Codable, Sendable, Equatable {
         case preview = "preview"
         case mtime = "mtime"
         case isPinned = "isPinned"
+        case isPrivate = "isPrivate"
         case ftsHighlightedTitle = "ftsHighlightedTitle"
         case snippet = "snippet"
+        case tags = "tags"
     }
 
-    public init(path: String, title: String, dailyDate: String?, preview: String, mtime: Int64, isPinned: Bool, ftsHighlightedTitle: String?, snippet: String?) {
+    public init(path: String, title: String, dailyDate: String?, preview: String, mtime: Int64, isPinned: Bool, isPrivate: Bool, ftsHighlightedTitle: String?, snippet: String?, tags: [String]) {
         self.path = path
         self.title = title
         self.dailyDate = dailyDate
         self.preview = preview
         self.mtime = mtime
         self.isPinned = isPinned
+        self.isPrivate = isPrivate
         self.ftsHighlightedTitle = ftsHighlightedTitle
         self.snippet = snippet
+        self.tags = tags
     }
 
     public init(from decoder: Decoder) throws {
@@ -5064,8 +4979,10 @@ public struct SearchHitRow: Codable, Sendable, Equatable {
         self.preview = try container.decode(String.self, forKey: .preview)
         self.mtime = try container.decode(Int64.self, forKey: .mtime)
         self.isPinned = try container.decode(Bool.self, forKey: .isPinned)
+        self.isPrivate = try container.decode(Bool.self, forKey: .isPrivate)
         self.ftsHighlightedTitle = try container.decodeIfPresent(String.self, forKey: .ftsHighlightedTitle)
         self.snippet = try container.decodeIfPresent(String.self, forKey: .snippet)
+        self.tags = try container.decode([String].self, forKey: .tags)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -5076,8 +4993,10 @@ public struct SearchHitRow: Codable, Sendable, Equatable {
         try container.encode(preview, forKey: .preview)
         try container.encode(mtime, forKey: .mtime)
         try container.encode(isPinned, forKey: .isPinned)
+        try container.encode(isPrivate, forKey: .isPrivate)
         try container.encode(ftsHighlightedTitle, forKey: .ftsHighlightedTitle)
         try container.encode(snippet, forKey: .snippet)
+        try container.encode(tags, forKey: .tags)
     }
 }
 
@@ -5094,6 +5013,8 @@ public struct SearchRequest: Codable, Sendable, Equatable {
     public let updatedAfterMs: Double?
     public let updatedBeforeMs: Double?
     public let pinnedFirst: Bool
+    public let excludePrivate: Bool
+    public let includeTags: Bool
     public let limit: UInt32?
 
     private enum CodingKeys: String, CodingKey {
@@ -5108,10 +5029,12 @@ public struct SearchRequest: Codable, Sendable, Equatable {
         case updatedAfterMs = "updatedAfterMs"
         case updatedBeforeMs = "updatedBeforeMs"
         case pinnedFirst = "pinnedFirst"
+        case excludePrivate = "excludePrivate"
+        case includeTags = "includeTags"
         case limit = "limit"
     }
 
-    public init(text: String, titleKey: String, tagKeys: [String], dailyOnly: Bool, notesOnly: Bool, pinnedOnly: Bool, linksToPath: String?, linkedFromPath: String?, updatedAfterMs: Double?, updatedBeforeMs: Double?, pinnedFirst: Bool, limit: UInt32?) {
+    public init(text: String, titleKey: String, tagKeys: [String], dailyOnly: Bool, notesOnly: Bool, pinnedOnly: Bool, linksToPath: String?, linkedFromPath: String?, updatedAfterMs: Double?, updatedBeforeMs: Double?, pinnedFirst: Bool, excludePrivate: Bool, includeTags: Bool, limit: UInt32?) {
         self.text = text
         self.titleKey = titleKey
         self.tagKeys = tagKeys
@@ -5123,6 +5046,8 @@ public struct SearchRequest: Codable, Sendable, Equatable {
         self.updatedAfterMs = updatedAfterMs
         self.updatedBeforeMs = updatedBeforeMs
         self.pinnedFirst = pinnedFirst
+        self.excludePrivate = excludePrivate
+        self.includeTags = includeTags
         self.limit = limit
     }
 
@@ -5139,6 +5064,8 @@ public struct SearchRequest: Codable, Sendable, Equatable {
         self.updatedAfterMs = try container.decodeIfPresent(Double.self, forKey: .updatedAfterMs)
         self.updatedBeforeMs = try container.decodeIfPresent(Double.self, forKey: .updatedBeforeMs)
         self.pinnedFirst = try container.decode(Bool.self, forKey: .pinnedFirst)
+        self.excludePrivate = try container.decode(Bool.self, forKey: .excludePrivate)
+        self.includeTags = try container.decode(Bool.self, forKey: .includeTags)
         self.limit = try container.decodeIfPresent(UInt32.self, forKey: .limit)
     }
 
@@ -5155,6 +5082,8 @@ public struct SearchRequest: Codable, Sendable, Equatable {
         try container.encode(updatedAfterMs, forKey: .updatedAfterMs)
         try container.encode(updatedBeforeMs, forKey: .updatedBeforeMs)
         try container.encode(pinnedFirst, forKey: .pinnedFirst)
+        try container.encode(excludePrivate, forKey: .excludePrivate)
+        try container.encode(includeTags, forKey: .includeTags)
         try container.encode(limit, forKey: .limit)
     }
 }

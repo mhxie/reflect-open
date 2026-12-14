@@ -4,7 +4,12 @@ import { noop } from '@ocavue/utils'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { EMPTY_ALL_NOTES_FILTERS, type Route } from '@reflect/app'
-import type { EmbedStatus, FilteredSearchHit, SearchService } from '@reflect/core'
+import {
+  markHighlight,
+  type EmbedStatus,
+  type FilteredSearchHit,
+  type SearchService,
+} from '@reflect/core'
 import {
   TEST_EMBED_MODEL,
   createTestCoreServices,
@@ -12,9 +17,11 @@ import {
   createTestEmbeddingRuntimeService,
   createTestRetrievalService,
   seedNotes,
+  createTestPlatformService,
+  type TestPlatformOptions,
 } from '@reflect/core/testing'
 import { useRouterState } from '@/routing/router.tsx'
-import { renderInApp } from '@/test-utils/render-in-app.tsx'
+import { MOBILE_PLATFORM, renderInApp } from '@/test-utils/render-in-app.tsx'
 import { MobileAllNotes, matchingTagFacets, rowForHit } from './all-notes.tsx'
 
 function hit(overrides: Partial<FilteredSearchHit>): FilteredSearchHit {
@@ -30,6 +37,7 @@ function hit(overrides: Partial<FilteredSearchHit>): FilteredSearchHit {
     summary: '',
     mtime: 0,
     isPinned: false,
+    tags: [],
     ...overrides,
   }
 }
@@ -42,7 +50,7 @@ describe('rowForHit', () => {
 
   it('renders an FTS snippet as highlighted segments', () => {
     // \u0001/\u0002 are the index's highlight markers (core's search.ts).
-    const row = rowForHit(hit({ snippet: 'a \u{1}match\u{2} here' }), 'mdy')
+    const row = rowForHit(hit({ snippet: `a ${markHighlight('match')} here` }), 'mdy')
     expect(row.snippet).toEqual([
       { text: 'a ', highlighted: false },
       { text: 'match', highlighted: true },
@@ -74,7 +82,7 @@ describe('rowForHit', () => {
 
   it('highlights free-text matches in the note title', () => {
     const row = rowForHit(
-      hit({ title: 'Tim MacCaw', highlightedTitle: '\u{1}Tim Mac\u{2}Caw' }),
+      hit({ title: 'Tim MacCaw', highlightedTitle: `${markHighlight('Tim Mac')}Caw` }),
       'mdy',
     )
     expect(row.titleSegments).toEqual([
@@ -85,7 +93,7 @@ describe('rowForHit', () => {
 
   it('uses the index title markers for tokenizer-normalized matches', () => {
     const row = rowForHit(
-      hit({ title: 'Café Alpha', highlightedTitle: '\u{1}Café\u{2} Alpha' }),
+      hit({ title: 'Café Alpha', highlightedTitle: `${markHighlight('Café')} Alpha` }),
       'mdy',
     )
     expect(row.titleSegments).toEqual([
@@ -110,7 +118,7 @@ describe('rowForHit', () => {
     const daily = hit({
       path: 'daily/2026-08-15.md',
       title: '2026-08-15',
-      highlightedTitle: '\u{1}2026\u{2}-08-15',
+      highlightedTitle: `${markHighlight('2026')}-08-15`,
       dailyDate: '2026-08-15',
     })
     expect(rowForHit(daily, 'mdy').titleSegments).toEqual([
@@ -166,7 +174,11 @@ describe('MobileAllNotes', () => {
 })
 
 describe('MobileAllNotes search mode', () => {
-  async function renderSearch(query: string, embedStatus: EmbedStatus) {
+  async function renderSearch(
+    query: string,
+    embedStatus: EmbedStatus,
+    platform: TestPlatformOptions = {},
+  ) {
     const database = createTestDatabaseService()
     seedNotes(database, [{ path: 'notes/rust.md', markdown: '# Rust Notes\n' }])
     const searchWithFilters = vi
@@ -191,6 +203,7 @@ describe('MobileAllNotes search mode', () => {
       search: { searchWithFilters },
       retrieval,
       embeddingRuntime: createTestEmbeddingRuntimeService({ status: embedStatus }),
+      platform: createTestPlatformService(platform),
     })
     const view = await renderInApp(
       <MobileAllNotes
@@ -208,6 +221,22 @@ describe('MobileAllNotes search mode', () => {
     )
     return { view, searchWithFilters, retrieval }
   }
+
+  it('asks for pinned notes first on iOS, unless the setting turns it off', async () => {
+    const { view, searchWithFilters } = await renderSearch(
+      '',
+      { status: 'loading' },
+      MOBILE_PLATFORM,
+    )
+
+    await expect.element(view.getByText('Lexical')).toBeVisible()
+    expect(searchWithFilters.mock.calls.at(-1)?.[1]).toMatchObject({ pinnedFirst: true })
+
+    view.core.settings.update({ allNotesPinnedFirst: 'off' })
+    await vi.waitFor(() => {
+      expect(searchWithFilters.mock.calls.at(-1)?.[1]).toMatchObject({ pinnedFirst: false })
+    })
+  })
 
   it('blends semantic hits into a plain query and shows the chunk text as the snippet', async () => {
     const { view, retrieval } = await renderSearch('rust', {

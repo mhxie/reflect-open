@@ -12,6 +12,7 @@ import {
 } from '../indexing/note-list-sort.ts'
 import { TEXT_CAPTURE_PARENT_MAX_LENGTH } from '../capture/text-capture-limits.ts'
 import { isHttpBaseUrl, normalizeOpenAICompatibleBaseUrl } from '../lib/http-url.ts'
+import { isMobilePlatform, type AppPlatform } from '../ports/platform-facts.ts'
 import { normalizeWikiLanguages } from '../wiki/languages.ts'
 import {
   DEFAULT_WIKI_TRUST_REPORT_PATH,
@@ -192,6 +193,21 @@ export function getUserWeekStart(date: string, weekStartDay: WeekStartDay): stri
 export const allNotesFilterTagsSchema = z.array(z.string()).catch(['book', 'link', 'person'])
 
 export type AllNotesFilterTags = z.infer<typeof allNotesFilterTagsSchema>
+
+/**
+ * Whether All Notes lists pinned notes before the others. `auto` lists them
+ * first on mobile only.
+ */
+export const allNotesPinnedFirstSchema = z.enum(['auto', 'on', 'off']).catch('auto')
+
+export type AllNotesPinnedFirst = z.infer<typeof allNotesPinnedFirstSchema>
+
+export function resolveAllNotesPinnedFirst(
+  setting: AllNotesPinnedFirst,
+  platform: AppPlatform,
+): boolean {
+  return setting === 'auto' ? isMobilePlatform(platform) : setting === 'on'
+}
 
 /**
  * The All Notes order. An unknown value (a key from a newer build) reads as
@@ -859,6 +875,7 @@ const settingsObjectSchema = z.looseObject({
   dateFormat: dateFormatSchema,
   weekStartDay: weekStartDaySchema,
   allNotesFilterTags: allNotesFilterTagsSchema,
+  allNotesPinnedFirst: allNotesPinnedFirstSchema,
   allNotesFilterAttachments: allNotesFilterAttachmentsSchema,
   allNotesSort: allNotesSortSchema,
   wikiLanguages: wikiLanguagesSchema,

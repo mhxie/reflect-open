@@ -476,7 +476,7 @@ export interface CoreServices {
    */
   readonly templates: TemplateService
   /**
-   * Row lookups over the index's `notes` and `aliases` tables.
+   * Row lookups and listings over the index: notes, aliases, tags and visits.
    */
   readonly indexQuery: IndexQueryService
   /**
@@ -484,11 +484,11 @@ export interface CoreServices {
    */
   readonly backlinks: BacklinkService
   /**
-   * The palette's full-text search with filters.
+   * Full-text search over the notes, with filters.
    */
   readonly search: SearchService
   /**
-   * The All Notes list, the recent-notes listing and the tag facets.
+   * Filtered note lists, attachment galleries and the Attachments library.
    */
   readonly noteList: NoteListService
   /**
@@ -1081,7 +1081,7 @@ export function composeCoreServices(
   const backlinks = create.backlinks({ database, noteFile, graphSession: lateGraphSession })
   const search = create.search({ database, wikiResolver })
   const suggestions = create.suggestions({ database })
-  const noteList = create.noteList({ database })
+  const noteList = create.noteList({ database, search })
   const dailyActivity = create.dailyActivity({ database })
   const noteDisplacement = create.noteDisplacement({
     ipc,
@@ -1334,7 +1334,7 @@ export function composeCoreServices(
     retrieval,
     noteFile,
     assetStore,
-    noteList,
+    search,
     dailyNotes,
     assetReferences: createAssetReferences({ database, xArchive }),
     assetPrivacy,

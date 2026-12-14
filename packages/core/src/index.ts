@@ -246,7 +246,6 @@ export {
 export { type BacklinkService } from './indexing/backlink-service.ts'
 export { createSearchService, type SearchService } from './indexing/search-service.ts'
 export { createSuggestionService, type SuggestionService } from './indexing/suggestion-service.ts'
-export { type NoteListService } from './indexing/note-list-service.ts'
 export {
   type IndexFileProgress,
   type IndexLifecycleProgress,
@@ -334,6 +333,7 @@ export {
   weekStartDaySchema,
   getWeekStartWeekday,
   getUserWeekStart,
+  resolveAllNotesPinnedFirst,
   GRAPH_COLOR_IDS,
   aiProviderIdSchema,
   CHAT_SYSTEM_PROMPT_MAX_LENGTH,
@@ -356,6 +356,7 @@ export {
   type TimeFormat,
   type DateFormat,
   type WeekStartDay,
+  type AllNotesPinnedFirst,
   type GraphColor,
   type AiProviderId,
   type ApiKeyAiProviderId,
@@ -585,6 +586,7 @@ export {
   encodeTaskBreadcrumbs,
   indexedNoteSchema,
   aliasHint,
+  markHighlight,
   parseHighlights,
   parseSearchQuery,
   type ParsedSearchQuery,

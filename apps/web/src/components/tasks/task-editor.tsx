@@ -19,12 +19,7 @@ import { useWikiLinkNavigation } from '@/editor/use-wiki-link-navigation.ts'
 import { useLocalOnlyFolders } from '@/hooks/use-local-only-folders.ts'
 import { usePrivateNote } from '@/hooks/use-private-note.ts'
 import { useTaskDraft } from '@/lib/tasks/use-task-draft.ts'
-import {
-  useEditorMarkdownSyntax,
-  useEditorSmoothCaretAnimation,
-  useEditorSpellCheck,
-  useTimeFormat,
-} from '@/providers/settings-provider.tsx'
+import { useSetting } from '@/providers/settings-provider.tsx'
 
 /**
  * A keyboard move between task rows: −1 up, +1 down; `span` extends the range (Shift).
@@ -127,10 +122,10 @@ function createTaskKeymap(
  * the task or the editor goes away.
  */
 export function TaskEditor({ task, ...handlers }: TaskEditorProps): ReactElement {
-  const timeFormat = useTimeFormat()
-  const editorMarkdownSyntax = useEditorMarkdownSyntax()
-  const editorSpellCheck = useEditorSpellCheck()
-  const editorSmoothCaretAnimation = useEditorSmoothCaretAnimation()
+  const timeFormat = useSetting('timeFormat')
+  const editorMarkdownSyntax = useSetting('editorMarkdownSyntax')
+  const editorSpellCheck = useSetting('editorSpellCheck')
+  const editorSmoothCaretAnimation = useSetting('editorSmoothCaretAnimation')
   // The task's note decides the policy: a link from a local-only note only
   // navigates, never creating a note, and a private note stays off the network.
   const localOnly = isLocalOnlyPath(useLocalOnlyFolders(), task.notePath)

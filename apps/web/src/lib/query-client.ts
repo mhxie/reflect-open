@@ -1,8 +1,10 @@
+import type { AllNotesSearchOptions } from '@reflect/app'
+import type { ParsedSearchQuery } from '@reflect/core'
 import { QueryClient } from '@tanstack/react-query'
 import type { NoteAttachmentType, WikiLanguage } from '@reflect/core'
 
 type GraphRoot = string | undefined
-type PaletteSearchMode = 'hybrid' | 'lexical'
+type SearchMode = 'hybrid' | 'lexical'
 
 /**
  * The single source of truth for every TanStack Query cache identity.
@@ -18,6 +20,9 @@ export const queryKeys = {
     },
     allNotesWithTag(root: GraphRoot, foldedTag: string | null) {
       return [...this.allNotes(root), 'tag', foldedTag] as const
+    },
+    allNotesSearch(root: GraphRoot, search: ParsedSearchQuery, options: AllNotesSearchOptions) {
+      return [...this.allNotes(root), search, options] as const
     },
     allNotesWithAttachment(root: GraphRoot, type: NoteAttachmentType) {
       return [...this.allNotes(root), 'attachment', type] as const
@@ -85,7 +90,7 @@ export const queryKeys = {
         options.currentNote,
       ] as const
     },
-    paletteSearch(root: GraphRoot, mode: PaletteSearchMode, text: string) {
+    paletteSearch(root: GraphRoot, mode: SearchMode, text: string) {
       return [...this.graph(root), 'palette-search', mode, text] as const
     },
     notePreview(root: GraphRoot, path: string) {
@@ -135,12 +140,6 @@ export const queryKeys = {
     },
     onThisDay(root: GraphRoot, date: string) {
       return [...this.graph(root), 'on-this-day', date] as const
-    },
-    mobileAllNotes(root: GraphRoot) {
-      return [...this.graph(root), 'mobile-all-notes'] as const
-    },
-    mobileAllNotesWithSearch<TSearch>(root: GraphRoot, mode: PaletteSearchMode, search: TSearch) {
-      return [...this.mobileAllNotes(root), mode, search] as const
     },
     mobileNotePicker(root: GraphRoot, text: string) {
       return [...this.graph(root), 'mobile-note-picker', text] as const

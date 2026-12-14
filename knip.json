@@ -12,7 +12,7 @@
     },
     "apps/ios": {
       "ignore": "Extensions/**",
-      "ignoreDependencies": ["@sentry/cli"]
+      "ignoreDependencies": ["sentry"]
     }
   }
 }

@@ -1,11 +1,6 @@
 import type { ReactElement } from 'react'
 import { TRANSCRIPTION_PROMPT_MAX_LENGTH, normalizeTranscriptionPrompt } from '@reflect/core'
-import {
-  useSettingsService,
-  useSettingsStore,
-  useTranscriptionFormat,
-  useTranscriptionPrompt,
-} from '@/providers/settings-provider.tsx'
+import { useSetting, useSettingsService } from '@/providers/settings-provider.tsx'
 import { useCoreServices } from '@/services/services-provider.tsx'
 import { LocalModelField } from './local-model-field.tsx'
 import { FailedTranscriptionsField } from './failed-transcriptions-field.tsx'
@@ -20,10 +15,10 @@ import { TranscriptionLanguagesField } from './transcription-languages-field.tsx
  * The engine choice exists on macOS only, where the on-device model runs on Metal.
  */
 export function AudioMemosSection(): ReactElement {
-  const transcriptionFormat = useTranscriptionFormat()
-  const transcriptionPrompt = useTranscriptionPrompt()
+  const transcriptionFormat = useSetting('transcriptionFormat')
+  const transcriptionPrompt = useSetting('transcriptionPrompt')
   const settingsService = useSettingsService()
-  const { transcriptionEngine } = useSettingsStore()
+  const transcriptionEngine = useSetting('transcriptionEngine')
   const { platform } = useCoreServices()
 
   return (

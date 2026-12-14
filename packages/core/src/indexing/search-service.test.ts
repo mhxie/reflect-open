@@ -10,6 +10,7 @@ import {
 import { parseSearchQuery } from './filter-query.ts'
 import { cjkColumnText } from './cjk.ts'
 import { buildIndexedNote } from './indexed-note.ts'
+import { markHighlight } from './search.ts'
 import { createSearchService, type SearchService } from './search-service.ts'
 import { createWikiResolverService } from './wiki-resolver-service.ts'
 
@@ -63,9 +64,11 @@ describe('searchWithFilters', () => {
         summary: '',
         mtime: 2000,
         isPinned: false,
+        pinnedOrder: null,
         isPrivate: false,
         hasDeviceOnlyContent: false,
         assetTextHash: EMPTY_ASSET_TEXT_HASH,
+        tags: [],
       },
     ])
   })
@@ -124,9 +127,11 @@ describe('searchWithFilters', () => {
         summary: '',
         mtime: startOfLocalDay('2026-01-02'),
         isPinned: true,
+        pinnedOrder: null,
         isPrivate: false,
         hasDeviceOnlyContent: false,
         assetTextHash: EMPTY_ASSET_TEXT_HASH,
+        tags: [],
       },
     ])
   })
@@ -148,12 +153,12 @@ describe('searchWithFilters', () => {
     ])
     expect(hits[0]).toMatchObject({
       title: 'Quokka',
-      highlightedTitle: '\u{1}Quokka\u{2}',
+      highlightedTitle: markHighlight('Quokka'),
       preview: 'Quokka facts.',
       isPinned: false,
     })
     expect(hits[2]!.highlightedTitle).toBe('Animals')
-    expect(hits[2]!.snippet).toContain('\u{1}quokka\u{2}')
+    expect(hits[2]!.snippet).toContain(markHighlight('quokka'))
     // Text results never carry the AI summary.
     expect(hits.map((hit) => hit.summary)).toEqual(['', '', ''])
 
@@ -202,7 +207,7 @@ describe('searchWithFilters', () => {
 
     expect(hit).toMatchObject({
       title: 'Tim MacCaw // Dad',
-      highlightedTitle: '\u{1}Tim\u{2} MacCaw',
+      highlightedTitle: `${markHighlight('Tim')} MacCaw`,
     })
   })
 
@@ -221,7 +226,7 @@ describe('searchWithFilters', () => {
 
     const [hit] = await search.searchWithFilters(parseSearchQuery('cafe'))
 
-    expect(hit).toMatchObject({ title: 'Café // Alias', highlightedTitle: '\u{1}Café\u{2}' })
+    expect(hit).toMatchObject({ title: 'Café // Alias', highlightedTitle: markHighlight('Café') })
   })
 
   it('folds the exact-title key the way titles were indexed', async () => {
@@ -368,6 +373,30 @@ describe('searchWithFilters', () => {
     await expect(searchPaths(notes, 'is:daily', { limit: null, notesOnly: true })).resolves.toEqual(
       ['daily/2026-01-01.md'],
     )
+  })
+
+  it('leaves private notes out with excludePrivate', async () => {
+    const notes: TestNote[] = [
+      { path: 'notes/open.md', markdown: '# Open\n', mtime: 1 },
+      { path: 'notes/secret.md', markdown: '---\nprivate: true\n---\n# Secret\n', mtime: 2 },
+    ]
+
+    await expect(searchPaths(notes, '', { excludePrivate: true })).resolves.toEqual([
+      'notes/open.md',
+    ])
+  })
+
+  it('fills the tags of each hit in tag-key order with includeTags', async () => {
+    const notes: TestNote[] = [
+      { path: 'notes/tagged.md', markdown: '# Tagged\n#Zeta #alpha\n', mtime: 2 },
+      { path: 'notes/plain.md', markdown: '# Plain\n', mtime: 1 },
+    ]
+    const { search } = setup(notes)
+
+    const withTags = await search.searchWithFilters(parseSearchQuery(''), { includeTags: true })
+    expect(withTags.map((hit) => hit.tags)).toEqual([['alpha', 'Zeta'], []])
+    const withoutTags = await search.searchWithFilters(parseSearchQuery(''))
+    expect(withoutTags.map((hit) => hit.tags)).toEqual([[], []])
   })
 
   it('reads privacy flags in the same snapshot as the search snippet', async () => {

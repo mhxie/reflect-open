@@ -10,7 +10,7 @@ export const SORT_DIRECTIONS = ['asc', 'desc'] as const
 
 export type SortDirection = (typeof SORT_DIRECTIONS)[number]
 
-/** An All Notes ordering: a key and a direction. Pinned notes always lead. */
+/** An All Notes ordering: a key and a direction. Pin precedence follows the list setting. */
 export interface NoteListSort {
   readonly key: NoteListSortKey
   readonly direction: SortDirection
@@ -54,6 +54,7 @@ function sortableTitle(title: string): string {
 export function sortNoteListRows<TRow extends SortableNoteRow>(
   rows: readonly TRow[],
   sort: NoteListSort,
+  pinnedFirst = true,
 ): TRow[] {
   const sign = sort.direction === 'asc' ? 1 : -1
   const keyed = rows.map((row) => ({
@@ -61,7 +62,7 @@ export function sortNoteListRows<TRow extends SortableNoteRow>(
     title: sort.key === 'title' ? sortableTitle(row.displayTitle?.trim() || row.title) : '',
   }))
   keyed.sort((left, right) => {
-    const byPin = comparePinPrecedence(left.row, right.row)
+    const byPin = pinnedFirst ? comparePinPrecedence(left.row, right.row) : 0
     if (byPin !== 0) {
       return byPin
     }
