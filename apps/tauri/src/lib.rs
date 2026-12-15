@@ -22,6 +22,7 @@ mod host;
 mod logging;
 mod menu;
 mod on_device_http;
+mod opened_files;
 mod quit;
 mod search_ipc;
 mod skill;
@@ -214,6 +215,7 @@ macro_rules! desktop_handler {
             on_device_http::on_device_http_send,
             on_device_http::on_device_http_read,
             on_device_http::on_device_http_cancel,
+            opened_files::opened_files_import,
             dev_harness::dev_search_eval_poll,
             dev_harness::dev_search_eval_finish,
         ]
@@ -331,6 +333,7 @@ pub fn run() {
         .manage(local_transcription::LocalTranscriptionState::default())
         .manage(recorder::RecorderState::default())
         .manage(on_device_http::OnDeviceHttpState::default())
+        .manage(opened_files::OpenedFiles::default())
         .manage(windows::MainWindowReveal::default())
         .invoke_handler({
             let desktop_commands: fn(tauri::ipc::Invoke) -> bool =
@@ -376,6 +379,10 @@ pub fn run() {
                     windows::reopen_main_window(app);
                 }
             }
+            // Files the system asks the app to open. Deep links arrive through
+            // the same event, and their plugin handles those.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => opened_files::receive(app, urls),
             tauri::RunEvent::ExitRequested { code, api, .. } => {
                 // A user/OS-initiated quit (⌘Q — no exit code) with live
                 // webviews defers so the frontend can flush dirty note

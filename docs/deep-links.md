@@ -46,6 +46,9 @@ exactly, so a crashed drain re-runs cleanly.
   bundle to test OS-delivered links.
 - All flavors (Reflect, Reflect Beta, Reflect Dev) register `reflect://`. With several installed,
   macOS picks one handler.
+- macOS delivers opened files through the same event as links. They are not
+  links: the shell queues them (`apps/tauri/src/opened_files.rs`) and
+  `OpenedFileService` copies them into the graph's `inbox/`.
 - On Windows and Linux, the single-instance plugin forwards a second launch's URL to the running
   instance. macOS does this natively.
 - A link that arrives with no graph open waits until a graph opens.

@@ -79,6 +79,7 @@ import {
 } from './capture/note-summary-service.ts'
 import { createPodcastService, type PodcastService } from './podcast/podcast-service.ts'
 import { createRecorderService, type RecorderService } from './recordings/recorder-service.ts'
+import { createOpenedFileService, type OpenedFileService } from './graph/opened-file-service.ts'
 import { createRecordingService, type RecordingService } from './recordings/recording-service.ts'
 import { createAudioMemoService, type AudioMemoService } from './audio/audio-memo-service.ts'
 import {
@@ -572,6 +573,10 @@ export interface CoreServices {
    */
   readonly recorder: RecorderService
   /**
+   * Copies the Markdown files the system asks the app to open into the graph's inbox.
+   */
+  readonly openedFiles: OpenedFileService
+  /**
    * Turns stopped native recordings into transcript notes linked from the daily note.
    */
   readonly recordings: RecordingService
@@ -820,6 +825,7 @@ export const coreServiceFactories = {
   capture: createCaptureService,
   assetDescription: createAssetDescriptionService,
   recorder: createRecorderService,
+  openedFiles: createOpenedFileService,
   recordings: createRecordingService,
   noteSummaries: createNoteSummaryService,
   podcasts: createPodcastService,
@@ -1628,6 +1634,15 @@ export function composeCoreServices(
       logger,
     }),
     recorder,
+    openedFiles: create.openedFiles({
+      ipc,
+      platform,
+      fileChanges,
+      graphSession,
+      progress,
+      clock,
+      logger,
+    }),
     recordings,
     noteSummaries: create.noteSummaries({
       database,

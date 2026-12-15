@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import type { GraphInfo } from '@reflect/core'
 import { PaletteProvider, usePalette } from '@/components/command-palette/palette-provider.tsx'
 import { NoteWindowContent } from '@/components/note-window-content.tsx'
+import { OpenedFilesHandler } from '@/components/opened-files-handler.tsx'
 import { WhatsNewDialog } from '@/components/whats-new/whats-new-dialog.tsx'
 import { WorkspaceContent } from '@/components/workspace-content.tsx'
 import { useNoteSummaries } from '@/hooks/use-note-summaries.ts'
@@ -41,7 +42,12 @@ export function GraphWorkspace({ graph }: GraphWorkspaceProps): ReactElement {
   const initialRoute = appWindow.isMainWindow() ? null : deepLinkRouter.getInitialWindowRoute()
   return (
     <RouterProvider key={graph.root} initialRoute={initialRoute ?? undefined}>
-      {appWindow.isMainWindow() ? <WikiTrustReportWatcher /> : null}
+      {appWindow.isMainWindow() ? (
+        <>
+          <WikiTrustReportWatcher />
+          <OpenedFilesHandler />
+        </>
+      ) : null}
       <PaletteProvider>
         <ShortcutsProvider>
           <NoteTemplatesProvider>

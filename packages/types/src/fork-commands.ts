@@ -45,6 +45,7 @@ export type ForkDesktopCommand =
   | 'on_device_http_send'
   | 'on_device_http_read'
   | 'on_device_http_cancel'
+  | 'opened_files_import'
   | 'dev_search_eval_poll'
   | 'dev_search_eval_finish'
 

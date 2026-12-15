@@ -42,12 +42,15 @@ export interface TestIpcBridgeServiceOptions {
 }
 
 /**
- * Commands every test transport answers unless a test replaces them: the
- * CLI search socket the main window opens on mount (`SearchIpcService.start`).
+ * Commands every test transport answers unless a test replaces them: what the
+ * main window calls on mount, for the CLI search socket
+ * (`SearchIpcService.start`) and for the files the system opened
+ * (`OpenedFileService.serve`).
  */
 const DEFAULT_COMMANDS: Readonly<Record<string, CommandHandler>> = {
   search_ipc_start: returnNull,
   search_ipc_stop: returnNull,
+  opened_files_import: () => [],
 }
 
 class TestIpcTransport implements IpcBridge {
