@@ -13,6 +13,7 @@ pub mod graph_gitignore;
 mod graph_lock;
 pub mod import;
 pub mod import_assets;
+pub mod inbox;
 pub mod io;
 pub mod local_only_edit;
 pub mod own_writes;

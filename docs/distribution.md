@@ -54,10 +54,22 @@ update checks off so the release feed never replaces it. Settings and recent gra
 are shared with every other flavor; app data such as downloaded models is not.
 `pnpm tauri:install:local` builds it, quits the running copy, installs it as
 `/Applications/Reflect.app`, and relaunches it; it refuses to replace any other app.
-macOS grants the microphone to the app's signature, so an ad-hoc build asks again
-after every install. If the login keychain holds a code-signing identity named
-`Reflect Local Signing` (self-signed is fine), the install signs with it instead and
-permissions carry over from build to build.
+
+macOS ties permissions to the app's signature, so what carries over from one install to
+the next depends on the certificate. The install uses the first of these it finds in your
+keychain:
+
+| Signing identity | Microphone | Saved secrets (keychain) |
+| --- | --- | --- |
+| `Apple Development: …` | Carries over | Carry over |
+| `Reflect Local Signing` (self-signed is fine) | Carries over | macOS asks again for each one |
+| None (ad-hoc) | Asks again | macOS asks again for each one |
+
+A free Apple ID can create an Apple Development certificate in Xcode: Settings → Accounts →
+Manage Certificates → **+**. Builds do not need Xcode after that. If
+`security find-identity -v -p codesigning` does not list it, import Apple's
+[WWDR G3 intermediate certificate](https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer)
+into the login keychain.
 
 ### Install
 

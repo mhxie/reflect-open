@@ -9,6 +9,14 @@ here as the fork grows; the [README](../README.md#this-fork) remains a short ove
   "On this day" entries from earlier years, and due/overdue tasks in the sidebar.
 - **File capture:** drop files onto the sidebar to create a note with their
   attachments.
+- **Open Markdown files on Mac:** open a `.md` file from Finder (**Open With →
+  Reflect**, or make Reflect the default under **Get Info → Open with → Change
+  All**) to copy it into the graph's `inbox/` folder and show the copy. The
+  original is never changed, and later edits to the copy don't reach it. The
+  copy is an ordinary note, so it is indexed and in Git backup. Opening the same
+  file again reuses an identical copy; a changed one gets a `-2` name. A file
+  that is already in the graph opens in place. Images it links by a relative
+  path are not copied.
 - **Mac audio:** on-device audio memo transcription and meeting recording
   with microphone/system audio capture on macOS 14.2+.
 - **Activity tray:** background work (transcription, indexing, summaries) shows

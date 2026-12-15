@@ -49,6 +49,12 @@ export const WHATS_NEW: Readonly<Record<string, readonly WhatsNewItem[]>> = {
       body: 'Browse shortcuts by category or search by action or key combination.',
       platforms: ['darwin', 'windows', 'linux'],
     },
+    {
+      id: 'open-markdown-files',
+      title: 'Open Markdown files',
+      body: 'Open a Markdown file from Finder to copy it into your graph’s inbox folder. The original stays unchanged.',
+      platforms: ['darwin'],
+    },
   ],
   '0.22.0': [
     {
