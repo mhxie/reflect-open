@@ -1,6 +1,6 @@
 //! `reflect search --mode semantic|hybrid`: the one path that needs the
-//! running app. The CLI never loads an embedding model or reads the vector
-//! table; it asks the app serving this graph over the Unix socket in
+//! running app unless `--headless` is set. This transport asks the app
+//! serving this graph over the Unix socket in
 //! `.reflect/` (`search_ipc.rs` on the app side) and gets the app's own
 //! retrieval, the ranking ⌘K and the AI tools use. Private notes never come
 //! back, and the caller still re-checks every path against the file itself.

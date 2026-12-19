@@ -55,8 +55,15 @@ pub enum IndexOpen {
 
 pub fn open_read_only(root: &Path) -> IndexOpen {
     let file = root.join(REFLECT_DIR).join(INDEX_FILE);
-    if !file.is_file() {
-        return IndexOpen::Missing;
+    match file.metadata() {
+        Ok(meta) if reflect_graph_paths::is_dataless(&meta) => {
+            return IndexOpen::Unusable("the index is not available locally".into());
+        }
+        Ok(meta) if meta.is_file() => {}
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            return IndexOpen::Unusable(format!("could not inspect the index: {err}"));
+        }
+        _ => return IndexOpen::Missing,
     }
     let conn = match Connection::open_with_flags(&file, OpenFlags::SQLITE_OPEN_READ_ONLY) {
         Ok(conn) => conn,

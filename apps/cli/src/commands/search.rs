@@ -1,37 +1,19 @@
-//! `reflect search <query>` — ranked lexical search over the FTS index. The
-//! one command that requires the index: missing/unusable is exit 4 (the CLI
-//! never builds or repairs the index — that's the desktop app's job). A stale
-//! index warns and still returns rows.
+//! CLI routing, privacy re-check and rendering for both search engines.
 
-use std::collections::HashSet;
-use std::path::Path;
-
-use reflect_graph_paths::LocalOnlyFolders;
+use reflect_graph_paths::{LocalOnlyFolders, NoMaterialize};
 use reflect_index_schema::{INDEX_FILE, REFLECT_DIR};
 
 use crate::app_search::search_app;
-use crate::commands::output::{HitJson, SearchJson, print_json};
+use crate::commands::output::{HEADLESS, HitJson, SearchJson, SearchStatusJson, print_json};
 use crate::commands::warn;
 use crate::error::CliError;
 use crate::graph::Graph;
+use crate::headless;
 use crate::index::{IndexOpen, OpenIndex, detect_staleness, local_only_folders, open_read_only};
-use crate::note_file::{read_note, subject_display_title};
-use crate::search::{
-    SearchHit, any_term_index, build_fts_any_match, build_fts_match, is_sentence_like, search_index,
-};
-
-/// The privacy re-check: the index row said public, but the file's own
-/// frontmatter is the truth — a note flagged private after the last index run
-/// must not surface. Unreadable, missing, and iCloud-placeholder files fail
-/// closed: their current privacy state cannot be proven from disk, and a note
-/// inside a local-only folder never passes.
-fn still_public_on_disk(
-    root: &Path,
-    rel_path: &str,
-    local_only: Option<&reflect_graph_paths::LocalOnlyFolders>,
-) -> bool {
-    read_note(root, rel_path, local_only).is_ok()
-}
+use crate::note_file::subject_display_title;
+pub use crate::search::SearchMode;
+use crate::search::{Ranking, SearchHit, lexical_hits};
+use crate::search_privacy::{public_hits, unverified_folds};
 
 /// The graph's index, or why search can't run without it (exit 4).
 fn open_index(graph: &Graph) -> Result<OpenIndex, CliError> {
@@ -47,17 +29,21 @@ fn open_index(graph: &Graph) -> Result<OpenIndex, CliError> {
 /// The index's own ranking: every term must match, sentences topped up.
 /// Returns whether the index looks stale, the hits, and the graph's
 /// local-only folders.
-fn lexical_hits(
+fn lexical_search(
+    opened: &OpenIndex,
     graph: &Graph,
     query: &str,
     limit: usize,
+    headless: bool,
 ) -> Result<(bool, Vec<SearchHit>, Option<LocalOnlyFolders>), CliError> {
-    let opened = open_index(graph)?;
     if opened.index_too_new {
         warn("the index schema is newer than this CLI — update Reflect");
     }
 
     let local_only = local_only_folders(&opened.conn)?;
+    if headless {
+        headless::check_fts(&opened.conn)?;
+    }
     let staleness = detect_staleness(&opened.conn, &graph.root, local_only.as_ref())?;
     if staleness.is_stale() {
         warn(format!(
@@ -66,43 +52,14 @@ fn lexical_hits(
         ));
     }
 
-    let mut hits: Vec<SearchHit> = match build_fts_match(query, opened.cjk_column) {
-        Some(match_expr) => search_index(&opened.conn, &match_expr, query, limit)?,
-        None => Vec::new(),
-    };
-    // A sentence rarely has every word in one note: top it up with the notes
-    // sharing the most, and rarest, of its words, as the app's search does.
-    if hits.len() < limit
-        && is_sentence_like(query)
-        && let Some(any_match) = build_fts_any_match(query, opened.cjk_column)
-    {
-        let listed: HashSet<String> = hits.iter().map(|hit| hit.path.clone()).collect();
-        hits.extend(any_term_index(
-            &opened.conn,
-            &any_match,
-            limit - hits.len(),
-            &listed,
-        )?);
-    }
+    let hits = lexical_hits(
+        &opened.conn,
+        opened.cjk_column,
+        query,
+        limit,
+        Ranking::Public,
+    )?;
     Ok((staleness.is_stale(), hits, local_only))
-}
-
-/// How `search` ranks: by the index alone, or by asking the running app.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub enum SearchMode {
-    Lexical,
-    Semantic,
-    Hybrid,
-}
-
-impl SearchMode {
-    fn as_str(self) -> &'static str {
-        match self {
-            SearchMode::Lexical => "lexical",
-            SearchMode::Semantic => "semantic",
-            SearchMode::Hybrid => "hybrid",
-        }
-    }
 }
 
 pub fn run(
@@ -111,14 +68,33 @@ pub fn run(
     query: &str,
     limit: usize,
     mode: SearchMode,
+    headless: bool,
 ) -> Result<(), CliError> {
-    let (ran, stale, hits, local_only) = if mode == SearchMode::Lexical {
-        let (stale, hits, local_only) = lexical_hits(graph, query, limit)?;
-        ("lexical".to_string(), stale, hits, local_only)
+    let guard = NoMaterialize::engage();
+    if headless && guard.is_none() {
+        return Err(headless::Reason::LocalIoUnavailable.into());
+    }
+    let (ran, stale, hits, local_only, opened) = if mode == SearchMode::Lexical {
+        let opened = open_index(graph)?;
+        opened.conn.execute_batch("BEGIN")?;
+        let (stale, hits, local_only) = lexical_search(&opened, graph, query, limit, headless)?;
+        ("lexical".to_string(), stale, hits, local_only, opened)
+    } else if headless {
+        let index = headless::Index::open(graph)?;
+        let hits = index.retrieve(query, mode, limit)?;
+        if index.stale {
+            warn("the index may be stale — open the graph in Reflect to refresh");
+        }
+        (
+            mode.as_str().to_owned(),
+            index.stale,
+            hits,
+            index.local_only,
+            index.opened,
+        )
     } else {
-        // The app's index is live, so ours is read only for the local-only
-        // folders the privacy re-check below needs, on this path too.
-        let local_only = local_only_folders(&open_index(graph)?.conn)?;
+        let opened = open_index(graph)?;
+        let local_only = local_only_folders(&opened.conn)?;
         let answer = search_app(&graph.root, query, mode.as_str(), limit)?;
         let hits = answer
             .results
@@ -128,17 +104,18 @@ pub fn run(
                 title: hit.title,
                 snippet: hit.snippet,
                 score: hit.score,
+                withheld: false,
             })
             .collect();
-        (answer.mode, false, hits, local_only)
+        (answer.mode, false, hits, local_only, opened)
     };
-    let hits: Vec<SearchHit> = hits
-        .into_iter()
-        .filter(|hit| still_public_on_disk(&graph.root, &hit.path, local_only.as_ref()))
-        .collect();
+    let (hits, changed_folds) =
+        public_hits(&graph.root, &opened.conn, local_only.as_ref(), hits, limit)?;
+    let stale = stale || (headless && changed_folds);
 
     if json {
         return print_json(&SearchJson {
+            headless: headless.then_some(HEADLESS),
             query,
             mode: &ran,
             stale,
@@ -159,5 +136,47 @@ pub fn run(
             println!("    {}", hit.snippet.replace('\n', " "));
         }
     }
+    Ok(())
+}
+
+/// Run both retrieval legs, discarding the probe hits. A successful empty
+/// result is ready. Report file drift even when the model can't run.
+pub fn status(graph: &Graph, json: bool) -> Result<(), CliError> {
+    let guard = NoMaterialize::engage();
+    let index = guard
+        .as_ref()
+        .ok_or(headless::Reason::LocalIoUnavailable)
+        .and_then(|_| headless::Index::open(graph));
+    let (stale, reason) = match index {
+        Ok(index) => {
+            let probe = index.retrieve("reflect", SearchMode::Hybrid, 1);
+            match unverified_folds(
+                &index.opened.conn,
+                &graph.root,
+                index.local_only.as_ref(),
+                None,
+            ) {
+                Ok(withheld) => (index.stale || !withheld.is_empty(), probe.err()),
+                Err(_) => (index.stale, Some(headless::Reason::IndexUnavailable)),
+            }
+        }
+        Err(reason) => (false, Some(reason)),
+    };
+    let reason = reason.map(<&'static str>::from);
+    if json {
+        return print_json(&SearchStatusJson {
+            engine: HEADLESS,
+            ready: reason.is_none(),
+            stale,
+            model_id: reflect_embed::MODEL_ID,
+            dimensions: reflect_embed::DIMS,
+            reason,
+        });
+    }
+    println!(
+        "{}{}",
+        reason.unwrap_or("ready"),
+        if stale { " (stale)" } else { "" }
+    );
     Ok(())
 }

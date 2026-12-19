@@ -17,7 +17,7 @@ pub enum CliError {
     Private(String),
     /// `search` or `tasks` needs the index and it is missing or unusable (exit 4).
     NoIndex(String),
-    /// Semantic and hybrid `search` need the running app serving this graph,
+    /// A socket search needs the running app serving this graph,
     /// and it isn't reachable or couldn't answer (exit 5).
     AppUnavailable(String),
 }

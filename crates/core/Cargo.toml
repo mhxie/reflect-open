@@ -19,7 +19,7 @@ jiff = { workspace = true }
 log = { workspace = true, features = ["std"] }
 dirs = { workspace = true }
 keyring-core = { workspace = true }
-reflect-embed = { workspace = true }
+reflect-embed = { workspace = true, features = ["download"] }
 reflect-git = { workspace = true }
 reflect-graph-io = { workspace = true }
 reflect-index = { workspace = true, features = ["native"] }

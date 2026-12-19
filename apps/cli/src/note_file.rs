@@ -387,6 +387,53 @@ pub fn read_note_text(path: &Path) -> std::io::Result<String> {
     fs::read_to_string(path).map(normalize_line_endings_keeping_privacy)
 }
 
+/// Missing descriptions contribute nothing. An evicted or unreadable
+/// description cannot be treated as absent when validating a search hit.
+pub(crate) fn public_description(
+    root: &Path,
+    asset: &str,
+    local_only: Option<&LocalOnlyFolders>,
+) -> Result<Option<String>, CliError> {
+    if !reflect_graph_paths::is_attachment(asset) {
+        return Err(CliError::Private("invalid attachment reference".into()));
+    }
+    let description = format!("{asset}.reflect.md");
+    refuse_local_only(root, &description, local_only)?;
+    let path = checked_path(root, &description)?;
+    let content = match read_local_text(&path) {
+        Err(err)
+            if err.kind() == std::io::ErrorKind::NotFound
+                && !eviction_placeholder(&path).is_some_and(|stub| stub.exists()) =>
+        {
+            return Ok(None);
+        }
+        result => result?,
+    };
+    refuse_withheld(&description, backup_privacy(content.as_bytes()))?;
+    Ok(Some(split_frontmatter(&content).body.trim().to_owned()))
+}
+
+fn read_local_text(path: &Path) -> std::io::Result<String> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || reflect_graph_paths::is_dataless(&meta) {
+        return Err(std::io::Error::other("file unavailable locally"));
+    }
+    read_note_text(path)
+}
+
+pub(crate) fn public_search_note(
+    root: &Path,
+    rel_path: &str,
+    local_only: Option<&LocalOnlyFolders>,
+) -> Option<String> {
+    refuse_local_only(root, rel_path, local_only).ok()?;
+    let path = checked_note_path(root, rel_path).ok()?;
+    let content = read_local_text(&path).ok()?;
+    backup_privacy(content.as_bytes())
+        .is_public()
+        .then_some(content)
+}
+
 /// Read a note and enforce the privacy contract: a `private: true` note, or
 /// one whose frontmatter can't be read, is refused (exit 3), based on the
 /// file's own frontmatter — never an index row — and so is a note inside a
@@ -442,6 +489,10 @@ pub(crate) fn checked_note_path(root: &Path, rel_path: &str) -> Result<PathBuf, 
             "unsafe or ineligible note path: {rel_path}"
         )));
     }
+    checked_path(root, rel_path)
+}
+
+fn checked_path(root: &Path, rel_path: &str) -> Result<PathBuf, CliError> {
     let mut absolute = root.to_path_buf();
     for component in Path::new(rel_path).components() {
         absolute.push(component.as_os_str());

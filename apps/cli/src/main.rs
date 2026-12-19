@@ -10,7 +10,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use reflect_cli::commands::search::SearchMode;
 use reflect_cli::error::CliError;
 use reflect_cli::{commands, graph};
-use reflect_index_schema::MAX_SEARCH_RESULTS;
+use reflect_index_schema::{MAX_QUERY_CHARS, MAX_SEARCH_RESULTS};
 
 /// Read and discover notes in a Reflect graph.
 ///
@@ -42,17 +42,22 @@ enum Command {
         #[arg(long)]
         path: bool,
     },
-    /// Full-text search over the graph's search index
+    /// Search the graph by words, meaning, or both
     Search {
-        /// Search terms (matched literally, ranked by relevance)
+        /// Search terms
         query: String,
         /// Maximum number of results (at most 100 for semantic and hybrid)
         #[arg(long, default_value_t = 20, value_parser = parse_limit)]
         limit: usize,
-        /// lexical reads the index; semantic and hybrid ask the running Reflect app
+        /// Use only the local index and cached model, without contacting the app
+        #[arg(long)]
+        headless: bool,
+        /// Semantic and hybrid ask the running Reflect app unless --headless is set
         #[arg(long, value_enum, default_value_t = SearchMode::Lexical)]
         mode: SearchMode,
     },
+    /// Check whether headless hybrid search works on this graph
+    SearchStatus,
     /// Print a note, resolved by date, path, title, or alias
     Show {
         /// A YYYY-MM-DD date, graph-relative path, note title, or alias
@@ -101,6 +106,22 @@ fn parse_limit(value: &str) -> Result<usize, String> {
 /// refuse a larger `--limit` up front (a usage error, exit 2) rather than
 /// failing at the app. Lexical search reads the index and has no such bound.
 fn check_usage(cli: &Cli) {
+    if let Command::Search {
+        headless: true,
+        query,
+        mode,
+        ..
+    } = &cli.command
+        && *mode != SearchMode::Lexical
+        && (query.trim().is_empty() || query.chars().count() > MAX_QUERY_CHARS)
+    {
+        Cli::command()
+            .error(
+                ErrorKind::ValueValidation,
+                format!("the query must be 1 to {MAX_QUERY_CHARS} characters"),
+            )
+            .exit();
+    }
     if let Command::Search { limit, mode, .. } = &cli.command
         && *mode != SearchMode::Lexical
         && *limit > MAX_SEARCH_RESULTS
@@ -120,9 +141,13 @@ fn run(cli: &Cli) -> Result<(), CliError> {
     let graph = graph::resolve(cli.graph.as_deref())?;
     match &cli.command {
         Command::Today { path } => commands::today::run(&graph, cli.json, *path),
-        Command::Search { query, limit, mode } => {
-            commands::search::run(&graph, cli.json, query, *limit, *mode)
-        }
+        Command::Search {
+            query,
+            limit,
+            mode,
+            headless,
+        } => commands::search::run(&graph, cli.json, query, *limit, *mode, *headless),
+        Command::SearchStatus => commands::search::status(&graph, cli.json),
         Command::Show { note } => commands::show::run(&graph, cli.json, note),
         Command::Tasks { done, all, note } => {
             let checked = if *all { None } else { Some(*done) };
@@ -137,6 +162,16 @@ fn run(cli: &Cli) -> Result<(), CliError> {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     check_usage(&cli);
+    // ggml enumerates Metal devices during backend registration, before it
+    // sees the model's CPU-only parameters. A sandbox may forbid even that.
+    #[cfg(target_os = "macos")]
+    if matches!(
+        cli.command,
+        Command::SearchStatus | Command::Search { headless: true, .. }
+    ) {
+        // SAFETY: no other thread runs yet.
+        unsafe { std::env::set_var("GGML_METAL_DEVICES", "0") };
+    }
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

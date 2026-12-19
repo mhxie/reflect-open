@@ -3,8 +3,8 @@
 //! The desktop app (writer) and the `reflect` CLI (read-only) both depend on
 //! this crate, so the schema can never skew between them. Everything that
 //! creates or migrates the schema sits behind the `vec` feature — the vec0
-//! virtual tables (Plan 09) require the sqlite-vec extension. Read-only
-//! consumers build with `default-features = false` and get just the constants.
+//! virtual tables (Plan 09) require the sqlite-vec extension. Consumers that
+//! only need constants can build with `default-features = false`.
 //!
 //! SQLite's `user_version` pragma holds the number of applied migrations.
 //! Append a new `include_str!(...)` to `MIGRATIONS` (never edit a shipped one)
@@ -28,9 +28,9 @@ pub const INDEX_FILE: &str = "index.sqlite";
 /// semantic|hybrid` on, inside [`REFLECT_DIR`].
 pub const SEARCH_SOCKET_FILE: &str = "search.sock";
 
-/// The most results one search may ask for: the app's socket refuses more,
-/// and the CLI holds every mode to it so `--limit` means the same in each.
+/// Shared limits for the desktop responder and headless vector searches.
 pub const MAX_SEARCH_RESULTS: usize = 100;
+pub const MAX_QUERY_CHARS: usize = 4096;
 
 /// `sockaddr_un.sun_path` holds 104 bytes on macOS (108 on Linux), one of
 /// them the terminating NUL.

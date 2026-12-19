@@ -11,6 +11,10 @@ impl Model {
         Err(unsupported())
     }
 
+    pub fn load_cpu(_path: &Path) -> Result<Self, String> {
+        Err(unsupported())
+    }
+
     pub fn embed_query(&mut self, _text: &str) -> Result<Vec<f32>, String> {
         Err(unsupported())
     }

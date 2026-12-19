@@ -57,10 +57,35 @@ pub struct OpenJson<'a> {
     pub launched: bool,
 }
 
+#[derive(Serialize)]
+pub struct HeadlessEngine {
+    pub v: u8,
+    pub engine: &'static str,
+}
+
+pub const HEADLESS: HeadlessEngine = HeadlessEngine {
+    v: 1,
+    engine: "headless",
+};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchStatusJson {
+    #[serde(flatten)]
+    pub engine: HeadlessEngine,
+    pub ready: bool,
+    pub stale: bool,
+    pub model_id: &'static str,
+    pub dimensions: usize,
+    pub reason: Option<&'static str>,
+}
+
 /// `search`: the ranked hits plus the staleness signal.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchJson<'a> {
+    #[serde(flatten)]
+    pub headless: Option<HeadlessEngine>,
     pub query: &'a str,
     /// The mode that ran: `lexical`, or what the app answered with (it falls
     /// back to `lexical` while its semantic search is off or loading).
@@ -76,7 +101,7 @@ pub struct HitJson {
     pub path: String,
     pub title: String,
     pub snippet: String,
-    /// bm25 rank (more negative = better match); `0` for title-only substring hits.
+    /// Lexical rank, cosine similarity, or reciprocal rank fusion score.
     pub score: f64,
 }
 

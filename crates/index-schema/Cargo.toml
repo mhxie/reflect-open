@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 # The vec0 virtual tables (Plan 09 embeddings) need the sqlite-vec extension,
 # so everything that creates or migrates the schema is gated behind `vec`.
-# Read-only consumers (the CLI runtime) disable it and use only the constants.
+# The CLI needs vec0 for read-only KNN queries too.
 default = ["vec"]
 vec = ["dep:sqlite-vec", "dep:sqlite-wasm-vec"]
 

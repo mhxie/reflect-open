@@ -41,7 +41,7 @@ publish = false
 # Workspace crates
 reflect-frontmatter = { path = "crates/frontmatter" }
 reflect-core = { path = "crates/core" }
-reflect-embed = { path = "crates/embed" }
+reflect-embed = { path = "crates/embed", default-features = false }
 reflect-graph-io = { path = "crates/graph-io" }
 reflect-graph-paths = { path = "crates/graph-paths" }
 reflect-git = { path = "crates/git" }

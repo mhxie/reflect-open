@@ -7,11 +7,16 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# A standalone CLI build has no model downloader or HTTP client.
+default = ["download"]
+download = ["dep:reqwest", "dep:tokio", "reflect-utils/http"]
+
 [dependencies]
-reqwest = { workspace = true }
-reflect-utils = { workspace = true, features = ["http"] }
+reqwest = { workspace = true, optional = true }
+reflect-utils = { workspace = true }
 sha2 = { workspace = true }
-tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
+tokio = { workspace = true, optional = true, features = ["fs", "io-util", "rt"] }
 tracing = { workspace = true }
 
 # Intel macOS and Android use the stand-in in `unsupported.rs`. ggml builds

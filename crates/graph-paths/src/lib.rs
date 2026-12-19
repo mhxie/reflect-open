@@ -13,6 +13,7 @@ use std::path::{Component, Path, PathBuf};
 mod external;
 mod graph_settings;
 mod local_only;
+mod materialization;
 mod trust_report;
 mod walk;
 
@@ -21,6 +22,7 @@ pub use graph_settings::{
     EXTERNAL_STORAGE_SETTINGS_KEY, LOCAL_ONLY_SETTINGS_KEY, graph_settings_key, same_folder,
 };
 pub use local_only::{LocalOnlyFolders, LocalOnlyLink, folder_name_problem};
+pub use materialization::NoMaterialize;
 pub use trust_report::{
     DEFAULT_WIKI_TRUST_REPORT_PATH, WIKI_TRUST_REPORT_PATH_KEY, is_wiki_trust_report_path,
     normalize_wiki_trust_report_path,

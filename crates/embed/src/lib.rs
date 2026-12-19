@@ -2,9 +2,13 @@
 //! into app data and never bundled, run in-process with llama.cpp. See
 //! `docs/decisions/0006-llama-cpp-embeddings.md`.
 
+#[cfg(feature = "download")]
 mod download;
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 #[cfg(not(any(
     target_os = "android",
@@ -41,6 +45,7 @@ pub use unsupported::Model;
 )]
 struct ModelSpec {
     id: &'static str,
+    #[cfg(feature = "download")]
     repo: &'static str,
     revision: &'static str,
     file: &'static str,
@@ -60,6 +65,7 @@ struct ModelSpec {
 /// Google's results and in ours. See `docs/decisions/0006-llama-cpp-embeddings.md`.
 const MODEL: ModelSpec = ModelSpec {
     id: "embeddinggemma-300m-q8_0-d256",
+    #[cfg(feature = "download")]
     repo: "ggml-org/embeddinggemma-300M-GGUF",
     revision: "0f741b5a6585bd53aeb15cd1372c56f2a0f65e12",
     file: "embeddinggemma-300M-Q8_0.gguf",
@@ -104,6 +110,7 @@ fn cpu_supported() -> bool {
 }
 
 /// The model's URL; `HF_ENDPOINT` points it at a mirror.
+#[cfg(feature = "download")]
 fn model_url() -> String {
     let endpoint =
         std::env::var("HF_ENDPOINT").unwrap_or_else(|_| "https://huggingface.co".to_string());
@@ -118,12 +125,36 @@ fn model_url() -> String {
 
 /// The model file in `models_dir`. The revision in the name keeps a new model
 /// spec from reusing an old file.
-fn model_path(models_dir: &Path) -> PathBuf {
+pub fn model_path(models_dir: &Path) -> PathBuf {
     models_dir.join(format!("{}-{}", &MODEL.revision[..12], MODEL.file))
+}
+
+/// Check a local file against the same revision as the desktop downloader.
+/// An explicit path must not allow another model of the same width.
+pub fn verify_model(path: &Path) -> Result<bool, String> {
+    Ok(sha256_file(path)? == MODEL.sha256)
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file =
+        std::fs::File::open(path).map_err(|err| format!("opening {}: {err}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 1 << 20];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|err| format!("reading {}: {err}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(reflect_utils::hex(&hasher.finalize()))
 }
 
 /// Whether `models_dir` holds the whole model. A file of another size is
 /// damaged.
+#[cfg(feature = "download")]
 pub async fn model_downloaded(models_dir: &Path) -> bool {
     tokio::fs::metadata(model_path(models_dir))
         .await
@@ -132,6 +163,7 @@ pub async fn model_downloaded(models_dir: &Path) -> bool {
 
 /// The model file in `models_dir`, downloaded first unless it is there.
 /// `progress` gets the bytes on disk during a download.
+#[cfg(feature = "download")]
 pub async fn download_model(
     models_dir: &Path,
     progress: impl FnMut(u64),
@@ -157,6 +189,7 @@ pub async fn download_model(
 /// Delete everything in `models_dir` except `keep`: the caches of the replaced
 /// ONNX runtime and the files of older model specs. The directory belongs to
 /// the embedding runtime. Failures only cost disk space.
+#[cfg(feature = "download")]
 pub fn remove_other_models(models_dir: &Path, keep: &Path) {
     let Ok(entries) = std::fs::read_dir(models_dir) else {
         return;

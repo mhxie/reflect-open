@@ -26,6 +26,12 @@ const MENUS_BODY =
 export const WHATS_NEW: Readonly<Record<string, readonly WhatsNewItem[]>> = {
   '0.23.0': [
     {
+      id: 'headless-search',
+      title: 'Offline semantic search in the CLI',
+      body: 'Run reflect search --headless --mode hybrid "your query" to search by keyword and meaning while the app is closed.',
+      platforms: ['darwin', 'windows', 'linux'],
+    },
+    {
       id: 'gpt-6-3-astra',
       title: 'New AI models',
       body: 'You can now choose GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, and Gemini 4 Neon.',
