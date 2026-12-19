@@ -2,11 +2,10 @@
 //! with an HTTP `Range` request, and checks the SHA-256 before the file gets
 //! its final name.
 
-use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
-use sha2::{Digest, Sha256};
+use crate::sha256_file;
 use tokio::io::AsyncWriteExt;
 
 /// One file to fetch, pinned by size and hash.
@@ -102,23 +101,6 @@ pub(super) async fn fetch(
     tokio::fs::rename(&part, dest)
         .await
         .map_err(|err| format!("renaming {}: {err}", part.display()))
-}
-
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file =
-        std::fs::File::open(path).map_err(|err| format!("opening {}: {err}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 1 << 20];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|err| format!("reading {}: {err}", path.display()))?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(reflect_utils::hex(&hasher.finalize()))
 }
 
 #[cfg(test)]

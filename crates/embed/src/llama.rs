@@ -1,4 +1,4 @@
-//! llama.cpp in-process. The weights load once per process; each [`Model`]
+//! llama.cpp in-process. The weights load once per backend; each [`Model`]
 //! is one context over them.
 
 use std::ffi::{CStr, c_char, c_void};
@@ -61,27 +61,52 @@ fn backend() -> Result<&'static LlamaBackend, String> {
 
 /// The model weights, loaded once and kept for the process, so the context can
 /// borrow them for `'static` and a retry after a failed context reuses them.
-fn load_weights(backend: &LlamaBackend, path: &Path) -> Result<&'static LlamaModel, String> {
+fn load_weights(
+    backend: &LlamaBackend,
+    path: &Path,
+    cpu_only: bool,
+) -> Result<&'static LlamaModel, String> {
     static WEIGHTS: OnceLock<LlamaModel> = OnceLock::new();
-    if let Some(weights) = WEIGHTS.get() {
+    static CPU_WEIGHTS: OnceLock<LlamaModel> = OnceLock::new();
+    let cache = if cpu_only { &CPU_WEIGHTS } else { &WEIGHTS };
+    if let Some(weights) = cache.get() {
         return Ok(weights);
     }
-    // The default offloads every layer to the GPU backend, which only the
-    // Apple Silicon build has (Metal). Other builds run on the CPU.
-    let weights = LlamaModel::load_from_file(backend, path, &LlamaModelParams::default())
-        .map_err(|err| err.to_string())?;
-    Ok(WEIGHTS.get_or_init(|| weights))
+    let mut params = LlamaModelParams::default();
+    if cpu_only {
+        // Zero GPU layers alone still lets llama.cpp initialize GPU buffers.
+        params = params
+            .with_n_gpu_layers(0)
+            .with_devices(&[])
+            .map_err(|err| err.to_string())?;
+    }
+    let weights =
+        LlamaModel::load_from_file(backend, path, &params).map_err(|err| err.to_string())?;
+    Ok(cache.get_or_init(|| weights))
 }
 
 impl Model {
     pub fn load(path: &Path) -> Result<Self, String> {
+        Self::load_with_backend(path, false)
+    }
+
+    /// The same model and prompts on hosts without GPU access.
+    pub fn load_cpu(path: &Path) -> Result<Self, String> {
+        Self::load_with_backend(path, true)
+    }
+
+    fn load_with_backend(path: &Path, cpu_only: bool) -> Result<Self, String> {
         let backend = backend()?;
-        let model = load_weights(backend, path)?;
+        let model = load_weights(backend, path, cpu_only)?;
         let max_tokens = MODEL.max_tokens;
+        let mut params = LlamaContextParams::default();
+        if cpu_only {
+            params = params.with_offload_kqv(false).with_op_offload(false);
+        }
         let context = model
             .new_context(
                 backend,
-                LlamaContextParams::default()
+                params
                     .with_embeddings(true)
                     .with_pooling_type(LlamaPoolingType::Mean)
                     .with_n_ctx(NonZeroU32::new(max_tokens))

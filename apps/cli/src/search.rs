@@ -20,6 +20,24 @@ use rusqlite::{Connection, params_from_iter};
 use crate::error::CliError;
 use reflect_index::text::keys::{contains_unsegmented_script, fold_key};
 
+/// The retrieval legs to run, independently of the engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum SearchMode {
+    Lexical,
+    Semantic,
+    Hybrid,
+}
+
+impl SearchMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            SearchMode::Lexical => "lexical",
+            SearchMode::Semantic => "semantic",
+            SearchMode::Hybrid => "hybrid",
+        }
+    }
+}
+
 const HIGHLIGHT_START: char = '\u{1}';
 const HIGHLIGHT_END: char = '\u{2}';
 
@@ -215,10 +233,66 @@ fn cjk_snippet_sql(param: &str) -> String {
 pub struct SearchHit {
     pub path: String,
     pub title: String,
-    /// FTS5 `snippet()` over the indexed plain-text body.
+    /// A private or device-only hit contributes to desktop ranking but can
+    /// never cross the CLI output boundary, even if the other leg is public.
+    pub withheld: bool,
+    /// FTS5 body snippet or the winning semantic chunk.
     pub snippet: String,
-    /// Title-boosted bm25 score (more negative = better); `0` for title-recall hits.
+    /// Lexical rank, cosine similarity or fused score.
     pub score: f64,
+}
+
+/// The existing CLI filters before ranking. Desktop hybrid search ranks
+/// both lists first and carries privacy through fusion.
+#[derive(Clone, Copy)]
+pub(crate) enum Ranking {
+    Public,
+    Fusion,
+}
+
+impl Ranking {
+    fn snippet_tokens(self) -> u8 {
+        match self {
+            Self::Public => 12,
+            Self::Fusion => 10, // search-service.ts and retrieval-service.ts
+        }
+    }
+
+    fn filter(self, public: &str) -> &str {
+        match self {
+            Self::Public => public,
+            Self::Fusion => "1",
+        }
+    }
+}
+
+pub(crate) fn lexical_hits(
+    conn: &Connection,
+    cjk_column: bool,
+    query: &str,
+    limit: usize,
+    ranking: Ranking,
+) -> Result<Vec<SearchHit>, CliError> {
+    let mut hits: Vec<SearchHit> = match build_fts_match(query, cjk_column) {
+        Some(match_expr) => search_index(conn, &match_expr, query, limit, ranking)?,
+        None => Vec::new(),
+    };
+    // A sentence rarely has every word in one note: top it up with the notes
+    // sharing the most, and rarest, of its words, as the app's search does.
+    if hits.len() < limit
+        && is_sentence_like(query)
+        && let Some(any_match) = build_fts_any_match(query, cjk_column)
+    {
+        let listed: HashSet<String> = hits.iter().map(|hit| hit.path.clone()).collect();
+        hits.extend(any_term_index(
+            conn,
+            &any_match,
+            limit - hits.len(),
+            &listed,
+            ranking,
+        )?);
+    }
+    Ok(hits)
 }
 
 /// The `instr` needles for title recall, one per folded query term — the twin
@@ -241,11 +315,23 @@ fn title_recall_needles(title_key: &str) -> Vec<String> {
         .collect()
 }
 
+/// Keep SQL expression depth logarithmic even for thousands of short terms.
+/// A flat AND chain exceeds SQLite's default depth of 1000.
+fn title_predicate(first: usize, count: usize) -> String {
+    if count == 1 {
+        return format!("instr(' ' || notes.title_key, ?{first}) > 0");
+    }
+    let half = count / 2;
+    let left = title_predicate(first, half);
+    let right = title_predicate(first + half, count - half);
+    format!("({left} AND {right})")
+}
+
 /// The palette search's bm25 column weights (`filtered-search.ts`): path
 /// unranked, title boosted 10× over body and CJK pairs. Must stay in lockstep.
 const RANK_EXPR: &str = "bm25(search_fts, 0, 10.0, 1.0, 1.0)";
 
-/// Ranked, private-excluded search mirroring the desktop palette ordering
+/// Ranked lexical search mirroring the desktop palette ordering
 /// (`filtered-search.ts`): exact, prefix, and all-terms title matches first,
 /// then title-boosted bm25, pinned and recency tiebreakers, then `path`. A
 /// materialized CTE runs MATCH once because SQLite rejects it beneath a plain
@@ -258,23 +344,19 @@ const RANK_EXPR: &str = "bm25(search_fts, 0, 10.0, 1.0, 1.0)";
 /// graph. A CJK run matched through the `cjk` column gets a marked body
 /// fragment ([`cjk_snippet_sql`]). The caller re-checks each hit's file
 /// frontmatter (the index row may lag a just-flagged note).
-pub fn search_index(
+fn search_index(
     conn: &Connection,
     match_expr: &str,
     query: &str,
     limit: usize,
+    ranking: Ranking,
 ) -> Result<Vec<SearchHit>, CliError> {
     let title_key = fold_key(query);
     let needles = title_recall_needles(&title_key);
     if needles.is_empty() {
         return Ok(Vec::new());
     }
-    let title_term_predicate = needles
-        .iter()
-        .enumerate()
-        .map(|(index, _)| format!("instr(' ' || notes.title_key, ?{}) > 0", index + 3))
-        .collect::<Vec<String>>()
-        .join(" AND ");
+    let title_term_predicate = title_predicate(3, needles.len());
     let limit_parameter = needles.len() + 3;
     let snippet_needle = cjk_snippet_needle(query);
     let cjk_snippet = if snippet_needle.is_empty() {
@@ -282,7 +364,9 @@ pub fn search_index(
     } else {
         cjk_snippet_sql(&format!("?{}", limit_parameter + 1))
     };
-    let public_predicate = public_note_predicate(conn)?;
+    let public = public_note_predicate(conn)?;
+    let filter = ranking.filter(public);
+    let tokens = ranking.snippet_tokens();
     // `body_rank` is non-zero exactly when the body holds a match: the case
     // where `snippet()` over the body would carry a highlight.
     let mut statement = conn.prepare(&format!(
@@ -292,7 +376,7 @@ pub fn search_index(
            WHERE search_fts MATCH ?1
          ),
          ranked AS MATERIALIZED (
-           SELECT notes.path, notes.title, notes.is_pinned, notes.mtime,
+           SELECT notes.path, notes.title, notes.is_pinned, notes.mtime, NOT ({public}) AS withheld,
                   CASE
                     WHEN notes.title_key = ?2 THEN 0
                     WHEN instr(notes.title_key, ?2) = 1 THEN 1
@@ -307,19 +391,19 @@ pub fn search_index(
            FROM notes
            LEFT JOIN lexical ON lexical.path = notes.path
            WHERE (lexical.path IS NOT NULL OR ({title_term_predicate}))
-             AND {public_predicate} AND notes.kind != 'template'
+             AND {filter} AND notes.kind != 'template'
            ORDER BY title_rank, effective_rank, notes.is_pinned DESC, notes.mtime DESC,
                     notes.path ASC
            LIMIT ?{limit_parameter}
          ),
          display AS MATERIALIZED (
-           SELECT path, snippet(search_fts, 2, char(1), char(2), '…', 12) AS snippet,
+           SELECT path, snippet(search_fts, 2, char(1), char(2), '…', {tokens}) AS snippet,
                   {cjk_snippet} AS cjk_snippet
            FROM search_fts
            WHERE search_fts MATCH ?1 AND path IN (SELECT path FROM ranked)
          )
          SELECT ranked.path, ranked.title, coalesce(display.snippet, ''), ranked.effective_rank,
-                display.cjk_snippet
+                display.cjk_snippet, ranked.withheld
          FROM ranked
          LEFT JOIN display ON display.path = ranked.path
          ORDER BY ranked.title_rank, ranked.effective_rank, ranked.is_pinned DESC,
@@ -347,6 +431,7 @@ pub fn search_index(
             path: row.get(0)?,
             title: row.get(1)?,
             snippet,
+            withheld: row.get(5)?,
             score: row.get(3)?,
         })
     })?;
@@ -454,20 +539,23 @@ pub fn build_fts_any_match(query: &str, cjk_column: bool) -> Option<String> {
 }
 
 /// The notes matching an any-term expression, best bm25 first, skipping
-/// `exclude` (the every-term hits already listed) and private notes.
-pub fn any_term_index(
+/// `exclude` (the every-term hits already listed).
+fn any_term_index(
     conn: &Connection,
     match_expr: &str,
     limit: usize,
     exclude: &HashSet<String>,
+    ranking: Ranking,
 ) -> Result<Vec<SearchHit>, CliError> {
-    let public_predicate = public_note_predicate(conn)?;
+    let public = public_note_predicate(conn)?;
+    let filter = ranking.filter(public);
+    let tokens = ranking.snippet_tokens();
     let mut statement = conn.prepare(&format!(
         "SELECT search_fts.path, notes.title,
-                snippet(search_fts, 2, char(1), char(2), '…', 12), {RANK_EXPR}
+                snippet(search_fts, 2, char(1), char(2), '…', {tokens}), {RANK_EXPR}, NOT ({public})
          FROM search_fts
          JOIN notes ON notes.path = search_fts.path
-         WHERE search_fts MATCH ?1 AND {public_predicate} AND notes.kind != 'template'
+         WHERE search_fts MATCH ?1 AND {filter} AND notes.kind != 'template'
          ORDER BY {RANK_EXPR}
          LIMIT ?2",
     ))?;
@@ -481,6 +569,7 @@ pub fn any_term_index(
             Ok(SearchHit {
                 path: row.get(0)?,
                 title: row.get(1)?,
+                withheld: row.get(4)?,
                 snippet: marked_snippet.replace([HIGHLIGHT_START, HIGHLIGHT_END], ""),
                 score: row.get(3)?,
             })

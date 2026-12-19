@@ -16,6 +16,8 @@ use reflect_cli::paths::{daily_path, today_date};
 use reflect_index::text::keys::fold_key;
 use reflect_index_schema::cjk::cjk_column_text;
 
+mod headless;
+
 /// `note_claims.tier` values (the desktop's `claim_tier`): lower wins.
 const TIER_DAILY_DATE: i64 = 1;
 const TIER_TITLE: i64 = 2;

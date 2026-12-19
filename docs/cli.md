@@ -1,14 +1,14 @@
 # The `reflect` CLI
 
-A small, self-contained read/discovery CLI over a Reflect graph (Plan 14). It
-reads the graph's markdown files directly and opens `.reflect/index.sqlite`
-strictly read-only, so no running desktop app is required except for semantic
-and hybrid `search`, which ask it. It never writes: markdown edits are the
-write path, and the desktop app refreshes the index.
+The CLI reads a Reflect graph's Markdown files and opens
+`.reflect/index.sqlite` read-only. The desktop app maintains the index.
+Use `search --headless` for offline semantic or hybrid search while the app
+is closed.
 
 ```
 reflect today              # print today's daily note
 reflect search <query>     # ranked full-text search over the index
+reflect search-status      # check headless hybrid search readiness
 reflect show <note>        # print a note by date, path, title, or alias
 reflect path <note>        # resolve a note to its absolute path
 reflect open <note>        # open a note in the app (reflect:// deep link)
@@ -96,29 +96,138 @@ its entry for this graph is malformed, they refuse every note with exit `3`.
 
 ### Semantic and hybrid search
 
-```text
-reflect search <query> [--limit N] [--mode lexical|semantic|hybrid] [--json]
+```sh
+reflect search [--headless] [--mode lexical|semantic|hybrid] [--limit N] [--json] -- "$QUERY"
 ```
 
-`--mode` defaults to `lexical`, everything above. `semantic` and `hybrid` rank
-by meaning as well, which needs the embedding model the Reflect app runs: the
-CLI asks the app serving this graph over a Unix socket in `.reflect/`
-(`search.sock`, owner-only), and the app answers with the same retrieval ⌘K
-and its AI tools use. The CLI never loads a model or reads the vector table,
-and still re-checks every returned path against the file's own frontmatter.
-When the app isn't open on this graph, or can't answer, the exit code is `5`,
-so a script can fall back to `lexical`. While the app's semantic search is
-off or its model is loading, it answers lexically and `"mode"` says so;
-`"stale"` is always `false` here, since the app's index is live. A graph
-whose path makes the socket longer than 103 bytes can't be searched this way.
+The default mode is `lexical`. It runs locally with or without `--headless`.
+Its JSON scores are title-boosted bm25 ranks (lower is better), with zero
+for title recall alone. An empty snippet means there was no body match.
 
-JSON search results include `query`, the effective `mode`, `stale`, and a
-`results` array of `{ path, title, snippet, score }`. A result without a body
-match has an empty snippet; title-prefix recall scores `0`, and
-tokenizer-normalized title matches retain their bm25 score. The app transport
-failure above is exit `5`; other exit codes stay `0` (success), `1` (runtime
-error), `2` (usage error), `3` (not found or private), and `4` (missing or
-unusable search index).
+Without `--headless`, `semantic` and `hybrid` keep using the app's owner-only
+`.reflect/search.sock`. The app uses the same retrieval as ⌘K. While semantic
+search is off or loading, the app answers lexically and reports `"mode": "lexical"`.
+The app reports `"stale": false`. An unavailable app or a socket path longer
+than 103 bytes gives exit `5`. The CLI still checks every path on disk.
+
+#### Headless search
+
+Enable semantic search in Reflect once, let it download the model and finish
+embedding the graph, then close the app if desired. Run these commands as a
+user with read access to the graph and cached model.
+
+```sh
+reflect --graph "$GRAPH" search-status --json
+reflect --graph "$GRAPH" search --headless --mode hybrid --limit 10 --json -- "$QUERY"
+```
+
+```json
+{
+  "v": 1,
+  "engine": "headless",
+  "query": "光影",
+  "mode": "hybrid",
+  "stale": false,
+  "results": [
+    { "path": "notes/light.md", "title": "光影", "snippet": "树下的光影", "score": 0.03278688524590164 }
+  ]
+}
+```
+
+All three headless modes add `v` and `engine` to the usual JSON. A successful
+response always reports the requested mode. An empty `results` array means
+the search ran and found no visible matches. A missing dependency or failed
+retrieval leg gives a nonzero exit, empty stdout and a diagnostic on stderr.
+Callers can explicitly request `lexical` even when semantic search is unavailable.
+
+- **Semantic** embeds the query on CPU with the same llama.cpp runtime,
+  prompts and normalized 256 dimensions as the desktop. It asks sqlite-vec
+  for the nearest 100 chunks, requires matching model, Markdown and attachment
+  text hashes, drops cosine distances above 0.6 and keeps the nearest chunk
+  per note. The snippet is the chunk text and the score is cosine similarity.
+- **Hybrid** adds the FTS5 ranking on the same read snapshot. Each list
+  contributes `1 / (60 + rank)` per path, with ranks starting at one.
+  Higher scores win, with ties in first-seen order, lexical first. A
+  semantic snippet fills a missing lexical snippet.
+- Both modes accept nonblank queries of at most 4096 characters and limits
+  from 1 to 100. As in the desktop CLI responder, they rank twice the
+  requested limit before privacy filtering. Private notes, private chunks,
+  device-only content, local-only folders and files that fail the on-disk
+  privacy check never appear. Pages can be short.
+
+Before printing a result, search checks the note on disk and applies folder
+restrictions from both the ranking snapshot and a fresh read. An unreadable
+policy or another policy change during verification stops output. When
+attachment descriptions contributed to the index, the CLI verifies the
+parent note, current description privacy and combined text hash. An
+ambiguous bare filename, an evicted description or a changed source can
+withhold the whole result until the sources can be verified.
+
+No socket, network, GPU, app process or background service is required.
+The CLI opens the existing index read-only. SQLite may need access to its
+WAL and shared-memory files. The CLI never migrates or repairs the index,
+edits notes, downloads weights or changes the desktop setting. Each
+semantic or hybrid invocation loads its own model context. It first checks
+the pinned size and SHA-256. To locate the GGUF, it checks the OS data
+directory (`~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or
+`~/.local/share` on Linux, roaming app data on Windows) under
+`<bundle-id>/models/` for the revision used by `crates/embed`. It uses the
+first file found in stable, beta, local, dev order (`app.reflect.desktop`
+and its `.beta`, `.local`, `.dev` variants). Set `REFLECT_EMBED_MODEL` to the
+absolute path of that same GGUF to select an exact file. An invalid override
+fails the command. Lexical search skips the model and vector table.
+On macOS, headless commands disable file-provider downloads on the reading
+thread. Keep the index and GGUF on disk. An evicted GGUF is unavailable.
+
+#### Readiness
+
+```json
+{
+  "v": 1,
+  "engine": "headless",
+  "ready": true,
+  "stale": false,
+  "modelId": "embeddinggemma-300m-q8_0-d256",
+  "dimensions": 256,
+  "reason": null
+}
+```
+
+`search-status` reports the expected model and width and, when prerequisites
+are present, executes a real hybrid probe and discards the hits. This costs
+roughly one query. After graph resolution it exits `0` even when
+`ready` is false. Check `ready` and `reason`. A successful probe with no hits
+is ready. A graph with no usable vectors needs embedding first. An empty
+FTS table in a nonempty index prevents headless lexical and hybrid search.
+Semantic search can still run.
+
+`stale` is independent of readiness. It reports detected file drift and, for
+vector searches, lag between public notes, chunks and their vector rows.
+Search checks attachment text on candidate results. The status probe checks
+all public notes with indexed attachment text for drift. A partial backfill
+with current vectors can be ready and stale at once. The file
+check skips local-only folders and hashes files whose modification time
+changed. An edit preserving the timestamp can go undetected. When an index
+cannot be inspected, `stale: false` means no drift could be established.
+Open the graph in Reflect to refresh a stale index.
+
+| `reason` when unavailable | What to check |
+| --- | --- |
+| `index_missing`, `index_unavailable`, `index_incompatible` | Graph index, read permissions and schema version (EmbeddingGemma starts at migration 0031) |
+| `privacy_unknown` | Unreadable local-only folder record |
+| `local_io_unavailable` | macOS could not disable on-demand file downloads |
+| `fts_unavailable`, `vector_index_unavailable` | FTS5 or sqlite-vec tables, chunk rows and vector links |
+| `dimension_mismatch`, `metric_mismatch` | Vector width and cosine metric |
+| `embeddings_missing`, `model_mismatch`, `embeddings_stale` | Missing chunks, another embedding model, or no current note and asset snapshot |
+| `model_missing`, `model_invalid` | Local GGUF location, permissions, size or checksum |
+| `runtime_unsupported`, `model_load_failed`, `inference_failed` | Platform, CPU capabilities and available memory |
+
+Search exits `0` on success, `1` for graph or model runtime errors, `2` for
+usage errors, `3` for a privacy refusal and `4` for a missing or unusable
+index. Exit `5` is specific to the desktop socket.
+
+[Local-only path discovery](cli-local-only-search.md) is a separate design
+proposal. No current CLI option authorizes returning those paths.
 
 ### `reflect trust-report [--json]`
 
@@ -149,6 +258,31 @@ installs without overwriting a hand-edited one
 (`apps/tauri/src/skill.rs`).
 
 ## Development notes
+
+Standalone CLI builds compile [llama.cpp](decisions/0006-llama-cpp-embeddings.md)
+on supported targets and require CMake and Clang. The downloader is disabled
+in the standalone CLI dependency graph. Run `cargo test -p reflect-cli` for
+the contract and deterministic ranking tests. To compare the two engines
+with real weights, use an absolute path to the pinned file and a release build.
+
+```sh
+export REFLECT_EMBED_MODEL="/absolute/path/to/0f741b5a6585-embeddinggemma-300M-Q8_0.gguf"
+GGML_METAL_NO_RESIDENCY=1 REFLECT_KEEP_SEARCH_EVAL=1 cargo test --release -p reflect-cli --test cli headless -- --ignored --nocapture --test-threads=1
+# Use the printed temporary graph directory as EVAL_GRAPH.
+REFLECT_SEARCH_EVAL="$EVAL_GRAPH/eval.json" pnpm test packages/core/src/embeddings/headless-search.test.ts
+GGML_METAL_DEVICES=0 cargo test --release -p reflect-cli --lib cpu_latency -- --ignored --nocapture
+```
+
+The Rust test creates a synthetic graph, computes document and reference
+query vectors with the desktop loader, and runs the real CLI for each
+query. The TypeScript test replays those vectors through the desktop
+indexing, retrieval and search IPC services and compares complete ordered
+path lists. On a Mac without GPU permission, add `GGML_METAL_DEVICES=0` to
+the first test for CPU reference embeddings. Omit `REFLECT_KEEP_SEARCH_EVAL`
+to discard the graph automatically. Use `/usr/bin/time -l` on macOS or
+`/usr/bin/time -v` on Linux with the release binary and this graph for
+whole-process peak memory. Each CLI invocation pays verification and model
+load costs, even when the filesystem cache is warm.
 
 - The CLI deliberately duplicates a thin read-side contract from
   `@reflect/core` (path conventions, fold keys, frontmatter coercions, title

@@ -1,8 +1,8 @@
 //! Search for the `reflect` CLI from the running app: `reflect search --mode
 //! semantic|hybrid` connects to a Unix socket the app opens in the graph's
 //! `.reflect/` directory and gets the answer of the app's own `retrieve()`,
-//! the ranking ⌘K and the AI tools use; the CLI never loads a model or reads
-//! the vector table. The main window owns the lifecycle: its responder starts
+//! the ranking ⌘K and the AI tools use. Headless queries bypass this socket.
+//! The main window owns the lifecycle: its responder starts
 //! the socket for the open graph and stops it when the workspace goes away.
 //!
 //! Protocol: one request line, one answer line, then close. A request is
@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use reflect_index_schema::{MAX_SEARCH_RESULTS, search_socket_path};
+use reflect_index_schema::{MAX_QUERY_CHARS, MAX_SEARCH_RESULTS, search_socket_path};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, State};
@@ -32,8 +32,6 @@ const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long the main window has to answer before the caller is told so.
 const ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-/// Longer queries are refused rather than embedded.
-const MAX_QUERY_CHARS: usize = 4096;
 
 /// A validated request, as the main window receives it.
 #[derive(Debug, Deserialize, PartialEq, Eq)]

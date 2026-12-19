@@ -15,8 +15,10 @@ path = "src/main.rs"
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+strum = { workspace = true }
 reflect-index = { workspace = true }
-reflect-index-schema = { workspace = true }
+reflect-index-schema = { workspace = true, features = ["vec"] }
+reflect-embed = { workspace = true }
 reflect-types = { workspace = true }
 reflect-graph-paths = { workspace = true }
 reflect-frontmatter = { workspace = true }
@@ -32,4 +34,3 @@ unicode-normalization = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-reflect-index-schema = { workspace = true, features = ["default"] }

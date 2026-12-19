@@ -3,8 +3,8 @@
 //! Self-contained: reads the graph's markdown files directly and opens
 //! `.reflect/index.sqlite` strictly read-only — no Node runtime, no running
 //! desktop app. The one exception is `search --mode semantic|hybrid`, which
-//! asks the running app over a local socket (`app_search`) rather than load a
-//! model or read the vector table itself. The modules mirror the small read-side contract owned
+//! asks the running app over a local socket unless `--headless` is set.
+//! The modules mirror the small read-side contract owned
 //! by `@reflect/core` (paths, fold keys, title derivation, hashing, FTS match
 //! syntax); each one names its TS counterpart and is parity-tested against
 //! the same expected values. Frontmatter comes from the shared
@@ -23,9 +23,11 @@ pub mod app_search;
 pub mod commands;
 pub mod error;
 pub mod graph;
+mod headless;
 pub mod index;
 pub mod local_only_settings;
 pub mod note_file;
 pub mod paths;
 pub mod resolve;
 pub mod search;
+mod search_privacy;
