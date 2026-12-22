@@ -1,5 +1,3 @@
-import type { Commands as SharedCommands } from './wire-gen.ts'
-
 /**
  * This fork's desktop commands: Tauri commands in `apps/tauri` that the shared
  * command table (`crates/types/src/commands.rs`) does not list, because their
@@ -50,10 +48,9 @@ export type ForkDesktopCommand =
   | 'dev_search_eval_finish'
 
 /**
- * Every command the frontend may invoke: the generated table, plus this fork's
- * desktop commands. A desktop command's result is `unknown` here, so its
+ * A desktop command's result is `unknown` here, so its
  * caller passes the schema that validates it.
  */
-export type Commands = SharedCommands & {
+export type ForkCommands = {
   [Command in ForkDesktopCommand]: { args: Record<string, unknown>; result: unknown }
 }

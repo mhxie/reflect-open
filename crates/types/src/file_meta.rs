@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 /// Metadata for a file inside the graph.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FileMeta {
     /// Graph-relative path, forward-slashed.
@@ -27,7 +26,6 @@ pub struct FileMeta {
 
 /// Where an external file's bytes are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum ExternalAvailability {
     /// On this device: it reads like any graph file.

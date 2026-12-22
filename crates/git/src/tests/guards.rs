@@ -312,7 +312,7 @@ fn commit_files_directly(root: &Path, files: &[(&str, &str)]) {
     let mut update = git2::build::TreeUpdateBuilder::new();
     for (path, contents) in files {
         let blob = repo.blob(contents.as_bytes()).unwrap();
-        update.upsert(*path, blob, git2::FileMode::Blob);
+        let _ = update.upsert(*path, blob, git2::FileMode::Blob);
     }
     let tree = repo
         .find_tree(update.create_updated(&repo, &head.tree().unwrap()).unwrap())
@@ -1026,7 +1026,7 @@ fn separate_root(path: &Path, files: &[(&str, &str)]) -> git2::Oid {
     let mut update = git2::build::TreeUpdateBuilder::new();
     for (rel, contents) in files {
         let blob = repo.blob(contents.as_bytes()).unwrap();
-        update.upsert(*rel, blob, git2::FileMode::Blob);
+        let _ = update.upsert(*rel, blob, git2::FileMode::Blob);
     }
     let tree = repo
         .find_tree(update.create_updated(&repo, &empty).unwrap())
@@ -1059,7 +1059,7 @@ fn merge_separate_history(root: &Path, files: &[(&str, &str)]) -> git2::Oid {
     let mut update = git2::build::TreeUpdateBuilder::new();
     for (rel, contents) in files {
         let blob = repo.blob(contents.as_bytes()).unwrap();
-        update.upsert(*rel, blob, git2::FileMode::Blob);
+        let _ = update.upsert(*rel, blob, git2::FileMode::Blob);
     }
     let tree = repo
         .find_tree(update.create_updated(&repo, &head.tree().unwrap()).unwrap())

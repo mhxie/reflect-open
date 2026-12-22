@@ -52,8 +52,8 @@ export interface BacklinkContext {
   snippet: string
   posFrom: number
   /**
-   * The snippet's task checkboxes in document order, each anchored to its
-   * source task ({@link extractSnippetTasks}) so a toggle writes through.
+   * The snippet's checkboxes in document order, each anchored to its source
+   * checkbox item ({@link extractSnippetTasks}) so a toggle writes through.
    */
   tasks: SnippetTask[]
 }

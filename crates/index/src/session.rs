@@ -11,8 +11,8 @@ use rusqlite::{Connection, Transaction};
 use serde_json::{Map, Value};
 
 use reflect_types::{
-    AppError, AppResult, ChatConversation, ChatMessageRow, ChunkHash, EmbeddedChunk, FileMeta,
-    IndexCommit, IndexTouch, IndexedNote, MovedNoteAddress, NoteMoveRequest, ReconcileScan,
+    AppError, AppResult, ChatConversation, ChatMessageRow, EmbeddedChunk, FileMeta, IndexCommit,
+    IndexTouch, IndexedNote, MovedNoteAddress, NoteMoveRequest, ReconcileScan,
 };
 
 use crate::chat_write;
@@ -600,7 +600,11 @@ impl IndexSession {
 
     /// The hash and model of each stored embedding chunk of the note at
     /// `path`, read on the query connection at reader generation `requested`.
-    pub fn embedding_chunk_hashes(&self, requested: u64, path: &str) -> AppResult<Vec<ChunkHash>> {
+    pub fn embedding_chunk_hashes(
+        &self,
+        requested: u64,
+        path: &str,
+    ) -> AppResult<Vec<crate::ChunkHash>> {
         self.read(requested, |conn| {
             crate::read::embed::chunk_hashes(conn, path)
         })

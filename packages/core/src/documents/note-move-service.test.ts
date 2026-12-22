@@ -12,6 +12,7 @@ import { createTestIndexStoreService } from '../testing/index-store.ts'
 import { createTestIpcBridgeService } from '../testing/ipc.ts'
 import { createTestLoggerService } from '../testing/logger.ts'
 import { createNoteMoveService, NOTE_MOVED_EVENT } from './note-move-service.ts'
+import { createNoteRowService } from './note-row-service.ts'
 import { createNoteSession } from './note-session.ts'
 import type { NoteSession } from './note-session-types.ts'
 import { returnFalse, returnTrue } from '@ocavue/utils'
@@ -21,6 +22,8 @@ import { returnFalse, returnTrue } from '@ocavue/utils'
  * registry follow the file, and a failure undoes exactly what was done. It
  * never touches a different pane's document at the destination.
  */
+
+const GEN = 7
 
 function setup(options?: {
   sessions?: readonly NoteSession[]
@@ -37,33 +40,45 @@ function setup(options?: {
     noteSessions.register({ session })
   }
   const logger = createTestLoggerService()
-  const noteMove = createNoteMoveService({ ipc, noteFile, indexStore, noteSessions, logger })
+  const noteRows = createNoteRowService({
+    graphSession: createTestGraphSessionService({ graph: { generation: GEN } }),
+  })
+  noteRows.setOverlay('notes/a.md', GEN, { isPinned: true })
+  const noteMove = createNoteMoveService({
+    ipc,
+    noteFile,
+    indexStore,
+    noteSessions,
+    noteRows,
+    logger,
+  })
   const moves: Array<[string, string]> = []
   noteMove.onMoved((from, to) => {
     moves.push([from, to])
   })
-  return { ipc, noteFile, indexStore, noteSessions, logger, noteMove, moves }
+  return { ipc, noteFile, indexStore, noteSessions, noteRows, logger, noteMove, moves }
 }
 
 describe('moveNote', () => {
   it('flushes, moves the session, moves the file, and announces', async () => {
     const session = createTestNoteSession({ path: 'notes/a.md' })
-    const { noteMove, noteSessions, indexStore, moves } = setup({ sessions: [session] })
+    const { noteMove, noteSessions, noteRows, indexStore, moves } = setup({ sessions: [session] })
 
-    await noteMove.moveNote('notes/a.md', 'notes/b.md', 7)
+    await noteMove.moveNote('notes/a.md', 'notes/b.md', GEN)
 
     expect(session.getCalls('flush')).toHaveLength(1)
     expect(session.path).toBe('notes/b.md')
     expect(noteSessions.existingSessionFor('notes/b.md')).toBe(session)
     expect(indexStore.calls()).toEqual([
-      { method: 'moveIndexed', from: 'notes/a.md', to: 'notes/b.md', fileGeneration: 7 },
+      { method: 'moveIndexed', from: 'notes/a.md', to: 'notes/b.md', fileGeneration: GEN },
     ])
+    expect(noteRows.get()).toEqual(new Map([['notes/b.md', { isPinned: true }]]))
     expect(moves).toEqual([['notes/a.md', 'notes/b.md']])
   })
 
   it('a failed move moves the carried session back', async () => {
     const session = createTestNoteSession({ path: 'notes/a.md' })
-    const { noteMove, noteSessions, moves } = setup({
+    const { noteMove, noteSessions, noteRows, moves } = setup({
       sessions: [session],
       moveError: new Error('disk full'),
     })
@@ -73,6 +88,7 @@ describe('moveNote', () => {
     expect(session.path).toBe('notes/a.md')
     expect(noteSessions.existingSessionFor('notes/a.md')).toBe(session)
     expect(noteSessions.existingSessionFor('notes/b.md')).toBeNull()
+    expect(noteRows.get()).toEqual(new Map([['notes/a.md', { isPinned: true }]]))
     expect(moves).toEqual([])
   })
 
@@ -111,11 +127,12 @@ describe('followHealedMove', () => {
     expect(moves).toEqual([['notes/a.md', 'notes/renamed.md']])
   })
 
-  it('a heal of a closed note just announces (routes still follow)', () => {
-    const { noteMove, moves } = setup()
+  it('a heal of a closed note carries its row overlay and announces', () => {
+    const { noteMove, noteRows, moves } = setup()
 
     noteMove.followHealedMove('notes/a.md', 'notes/renamed.md')
 
+    expect(noteRows.get()).toEqual(new Map([['notes/renamed.md', { isPinned: true }]]))
     expect(moves).toEqual([['notes/a.md', 'notes/renamed.md']])
   })
 })

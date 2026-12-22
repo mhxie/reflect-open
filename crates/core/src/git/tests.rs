@@ -30,7 +30,7 @@ fn backup() -> Backup {
     let dir = tempfile::tempdir().unwrap();
     let bare = dir.path().join("remote.git");
     let mut opts = RepositoryInitOptions::new();
-    opts.bare(true).initial_head("main");
+    opts.bare(true).initial_head("main").unwrap();
     Repository::init_opts(&bare, &opts).unwrap();
     let remote = bare.to_string_lossy().into_owned();
     let graph = dir.path().join("graph");
@@ -89,7 +89,7 @@ fn join_separate_history(root: &Path) -> Oid {
     let sig = Signature::now("Device B", "b@example.invalid").unwrap();
     let blob = repo.blob(b"# Old\n").unwrap();
     let mut update = git2::build::TreeUpdateBuilder::new();
-    update.upsert("notes/old.md", blob, git2::FileMode::Blob);
+    let _ = update.upsert("notes/old.md", blob, git2::FileMode::Blob);
     let empty = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap());
     let separate_tree = repo
         .find_tree(update.create_updated(&repo, &empty.unwrap()).unwrap())
@@ -99,7 +99,7 @@ fn join_separate_history(root: &Path) -> Oid {
         .unwrap();
     let head = repo.head().unwrap().peel_to_commit().unwrap();
     let mut update = git2::build::TreeUpdateBuilder::new();
-    update.upsert("notes/old.md", blob, git2::FileMode::Blob);
+    let _ = update.upsert("notes/old.md", blob, git2::FileMode::Blob);
     let tree = repo
         .find_tree(update.create_updated(&repo, &head.tree().unwrap()).unwrap())
         .unwrap();

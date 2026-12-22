@@ -31,7 +31,7 @@ interface BacklinkSnippetProps {
    */
   sourcePrivate: boolean
   /**
-   * The snippet's checkbox tasks anchored to the source note (query-provided).
+   * The snippet's checkboxes anchored to the source note (query-provided).
    */
   tasks: SnippetTask[]
   /**
@@ -49,16 +49,15 @@ interface BacklinkSnippetProps {
  * heading's section), so it renders unclamped: truncating would cut the nested
  * structure it exists to show. `expandCollapsed` renders `+` collapsed items
  * expanded at every depth, so the source's fold state never hides it.
- * Round `+ [ ]` task checkboxes are live: a click writes the toggle through to
- * the source note ({@link useSnippetTaskToggle}). Square GFM boxes stay
- * read-only (the `reflect-backlink-snippet` CSS keeps them inert-looking).
+ * Checkboxes, round `+ [ ]` and square `- [ ]`, are live: a click writes the
+ * toggle through to the source note ({@link useSnippetTaskToggle}).
  * Images and `![[embeds]]` resolve from the source note's folder, as in its
  * editor. The `reflect-editor` class shares the editor's chip styling; the
  * `reflect-backlink-snippet` wrapper keeps it in the panel's compact line box.
  * A snippet from a private note (locked, unreadable, or local-only) never
  * reaches the network: its embeds show as source URLs, never their cards or
- * saved snapshots, and only its graph attachments load. A local-only source's
- * checkboxes also stay inert: that note is read-only.
+ * saved snapshots, and only its graph attachments load. Checkboxes stay
+ * inert for a read-only local-only source.
  */
 export function BacklinkSnippet({
   text,

@@ -206,6 +206,7 @@ impl Core {
         // Every attempt's moves, the stale-lock retry included.
         let displaced: Arc<Mutex<Vec<DisplacedFile>>> = Arc::default();
         let sink = Arc::clone(&displaced);
+        let started = std::time::Instant::now();
         let outcome = self
             .run_git(root, move |root| {
                 let policy = PullPolicy {
@@ -224,6 +225,15 @@ impl Core {
                 pulled
             })
             .await;
+        if let Ok(outcome) = &outcome {
+            tracing::info!(
+                committed = outcome.committed,
+                ahead = outcome.ahead,
+                changed_files = outcome.changed_files.len(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "git_pull"
+            );
+        }
         // Invalidate on both arms: a failed pull can leave the tree half written.
         // A pull the user switched graphs away from announces nothing into the
         // new session.
@@ -272,6 +282,7 @@ impl Core {
             Ok(None) => {}
             Ok(Some(repack)) => tracing::info!(
                 objects = repack.objects,
+                bytes = repack.bytes,
                 removed_packs = repack.removed_packs,
                 removed_loose_objects = repack.removed_loose_objects,
                 elapsed_ms = started.elapsed().as_millis() as u64,
@@ -291,10 +302,20 @@ impl Core {
     ) -> AppResult<PushOutcome> {
         let root = root_for_generation(&self.graph, generation)?;
         let accepted_roots = accepted_history_roots(&self.graph, generation)?;
-        self.run_git(root, move |root| {
-            reflect_git::push(root, credential.clone(), &accepted_roots)
-        })
-        .await
+        let started = std::time::Instant::now();
+        let outcome = self
+            .run_git(root, move |root| {
+                reflect_git::push(root, credential.clone(), &accepted_roots)
+            })
+            .await;
+        if let Ok(outcome) = &outcome {
+            tracing::info!(
+                pushed = outcome.pushed,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "git_push"
+            );
+        }
+        outcome
     }
 }
 

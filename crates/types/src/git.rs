@@ -7,7 +7,6 @@ use crate::ChangeKind;
 /// Snapshot of the graph's backup repository for the UI and the sync engine.
 /// Deliberately cheap — refs and config only, no working-tree scan.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct GitStatus {
     /// Whether the graph has a repository at all (backup set up).
@@ -22,7 +21,6 @@ pub struct GitStatus {
 /// What one pull did: the commit of local changes, then the merge of the
 /// fetched remote branch.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PullOutcome {
     /// Whether local changes were committed before the merge.
@@ -47,7 +45,6 @@ pub struct PullOutcome {
 /// A file whose changes were withheld because it is at or above the size
 /// guardrail. An unchanged oversized file is not reported.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SkippedFile {
     /// Graph-relative path (forward-slashed) of the withheld file.
@@ -57,7 +54,6 @@ pub struct SkippedFile {
 
 /// Result of a commit attempt. `committed: false` means the tree was clean.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CommitOutcome {
     pub committed: bool,
@@ -75,7 +71,6 @@ pub struct CommitOutcome {
 ///
 /// No `Debug`: a derived one would print `secret`.
 #[derive(Clone, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct GitCredential {
     pub origin: String,
@@ -86,7 +81,6 @@ pub struct GitCredential {
 /// Where the local branch stands relative to its last-fetched remote
 /// counterpart (no network — call after `fetch`).
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteDelta {
     pub ahead: usize,
@@ -98,7 +92,6 @@ pub struct RemoteDelta {
 /// `default_branch` is the branch the remote's HEAD points at, `None` when
 /// the remote is empty.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteTip {
     pub remote_oid: Option<String>,
@@ -110,7 +103,6 @@ pub struct RemoteTip {
 /// the normal two-device case (pull, merge, retry); a `rejection_message`
 /// carries anything else the remote said (e.g. GitHub push protection).
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PushOutcome {
     pub pushed: bool,
@@ -120,7 +112,6 @@ pub struct PushOutcome {
 }
 
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum MergeKind {
     UpToDate,
@@ -135,7 +126,6 @@ pub enum MergeKind {
 /// One working-tree file a merge/fast-forward rewrote, in the same shape as
 /// the watcher's `FileChange` so the caller can reindex directly.
 #[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ChangedFile {
     /// Graph-relative path, forward-slashed.
@@ -147,7 +137,6 @@ pub struct ChangedFile {
 
 /// One of this device's entries a pull moved out of a path it wrote.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DisplacedFile {
     /// Where the entry was: the graph-relative path the pull wrote, spelled

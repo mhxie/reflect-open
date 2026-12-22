@@ -26,14 +26,12 @@ export interface NoteChunk {
 }
 
 /**
- * Chunk sizes are in approximate model tokens, not characters: a Han, kana or
+ * In addition to the character target, count approximate model tokens: a Han, kana or
  * Hangul character is about one token, other text about one per four
  * characters, so a thousand characters of Chinese would overrun the 512-token
  * window the embedding models read while the same span of English fits twice.
  */
-/**
- * Accumulate sentences up to this many tokens before starting a new chunk.
- */
+const TARGET_CHARS = 1000
 const TARGET_TOKENS = 300
 /**
  * No chunk runs past this (the window less room for the title context).
@@ -43,6 +41,29 @@ const MAX_TOKENS = 450
  * A trailing chunk smaller than this merges into its predecessor.
  */
 const MIN_TOKENS = 50
+/**
+ * Units for text above {@link TARGET_CHARS}, largest first. The locale is
+ * fixed, so chunks do not depend on the device language.
+ */
+const SEGMENTERS = (['sentence', 'word', 'grapheme'] as const).map(
+  (granularity) => new Intl.Segmenter('en', { granularity }),
+)
+
+/**
+ * Split `text` into the largest units that fit {@link TARGET_CHARS}.
+ */
+function* splitLongText(text: string, [segmenter, ...smaller] = SEGMENTERS): Generator<string> {
+  if (
+    segmenter === undefined ||
+    (text.length <= TARGET_CHARS && approxTokens(text) <= TARGET_TOKENS)
+  ) {
+    yield text
+    return
+  }
+  for (const { segment } of segmenter.segment(text)) {
+    yield* splitLongText(segment, smaller)
+  }
+}
 
 /**
  * Approximate model tokens in `text` (see the size note above).
@@ -61,68 +82,25 @@ export function approxTokens(text: string): number {
 }
 
 /**
- * Sentence-ish boundaries: end punctuation + space, a CJK sentence end (no
- * space follows one), or a line break — list items and short lines are units
- * too. A span still over {@link MAX_TOKENS} (an unpunctuated wall of text) is
- * cut by size, at the last space before the limit when there is one.
+ * Split on sentence ends and blank lines, then segment spans over either target.
  */
 function sentenceSpans(text: string, base: number): Array<{ from: number; to: number }> {
   const spans: Array<{ from: number; to: number }> = []
   let start = 0
-  const breaks = /[.!?][)"'”]?\s+|[。！？；…]+[」』”’）)]*|\n+/g
-  const push = (from: number, to: number): void => {
-    for (const piece of splitBySize(text, from, to)) {
-      spans.push({ from: base + piece.from, to: base + piece.to })
+  const push = (end: number): void => {
+    for (const part of splitLongText(text.slice(start, end))) {
+      spans.push({ from: base + start, to: base + start + part.length })
+      start += part.length
     }
   }
+  const breaks = /[.!?][)"'”]?\s+|[。！？；…]+[」』”’）)]*|\n{2,}/g
   for (const match of text.matchAll(breaks)) {
-    const end = match.index + match[0].length
-    push(start, end)
-    start = end
+    push(match.index + match[0].length)
   }
   if (start < text.length) {
-    push(start, text.length)
+    push(text.length)
   }
   return spans
-}
-
-/**
- * `text[from, to)` in pieces of at most {@link MAX_TOKENS}.
- */
-function splitBySize(text: string, from: number, to: number): Array<{ from: number; to: number }> {
-  if (approxTokens(text.slice(from, to)) <= MAX_TOKENS) {
-    return [{ from, to }]
-  }
-  const pieces: Array<{ from: number; to: number }> = []
-  let pieceFrom = from
-  let tokens = 0
-  let pending = 0 // characters toward the next token of space-delimited text
-  let lastSpace = -1
-  let at = from
-  while (at < to) {
-    const char = String.fromCodePoint(text.codePointAt(at)!)
-    if (isUnsegmented(char)) {
-      tokens += 1
-    } else if (char.trim() === '') {
-      lastSpace = at
-    } else if (++pending === 4) {
-      tokens += 1
-      pending = 0
-    }
-    at += char.length
-    if (tokens >= MAX_TOKENS) {
-      const cut = lastSpace > pieceFrom ? lastSpace + 1 : at
-      pieces.push({ from: pieceFrom, to: cut })
-      pieceFrom = cut
-      tokens = approxTokens(text.slice(cut, at))
-      pending = 0
-      lastSpace = -1
-    }
-  }
-  if (pieceFrom < to) {
-    pieces.push({ from: pieceFrom, to })
-  }
-  return pieces
 }
 
 interface Section {
@@ -172,7 +150,7 @@ async function chunkRun(text: string, base: number, heading: string | null): Pro
     }
     chunkTo = span.to
     chunkTokens += spanTokens
-    if (chunkTokens >= TARGET_TOKENS) {
+    if (chunkTo - chunkFrom >= TARGET_CHARS || chunkTokens >= TARGET_TOKENS) {
       await flush()
     }
   }

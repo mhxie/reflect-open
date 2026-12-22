@@ -426,6 +426,7 @@ export default defineESLintConfig(
       '**/.output/',
       'apps/ios/Extensions/',
       'packages/index-wasm/pkg/',
+      '**/*.gen.ts',
     ],
   },
   {
@@ -524,15 +525,6 @@ export default defineESLintConfig(
   {
     files: ['packages/core/src/ai/chat/note-tools-service.ts'],
     rules: { '@typescript-eslint/consistent-type-definitions': 'off' },
-  },
-
-  // Generated from Rust: `Option<serde_json::Value>` prints as `unknown | null`.
-  {
-    files: ['packages/types/src/*-gen.ts'],
-    rules: {
-      '@typescript-eslint/consistent-type-definitions': 'off',
-      '@typescript-eslint/no-redundant-type-constituents': 'off',
-    },
   },
 
   // Rule: no module-level state in core. Every service is built by

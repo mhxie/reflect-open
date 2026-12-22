@@ -5,7 +5,6 @@ use serde::Serialize;
 /// An event the native side broadcasts. The serde name is the wire name, and
 /// `pnpm gen:types` exports it to TypeScript and Swift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 pub enum EventName {
     /// Batched [`crate::FileChange`]s for files that changed outside the editor.
     #[serde(rename = "index:changed")]
@@ -44,7 +43,6 @@ impl EventName {
 
 /// The payload of [`EventName::IndexCommitted`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexCommitted {
     /// A commit sequence of the index that covers the announced writes.
@@ -56,7 +54,6 @@ pub struct IndexCommitted {
 /// An event addressed to one window (`emit_to` / `listen`). The serde name is
 /// the wire name, and `pnpm gen:types` exports it to TypeScript and Swift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 pub enum WindowEventName {
     /// Asks a secondary note window to re-navigate to a `reflect://` link.
     #[serde(rename = "window:navigate")]
@@ -74,14 +71,4 @@ impl WindowEventName {
             Self::WindowCommand => "window:command",
         }
     }
-}
-
-/// Maps each [`WindowEventName`] to its payload type in TypeScript.
-#[cfg(feature = "codegen")]
-#[derive(Serialize, specta::Type)]
-pub struct WindowEvents {
-    #[serde(rename = "window:navigate")]
-    pub window_navigate: String,
-    #[serde(rename = "window:command")]
-    pub window_command: String,
 }

@@ -1,7 +1,7 @@
 import { createDb, type Database, type QueryRunner } from '@reflect/db'
 import type { Kysely } from 'kysely'
 import { toAppError } from '../errors.ts'
-import type { IndexReadCommand } from '@reflect/types'
+import type { IndexReadCommands } from '@reflect/types'
 import type { CommandArgs, CommandResult, IpcBridgeService } from '../ipc/ipc-service.ts'
 
 export interface DatabaseServiceDeps {
@@ -28,7 +28,10 @@ export interface DatabaseService {
    * Run one read command of the index and resolve with its typed result. A
    * rejection is an `AppError`.
    */
-  read<C extends IndexReadCommand>(command: C, args: CommandArgs<C>): Promise<CommandResult<C>>
+  read<C extends IndexReadCommands['command']>(
+    command: C,
+    args: CommandArgs<C>,
+  ): Promise<CommandResult<C>>
 }
 
 class DatabaseServiceImpl implements DatabaseService {
@@ -49,7 +52,7 @@ class DatabaseServiceImpl implements DatabaseService {
     this.db = createDb(this.runQuery)
   }
 
-  async read<C extends IndexReadCommand>(
+  async read<C extends IndexReadCommands['command']>(
     command: C,
     args: CommandArgs<C>,
   ): Promise<CommandResult<C>> {

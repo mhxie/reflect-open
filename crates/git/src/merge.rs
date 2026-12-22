@@ -215,11 +215,11 @@ pub(super) fn merge_remote_displacing(
 fn checkout_target(repo: &Repository, tree: &git2::Tree<'_>, units: &[String]) -> AppResult<()> {
     // The first matching pathspec wins, so the exclusions come before `*`.
     let mut checkout = CheckoutBuilder::new();
-    checkout.safe().path("!.reflect");
+    checkout.safe().path("!.reflect")?;
     for path in units {
-        checkout.path(format!("!{path}"));
+        checkout.path(format!("!{path}"))?;
     }
-    checkout.path("*");
+    checkout.path("*")?;
     repo.checkout_tree(tree.as_object(), Some(&mut checkout))?;
     Ok(())
 }

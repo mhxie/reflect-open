@@ -1,4 +1,4 @@
-import type { ChatConversation } from '@reflect/types'
+import type { ChatConversation, ChatMessageRow } from '@reflect/types'
 import type { MaybePromise } from '@reflect/utils'
 import { safeParseJson } from '@reflect/utils'
 import { z } from 'zod'
@@ -6,7 +6,7 @@ import type { ModelMessage } from '@reflect/modules/ai'
 import type { LoggerService } from '../../ports/logger-service.ts'
 import type { DatabaseService } from '../../indexing/database-service.ts'
 import type { IpcBridgeService } from '../../ipc/ipc-service.ts'
-import type { AssistantPart, ChatTurn } from './transcript.ts'
+import { assistantPartSchema, chatAttachmentSchema, type ChatTurn } from './transcript.ts'
 
 /**
  * Chat history persistence (the `chat_*` tables in the graph's index
@@ -19,77 +19,6 @@ import type { AssistantPart, ChatTurn } from './transcript.ts'
  */
 
 export type { ChatConversation }
-
-const hitSummarySchema = z.object({ path: z.string(), title: z.string() })
-
-const readNoteSummarySchema = z.object({
-  path: z.string(),
-  title: z.string().nullable(),
-  error: z.string().nullable(),
-})
-
-/**
- * One asset's outcome in a persisted read_assets chip.
- */
-const readAssetSummarySchema = z.object({ path: z.string(), error: z.string().nullable() })
-
-const toolCallSchema = z.discriminatedUnion('tool', [
-  z.object({ tool: z.literal('search'), toolCallId: z.string(), query: z.string() }),
-  z.object({ tool: z.literal('read'), toolCallId: z.string(), paths: z.array(z.string()) }),
-  z.object({ tool: z.literal('assets'), toolCallId: z.string(), paths: z.array(z.string()) }),
-  z.object({ tool: z.literal('recents'), toolCallId: z.string(), tag: z.string().nullable() }),
-  z.object({
-    tool: z.literal('dailies'),
-    toolCallId: z.string(),
-    start: z.string(),
-    end: z.string(),
-  }),
-])
-
-const toolResultSchema = z.discriminatedUnion('tool', [
-  z.object({
-    tool: z.literal('search'),
-    toolCallId: z.string(),
-    query: z.string(),
-    hits: z.array(hitSummarySchema),
-  }),
-  z.object({
-    tool: z.literal('read'),
-    toolCallId: z.string(),
-    notes: z.array(readNoteSummarySchema),
-  }),
-  z.object({
-    tool: z.literal('assets'),
-    toolCallId: z.string(),
-    assets: z.array(readAssetSummarySchema),
-  }),
-  z.object({
-    tool: z.literal('recents'),
-    toolCallId: z.string(),
-    tag: z.string().nullable(),
-    notes: z.array(hitSummarySchema),
-    error: z.string().nullable(),
-  }),
-  z.object({
-    tool: z.literal('dailies'),
-    toolCallId: z.string(),
-    start: z.string(),
-    end: z.string(),
-    days: z.array(hitSummarySchema),
-  }),
-])
-
-const partSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), text: z.string() }),
-  z.object({
-    kind: z.literal('tool'),
-    call: toolCallSchema,
-    result: toolResultSchema.nullable(),
-    error: z.string().nullable(),
-  }),
-  z.object({ kind: z.literal('notice'), tone: z.enum(['error', 'info']), text: z.string() }),
-  z.object({ kind: z.literal('history-withheld') }),
-])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object'
@@ -129,29 +58,9 @@ function upgradeLegacyReadPart(part: unknown): unknown {
   return upgraded
 }
 
-/**
- * `Right` when `Left` and `Right` accept the same values, else `never`. The
- * part schema must match {@link AssistantPart} both ways: a transcript part
- * the schema lacks would make every row holding one fail to load.
- */
-type SameShape<Left, Right> = [Left] extends [Right]
-  ? [Right] extends [Left]
-    ? Right
-    : never
-  : never
+const partsSchema = z.array(z.preprocess(upgradeLegacyReadPart, assistantPartSchema))
 
-const partsSchema: z.ZodType<SameShape<z.infer<typeof partSchema>, AssistantPart>[]> = z.array(
-  z.preprocess(upgradeLegacyReadPart, partSchema),
-)
-
-const attachmentsSchema = z.array(
-  z.object({
-    id: z.string(),
-    name: z.string(),
-    mediaType: z.string(),
-    dataUrl: z.string(),
-  }),
-)
+const attachmentsSchema = z.array(chatAttachmentSchema)
 
 /**
  * Persisted model messages are validated by envelope only: the AI SDK's
@@ -258,15 +167,7 @@ export function createChatHistoryService(deps: ChatHistoryServiceDeps): ChatHist
   return new ChatHistoryServiceImpl(deps)
 }
 
-interface StoredMessageRow {
-  id: string
-  userText: string
-  attachments: string
-  parts: string
-  responseMessages: string
-}
-
-function parseTurn(row: StoredMessageRow): ChatTurn | null {
+function parseTurn(row: ChatMessageRow): ChatTurn | null {
   const attachments = parseJson(row.attachments, attachmentsSchema)
   const parts = parseJson(row.parts, partsSchema)
   const responseMessages = parseJson(row.responseMessages, responseMessagesSchema)

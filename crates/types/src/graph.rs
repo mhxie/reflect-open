@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 /// Identity of an open graph, returned to the frontend.
 #[derive(Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct GraphInfo {
     /// Absolute path of the graph root.
@@ -35,7 +34,6 @@ pub struct GraphInfo {
 
 /// Result of claiming a note path without overwriting an existing file.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
@@ -50,7 +48,6 @@ pub enum NoteCreateOutcome {
 
 /// A note's text as the `note_read` command returns it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NoteRead {
     /// The note's markdown, with `\n` line endings.
@@ -62,7 +59,6 @@ pub struct NoteRead {
 /// How a local note read (the desktop `note_read_local` command) found the
 /// note on disk.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
@@ -83,7 +79,6 @@ pub enum LocalNoteRead {
 /// How a shareable note read (the `note_read_shareable` command) found the
 /// note.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
@@ -99,7 +94,6 @@ pub enum ShareableNoteRead {
 
 /// Where `note_delete` put the note.
 #[derive(Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NoteDeleteOutcome {
     pub trashed: Trashed,
@@ -107,7 +101,6 @@ pub struct NoteDeleteOutcome {
 
 /// Which trash holds a deleted note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum Trashed {
     /// The system Trash (desktop): Finder's Put Back restores it.
@@ -119,7 +112,6 @@ pub enum Trashed {
 
 /// What a note write left on disk.
 #[derive(Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NoteWriteOutcome {
     /// The note's on-disk mtime (epoch ms) after the call.
@@ -138,7 +130,6 @@ pub struct NoteWriteOutcome {
 /// failed to list (unreadable directories, symlinks, default-pruned trees) —
 /// the number that keeps "why isn't my file showing up" diagnosable.
 #[derive(Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct VaultScanStats {
     pub notes: u32,
@@ -148,7 +139,6 @@ pub struct VaultScanStats {
 
 /// A previously-opened graph, newest first in the stored list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RecentGraph {
     pub root: String,
@@ -159,7 +149,6 @@ pub struct RecentGraph {
 /// What a secondary window needs to boot: the open graph's identity (both
 /// session generations, unbumped) and the deep link it was created to show.
 #[derive(Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct WindowBootstrap {
     pub graph: GraphInfo,

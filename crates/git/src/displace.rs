@@ -793,7 +793,7 @@ mod walk {
                 .force()
                 .update_index(false)
                 .disable_pathspec_match(true)
-                .path(version.path.as_str());
+                .path(version.path.as_str())?;
             self.repo
                 .checkout_index(Some(&mut self.index), Some(&mut checkout))?;
             let name = version

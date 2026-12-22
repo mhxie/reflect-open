@@ -38,6 +38,7 @@ pub use commands::{
 pub use connections::FileIndexConnections;
 #[cfg(any(feature = "native", test))]
 pub use local_only_record::{LocalOnlyRecord, recorded_local_only_folders};
+pub use read::embed::ChunkHash;
 pub use reflect_types::{
     ChatConversation, ChatMessageRow, EmbeddedChunk, IndexTouch, IndexedNote, MovedNoteAddress,
     NoteMoveRequest, ReconcileScan, ScanCandidate, ScanOrphan,

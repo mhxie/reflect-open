@@ -1146,7 +1146,6 @@ export function composeCoreServices(
   })
   const path = create.path({ transport: adapters.path })
   const mobileStorage = create.mobileStorage({ ipc })
-  const noteMove = create.noteMove({ ipc, noteFile, indexStore, noteSessions, logger })
   const captureInbox = create.captureInbox({ ipc })
   const nativeActivity = create.nativeActivity({ ipc })
   const webFetch = create.webFetch({ ipc })
@@ -1193,6 +1192,7 @@ export function composeCoreServices(
     // The graph session is built on these rows.
     graphSession: lateGraphSession,
   })
+  const noteMove = create.noteMove({ ipc, noteFile, indexStore, noteSessions, noteRows, logger })
   const icloudNative = create.icloudNative({ ipc, logger })
   const graphSession = create.graphSession({
     ipc,

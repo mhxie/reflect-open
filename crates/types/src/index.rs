@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 /// facts ride along so the reconcile needs no follow-up query — a `None`
 /// hash marks an arrival (move-healing candidate).
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanCandidate {
     pub path: String,
@@ -23,7 +22,6 @@ pub struct ScanCandidate {
 /// id-based move healing pairs orphans with arrivals and, on a heal, the
 /// moved row's hash decides whether the new path needs a re-index at all.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanOrphan {
     pub path: String,
@@ -33,7 +31,6 @@ pub struct ScanOrphan {
 
 /// The reconcile delta: what changed on disk relative to the index.
 #[derive(Debug, Default, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReconcileScan {
     /// Markdown files listed (eviction placeholders included).
@@ -61,7 +58,6 @@ pub struct ReconcileScan {
 /// `rename_all = "camelCase"` matches the camelCase payload); a change on either
 /// side must be mirrored on the other.
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedNote {
     pub path: String,
@@ -122,7 +118,6 @@ pub struct IndexedNote {
 
 /// What a note file is, from its path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum NoteKind {
     Daily,
@@ -143,7 +138,6 @@ impl NoteKind {
 
 /// The syntax of a link: `[[wiki]]` or `[md](path)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum LinkKind {
     Wiki,
@@ -161,7 +155,6 @@ impl LinkKind {
 }
 
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedLink {
     pub kind: LinkKind,
@@ -178,7 +171,6 @@ pub struct IndexedLink {
 }
 
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedTag {
     /// Display casing (first-seen in the document).
@@ -188,7 +180,6 @@ pub struct IndexedTag {
 }
 
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedAlias {
     pub alias: String,
@@ -196,7 +187,6 @@ pub struct IndexedAlias {
 }
 
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedClaim {
     /// Folded spelling this note answers to.
@@ -206,7 +196,6 @@ pub struct IndexedClaim {
 }
 
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedEmail {
     /// Display casing (as written in the field bullet).
@@ -219,7 +208,6 @@ pub struct IndexedEmail {
 /// body's block AST (a JSON array of child indexes) and, with `note_path`, the
 /// row's primary key.
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexedTask {
     pub ast_path: String,
@@ -237,7 +225,6 @@ pub struct IndexedTask {
 /// Path-derived addressing for a moved row: the folded destination path plus
 /// the claims that derive from it. Folded in TypeScript — Rust never folds.
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct MovedNoteAddress {
     pub path_key: String,
@@ -248,7 +235,6 @@ pub struct MovedNoteAddress {
 
 /// What a write of the index projection committed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IndexCommit {
     /// The commit sequence of the index after the write: the number of
@@ -260,7 +246,6 @@ pub struct IndexCommit {
 /// One `touch` entry: re-stamp `path`'s stored mtime to `mtime` (epoch ms, as
 /// listed by the file walk).
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 pub struct IndexTouch {
     pub path: String,
     pub mtime: i64,
@@ -270,7 +255,6 @@ pub struct IndexTouch {
 /// the destination's for the forward row move, the source's for the
 /// compensating reverse move when the disk refuses.
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NoteMoveRequest {
     pub from: String,
@@ -283,7 +267,6 @@ pub struct NoteMoveRequest {
 /// created lazily on the first message. Mirrors the zod contract in
 /// `packages/core/src/ai/chat/store.ts` field-for-field.
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ChatConversation {
     pub id: String,
@@ -296,7 +279,6 @@ pub struct ChatConversation {
 /// in response. The JSON columns are opaque strings here — the TS store owns
 /// their shapes and validates them on read.
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMessageRow {
     pub id: String,
@@ -313,7 +295,6 @@ pub struct ChatMessageRow {
 /// keeps its vector and refreshes its metadata. The runtime embeds every other
 /// chunk.
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ChunkToEmbed {
     pub heading: Option<String>,
@@ -335,7 +316,6 @@ pub struct ChunkToEmbed {
 /// keep its vector, refresh its metadata" (positions and headings shift when
 /// text moves above an unchanged chunk).
 #[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct EmbeddedChunk {
     pub heading: Option<String>,
