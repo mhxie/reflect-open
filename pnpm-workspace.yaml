@@ -49,8 +49,8 @@ patchedDependencies:
 # master) from tarballs vendored by
 # apps/tauri/scripts/vendor-meowdown.mjs; rerun it after changing the fork.
 overrides:
-  '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-c34b01d79c09.tgz
-  '@meowdown/core': file:vendor/meowdown/meowdown-core-0.87.1-c34b01d79c09.tgz
-  '@meowdown/react': file:vendor/meowdown/meowdown-react-0.85.7-c34b01d79c09.tgz
+  '@meowdown/markdown': file:vendor/meowdown/meowdown-markdown-0.78.0-1311fc67d497.tgz
+  '@meowdown/core': file:vendor/meowdown/meowdown-core-0.87.1-1311fc67d497.tgz
+  '@meowdown/react': file:vendor/meowdown/meowdown-react-0.85.7-1311fc67d497.tgz
   # ProseMirror compares decorations with `instanceof`, so a second copy crashes the editor.
   prosemirror-view: 1.45.0
