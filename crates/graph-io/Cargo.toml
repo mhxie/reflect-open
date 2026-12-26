@@ -28,7 +28,7 @@ git2 = { workspace = true }
 # remote assets are downloaded with reqwest on tokio.
 zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 reqwest = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync", "fs", "io-util"] }
+tokio = { workspace = true, features = ["rt", "sync", "fs", "io-util", "time"] }
 reflect-graph-paths = { workspace = true }
 # Note reads normalize line endings only where that keeps the frontmatter
 # privacy verdict.
